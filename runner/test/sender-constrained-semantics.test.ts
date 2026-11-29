@@ -1,9 +1,10 @@
 /**
  * Semantic guards for the sender-constrained scenarios (contract v0.5).
  *
- * Most scenarios are draft: the runner has a DPoP signer (`dpop-proof`) but no mTLS transport.
- * The guards stop them from asserting a rejection for the wrong reason, which
- * would be false MUST coverage once a helper exists.
+ * Most scenarios are draft. The guards stop them from asserting a rejection for the wrong reason, which
+ * would be false MUST coverage once a helper exists. The mTLS transport and
+ * thumbprint helpers now exist, but a scenario may only become stable after it
+ * actually passes on a SUT with a configured mTLS listener.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -129,6 +130,12 @@ test('placeholder-only scenarios are draft and say so (a bare 200 is not evidenc
   assert.equal(cnf.status, 'draft');
   assert.ok(cnf.steps.some((st) => JSON.stringify(st.assert ?? {}).includes('x5t#S256')), 'cnf-x5t must assert the cnf claim, not only issuance');
   assert.match(cnf.note ?? '', /NOT evidence of binding/);
+});
+
+test('cnf-x5t compares the exact DER thumbprint computed by the x5t-s256 helper', () => {
+  const cnf = get('mtls.cnf-x5t');
+  assert.ok(cnf.steps.some((st) => st.use === 'x5t-s256' && st.capture?.expected_thumb === 'body.x5t_s256'), 'must capture the helper thumbprint of the certificate it presents');
+  assert.ok(cnf.steps.some((st) => JSON.stringify(st.assert ?? {}).includes('"x5t#S256":"{{expected_thumb}}"')), 'assert must require equality with the captured thumbprint, not just a string');
 });
 
 test('declared-but-unimplemented helpers defer, never pass (draft scenarios cannot become false evidence)', async () => {
