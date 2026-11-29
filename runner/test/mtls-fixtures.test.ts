@@ -41,10 +41,10 @@ test('generator reproduces the seeded CA and the three named client certificates
     }
     assert.doesNotMatch(config, /PRIVATE KEY/);
 
-    const subject = (name: string) => execFileSync('openssl', ['x509', '-in', path.join(out, `${name}.pem`), '-noout', '-subject'], { encoding: 'utf8' });
-    assert.match(subject('client-cert-a'), /CN=client-mtls, O=oauth2-conformance/);
-    assert.match(subject('client-cert-b'), /CN=client-mtls-b, O=oauth2-conformance/);
-    assert.match(subject('client-cert-wrong-dn'), /CN=client-mtls-wrong-dn, O=oauth2-conformance/);
+    const subject = (name: string) => execFileSync('openssl', ['x509', '-in', path.join(out, `${name}.pem`), '-noout', '-subject', '-nameopt', 'RFC2253'], { encoding: 'utf8' });
+    assert.match(subject('client-cert-a'), /CN=client-mtls,O=oauth2-conformance/);
+    assert.match(subject('client-cert-b'), /CN=client-mtls-b,O=oauth2-conformance/);
+    assert.match(subject('client-cert-wrong-dn'), /CN=client-mtls-wrong-dn,O=oauth2-conformance/);
     execFileSync('openssl', ['verify', '-CAfile', path.join(out, 'ca.pem'), path.join(out, 'client-cert-a.pem'), path.join(out, 'client-cert-b.pem'), path.join(out, 'client-cert-wrong-dn.pem')], { stdio: 'pipe' });
   } finally {
     rmSync(out, { recursive: true, force: true });

@@ -44,9 +44,9 @@ SERVER_LABEL = b"oauth2-conformance/mtls/server/v1"
 CA_SUBJECT = "/CN=oauth2-conformance mTLS test CA"
 REGISTERED_DN = "CN=client-mtls,O=oauth2-conformance"
 CERT_SUBJECTS = {
-    "client-cert-a": f"/CN=client-mtls/O=oauth2-conformance",
-    "client-cert-b": "/CN=client-mtls-b/O=oauth2-conformance",
-    "client-cert-wrong-dn": "/CN=client-mtls-wrong-dn/O=oauth2-conformance",
+    "client-cert-a": "/O=oauth2-conformance/CN=client-mtls",
+    "client-cert-b": "/O=oauth2-conformance/CN=client-mtls-b",
+    "client-cert-wrong-dn": "/O=oauth2-conformance/CN=client-mtls-wrong-dn",
 }
 VALIDITY_DAYS = 3650
 
@@ -152,6 +152,13 @@ def main() -> int:
 
     for serial, name in enumerate(CLIENT_LABELS, start=10):
         leaf(name, CLIENT_LABELS[name], CERT_SUBJECTS[name], serial, CLIENT_EXT)
+        if name == "client-cert-a":
+            # Regression guard: SUTs compare the RDN sequence as encoded (RFC 4514 string
+            # order is the reverse), so client-cert-a must render as the registered DN.
+            line = run(["openssl", "x509", "-in", str(out / f"{name}.pem"), "-noout", "-subject", "-nameopt", "RFC2253"]).strip()
+            actual = line.removeprefix("subject=").strip()
+            if actual != REGISTERED_DN:
+                raise SystemExit(f"client-cert-a subject {actual!r} does not match registered DN {REGISTERED_DN!r}; check RDN order in CERT_SUBJECTS")
     leaf("server", SERVER_LABEL, "/CN=localhost", 2, SERVER_EXT)
 
     config = [
