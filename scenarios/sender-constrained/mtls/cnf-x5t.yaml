@@ -2,8 +2,8 @@ id: sender-constrained.mtls.cnf-x5t
 title: "A certificate-bound token carries cnf x5t#S256"
 requirements: ["RFC8705-3.1-cnf-x5t-binding"]
 profile: sender-constrained
-status: draft
-note: "Invariant INV-SC-CNF-X5T. The x5t-s256 helper computes SHA-256 over the DER of the same client-cert-a the runner presents, and the assertion compares that exact thumbprint with cnf.x5t#S256 in the access-token JWT; a bare 200 or a non-empty string is NOT evidence of binding. Draft until it passes on a SUT with a configured mTLS listener; opaque tokens would need introspection instead of a JWT payload."
+status: stable
+note: "Invariant INV-SC-CNF-X5T. The x5t-s256 helper computes SHA-256 over the DER of the same client-cert-a the runner presents, and the assertion compares that exact thumbprint with cnf.x5t#S256 in the access-token JWT; a bare 200 or a non-empty string is NOT evidence of binding. Stable: passed on the Go SUT (go-oauth2-server PR #48 head cfe1b3d2, unmerged) at contract b762092 with generated certs from examples/mtls/generate.py and --sut-config; one SUT only, no cross-SUT claim. Opaque tokens would need introspection instead of a JWT payload."
 steps:
   - id: thumbprint
     use: x5t-s256

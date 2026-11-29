@@ -1,10 +1,9 @@
 /**
  * Semantic guards for the sender-constrained scenarios (contract v0.5).
  *
- * Most scenarios are draft. The guards stop them from asserting a rejection for the wrong reason, which
- * would be false MUST coverage once a helper exists. The mTLS transport and
- * thumbprint helpers now exist, but a scenario may only become stable after it
- * actually passes on a SUT with a configured mTLS listener.
+ * Scenarios are draft unless validated against a real SUT. The guards stop them from asserting a rejection
+ * for the wrong reason, which would be false MUST coverage. A scenario may only become stable after it
+ * actually passes on a SUT (DPoP: Rust reference; RFC 8705 mTLS: Go SUT PR #48, one SUT only).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,13 +22,14 @@ const get = (id: string): Scenario => {
 const text = (step: ScenarioStep) => JSON.stringify(step);
 const userinfoSteps = (s: Scenario) => s.steps.filter((st) => st.request?.path === '/oauth/userinfo');
 
-/** Scenarios validated against the Rust reference with the `dpop-proof` helper (part 3/3). Any other scenario stays draft. */
+/** Scenarios validated against a real SUT: DPoP on the Rust reference (dpop-proof helper), RFC 8705 mTLS on Go PR #48 cfe1b3d2. Any other scenario stays draft. */
 const VALIDATED_STABLE = [
   'dpop.token-type-dpop', 'dpop.jti-required', 'dpop.jti-replay', 'dpop.htm-binding',
   'dpop.htu-binding', 'dpop.typ-header', 'dpop.iat-stale', 'dpop.signature-verified',
+  'mtls.cnf-x5t', 'mtls.discovery-cert-bound', 'mtls.resource-cert-must-match', 'mtls.tls-client-auth-dn',
 ].map((id) => `sender-constrained.${id}`);
 
-test('only the Rust-validated dpop-proof scenarios are stable; every other sender-constrained scenario is draft', () => {
+test('only the SUT-validated scenarios (Rust dpop-proof, Go mTLS) are stable; the rest stay draft', () => {
   for (const s of all) assert.equal(s.status, VALIDATED_STABLE.includes(s.id) ? 'stable' : 'draft', s.id);
   for (const id of VALIDATED_STABLE) assert.ok(byId.has(id), id);
 });
@@ -48,7 +48,7 @@ test('nonce draft scenarios assert a nonempty DPoP-Nonce response header on the 
 });
 
 test('stable dpop-proof scenarios sign their proof first and send it, one deliberate difference from the valid control', () => {
-  for (const id of VALIDATED_STABLE) {
+  for (const id of VALIDATED_STABLE.filter((x) => x.startsWith('sender-constrained.dpop.'))) {
     const s = byId.get(id)!;
     assert.equal(s.steps[0]?.use, 'dpop-proof', id);
     assert.ok(s.steps.some((st) => st.request?.headers?.dpop === '{{proof_value}}'), id);
@@ -127,7 +127,7 @@ test('placeholder-only scenarios are draft and say so (a bare 200 is not evidenc
     assert.ok(s.steps.some((st) => st.expect?.status === 401), `${id} must exercise a failed-auth step, not only a 200`);
   }
   const cnf = get('mtls.cnf-x5t');
-  assert.equal(cnf.status, 'draft');
+  assert.equal(cnf.status, 'stable');
   assert.ok(cnf.steps.some((st) => JSON.stringify(st.assert ?? {}).includes('x5t#S256')), 'cnf-x5t must assert the cnf claim, not only issuance');
   assert.match(cnf.note ?? '', /NOT evidence of binding/);
 });
