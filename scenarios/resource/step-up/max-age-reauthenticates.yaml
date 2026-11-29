@@ -1,0 +1,71 @@
+id: resource.step-up.max-age-reauthenticates
+title: "max_age forces re-authentication when the session's authentication is older"
+requirements: [RFC9470-4-authz-max-age]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-STEPUP-MAX-AGE. RFC 9470 section 4 says the max_age request
+  parameter "does not introduce any changes in the authorization server behavior
+  defined in [OIDC]"; the MUST is inherited from OIDC Core 3.1.2.1: "If the
+  Elapsed Time since the last End-User authentication exceeds the max_age
+  parameter value, the Authorization Server MUST reauthenticate the End-User".
+  Step 1 establishes a real session through the SUT login form; a runner-local
+  `sleep` ages that authentication without any SUT capability; step 2 reuses
+  the same cookie with max_age=1 and requires the SUT to redirect back to its
+  login endpoint rather than issue a code. A SUT that ignores max_age reuses
+  the session and fails this scenario.
+  Verified PASS against the Rust reference origin/main e75b4cb2 (local debug
+  binary built 2026-11-29 09:57 CST) with `pnpm conformance run --base-url
+  http://localhost:18085 --scenarios ../scenarios/resource/step-up` from runner/.
+steps:
+  - id: establish-session
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: create
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-stepup-max-age-session
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect:
+        locationPrefix: https://client.example/callback?
+        query:
+          state: s-stepup-max-age-session
+  - id: age-authentication
+    use: sleep
+    with:
+      seconds: 2
+    expect:
+      status: 200
+      json:
+        slept_seconds: 2
+  - id: reauthenticate
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: reuse
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-stepup-max-age-reauth
+        max_age: 1
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect:
+        locationPrefix: /auth/login

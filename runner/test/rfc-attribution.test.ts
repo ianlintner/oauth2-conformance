@@ -212,6 +212,45 @@ test('RFC 9449 section 11.1 replay and freshness levels match the RFC text', () 
   assert.equal(get('RFC9449-4.2-htu-query-rejected').clause, '4.3');
 });
 
+test('RFC 9470 requirement levels follow its RFC 2119 keywords and inherited OIDC rules', () => {
+  // Section 5 is the acr_values source; the old -4- id misattributed it to section 4.
+  assert.equal(byId.has('RFC9470-4-authz-acr-values'), false);
+  const acr = get('RFC9470-5-authz-acr-values');
+  assert.equal(acr.clause, '5');
+  assert.equal(acr.level, 'SHOULD');
+  assert.match(acr.notes ?? '', /SHOULD consider the requested acr value as necessary/);
+
+  // max_age re-authentication is an OIDC Core MUST that RFC 9470 section 4 inherits unchanged.
+  const maxAge = get('RFC9470-4-authz-max-age');
+  assert.equal(maxAge.level, 'MUST');
+  assert.match(maxAge.notes ?? '', /OIDC Core 3\.1\.2\.1/);
+  assert.match(maxAge.notes ?? '', /MUST reauthenticate/);
+
+  // Section 6 uses descriptive language, not RFC 2119 MUSTs.
+  for (const id of [
+    'RFC9470-6.1-jwt-at-acr-auth-time',
+    'RFC9470-6.2-introspection-acr-auth-time',
+    'RFC9470-3-insufficient-user-authentication-challenge',
+  ]) {
+    const r = get(id);
+    assert.equal(r.level, 'SHOULD', id);
+    assert.match(r.notes ?? '', /No RFC 2119 MUST/, id);
+  }
+
+  const metadata = get('RFC9470-5-acr-values-supported-metadata');
+  assert.equal(metadata.level, 'MAY');
+  assert.match(metadata.notes ?? '', /can advertise/);
+
+  const reuse = get('RFC9470-4-stepup-new-token-not-reused');
+  assert.equal(reuse.level, 'MAY');
+  assert.match(reuse.notes ?? '', /does not recommend any specific token-caching strategy/);
+
+  const resource = profiles.find((p) => p.id === 'resource');
+  assert.ok(resource);
+  assert.ok(resource.requirements.includes('RFC9470-5-authz-acr-values'));
+  assert.ok(!resource.requirements.includes('RFC9470-4-authz-acr-values'));
+});
+
 test('RFC 8707 / RFC 9728 requirement levels follow the RFC keywords', () => {
   // Optional features and local policy are MAY, not MUST (RFC 8707 s2, s2.1, s2.2, s3; RFC 9728 s2, s3.2, s5).
   for (const id of [

@@ -1,0 +1,138 @@
+id: resource.step-up.new-token-old-auth-time-unchanged
+title: "Step-up issues a new token while the old token keeps its original auth_time"
+requirements: [RFC9470-4-stepup-new-token-not-reused]
+profile: resource
+status: draft
+note: |
+  Invariant INV-RES-STEPUP-NEW-TOKEN-OLD-AUTH-TIME. RFC 9470 section 1: "This
+  document does not recommend any specific token-caching strategy"; the old
+  need not be invalidated, so the corrected level is MAY. This scenario checks
+  the positive property a step-up SUT should still offer: the newly issued token
+  reflects the newer authentication event while introspection of the already
+  issued token keeps its original auth_time. Draft: needs `step-up-acr-login`
+  to choose the stronger authentication context, plus introspection that exposes
+  auth_time (missing in the Rust reference, epic R-10).
+steps:
+  - id: authorize-initial
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: create
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-stepup-old-token
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect:
+        query:
+          state: s-stepup-old-token
+    capture:
+      code1: redirect.query.code
+  - id: token-initial
+    request:
+      method: POST
+      path: /oauth/token
+      headers:
+        authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA=="
+      form:
+        grant_type: authorization_code
+        code: "{{code1}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json:
+        access_token: { $nonempty: true }
+    capture:
+      at1: body.access_token
+  - id: age-authentication
+    use: sleep
+    with:
+      seconds: 2
+    expect:
+      status: 200
+      json:
+        slept_seconds: 2
+  - id: authorize-step-up
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: reuse
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-stepup-new-token
+        max_age: 1
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect:
+        query:
+          state: s-stepup-new-token
+    capture:
+      code2: redirect.query.code
+  - id: token-step-up
+    request:
+      method: POST
+      path: /oauth/token
+      headers:
+        authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA=="
+      form:
+        grant_type: authorization_code
+        code: "{{code2}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json:
+        access_token: { $nonempty: true }
+    capture:
+      at2: body.access_token
+  - id: introspect-old
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA=="
+        accept: application/json
+      form:
+        token: "{{at1}}"
+    expect:
+      status: 200
+      json:
+        active: true
+    capture:
+      old_auth_time: body.auth_time
+  - id: introspect-new
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA=="
+        accept: application/json
+      form:
+        token: "{{at2}}"
+    expect:
+      status: 200
+      json:
+        active: true
+    capture:
+      new_auth_time: body.auth_time
+  - id: assert-fresher-token
+    assert:
+      json:
+        new_auth_time: { $gtCapture: [new_auth_time, old_auth_time] }

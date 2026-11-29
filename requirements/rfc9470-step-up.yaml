@@ -1,12 +1,16 @@
 # RFC 9470 OAuth 2.0 Step Up Authentication Challenge Protocol. Rust reference
 # honours acr_values (handlers/oauth.rs) and has a TAC test family.
-# Requirements only.
-- id: RFC9470-4-authz-acr-values
+# Requirements only. Levels re-checked against RFC 9470's RFC 2119 keywords
+# and OIDC Core 3.1.2.1 (the inherited max_age rule).
+- id: RFC9470-5-authz-acr-values
   spec: RFC 9470
   clause: "5"
   level: SHOULD
   profile: resource
   summary: "The authorization endpoint satisfies a requested acr value or fails the request with unmet_authentication_requirements; it does not silently ignore it."
+  notes: |
+    RFC 9470 section 5: "when it comes to access tokens in this specification, the authorization server SHOULD consider the requested acr value as necessary for successfully fulfilling the request. That is, the requested acr value is included in the access token if the authentication operation successfully met its requirements; otherwise, the authorization request fails and returns an unmet_authentication_requirements error as defined in [OIDCUAR]."
+    Id corrected from RFC9470-4-authz-acr-values to RFC9470-5-authz-acr-values: the cited normative sentence is in section 5, not section 4. Level stays SHOULD.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-5
 - id: RFC9470-4-authz-max-age
   spec: RFC 9470
@@ -14,27 +18,41 @@
   level: MUST
   profile: resource
   summary: "The authorization endpoint honours max_age, re-authenticating when the existing authentication is older."
+  notes: |
+    RFC 9470 section 4: "The acr_values and max_age authorization request parameters are both OPTIONAL parameters defined in Section 3.1.2.1. of [OIDC]. This document does not introduce any changes in the authorization server behavior defined in [OIDC] for processing those parameters"
+    OIDC Core 3.1.2.1: "If the max_age parameter is provided and the Elapsed Time since the last End-User authentication event exceeds the max_age parameter value, the Authorization Server MUST reauthenticate the End-User."
+    Level stays MUST, but the obligation is inherited from OIDC Core 3.1.2.1, not newly imposed by RFC 9470 section 4.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-4
 - id: RFC9470-6.1-jwt-at-acr-auth-time
   spec: RFC 9470
   clause: "6.1"
-  level: MUST
+  level: SHOULD
   profile: resource
-  summary: "A JWT access token issued for a request that used acr_values or max_age carries the acr and auth_time claims of the authentication event."
+  summary: "A JWT access token issued for a request that used acr_values or max_age is expected to carry the acr and auth_time claims of the authentication event."
+  notes: |
+    RFC 9470 section 5: "An authorization server complying with this specification will react to the presence of the acr_values and max_age parameters by including acr and auth_time in the access token (see Section 6 for details)."
+    RFC 9470 section 6.1: "When access tokens are represented as JSON Web Tokens (JWTs) [RFC7519], the auth_time and acr claims (per Section 2.2.1 of [RFC9068]) are used to convey the time and context of the user-authentication event that the authentication server performed during the course of obtaining the access token."
+    No RFC 2119 MUST qualifies the claim requirement; level corrected from MUST to SHOULD.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-6.1
 - id: RFC9470-6.2-introspection-acr-auth-time
   spec: RFC 9470
   clause: "6.2"
-  level: MUST
+  level: SHOULD
   profile: resource
-  summary: "Introspection of an active token issued for a request that used acr_values or max_age returns acr and auth_time matching the authentication event."
+  summary: "Introspection of an active token issued for a request that used acr_values or max_age is expected to return acr and auth_time matching the authentication event."
+  notes: |
+    RFC 9470 section 6.2: "The following two top-level introspection response members are defined to convey information about the user-authentication event that the authentication server performed during the course of obtaining the access token." It then defines acr and auth_time as those members.
+    No RFC 2119 MUST requires their presence in every introspection response; level corrected from MUST to SHOULD.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-6.2
 - id: RFC9470-3-insufficient-user-authentication-challenge
   spec: RFC 9470
   clause: "3"
-  level: MUST
+  level: SHOULD
   profile: resource
-  summary: "A resource rejecting a token for insufficient authentication responds 401 with WWW-Authenticate error=insufficient_user_authentication plus acr_values or max_age."
+  summary: "A resource rejecting a token for insufficient authentication can respond 401 with WWW-Authenticate error=insufficient_user_authentication plus acr_values or max_age."
+  notes: |
+    RFC 9470 section 3: "This specification introduces a new error code value for the challenge of the Bearer authentication scheme's error parameter (from [RFC6750]) and other OAuth authentication schemes, such as those seen in [RFC9449], which use the same error parameter: insufficient_user_authentication: The authentication event associated with the access token presented with the request does not meet the authentication requirements of the protected resource."
+    No RFC 2119 MUST requires a resource server to issue that challenge; level corrected from MUST to SHOULD. The logic that decides insufficient authentication is explicitly out of scope for RFC 9470 section 3.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-3
 - id: RFC9470-5-acr-values-supported-metadata
   spec: RFC 9470
@@ -42,11 +60,17 @@
   level: MAY
   profile: resource
   summary: "AS metadata may advertise acr_values_supported listing the context classes the server can satisfy."
+  notes: |
+    RFC 9470 section 7: "Authorization servers can advertise their support of this specification by including in their metadata document, as defined in [RFC8414], the value acr_values_supported, as defined in Section 3 of [OIDCDISC]."
+    Lowercase "can advertise" is permissive; level stays MAY and clause 7 is the metadata section.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-7
 - id: RFC9470-4-stepup-new-token-not-reused
   spec: RFC 9470
   clause: "4"
-  level: MUST
+  level: MAY
   profile: resource
-  summary: "A step-up authorization produces a new access token reflecting the new authentication event; an old token is not upgraded in place."
+  summary: "A step-up authorization yields a new token reflecting the new authentication event; the RFC neither mandates nor recommends a token-caching strategy, so old tokens need not be invalidated."
+  notes: |
+    RFC 9470 section 1: "This document does not recommend any specific token-caching strategy: that choice will be dependent on the characteristics of every particular scenario and remains application-dependent as in the core OAuth cases."
+    RFC 9470 section 4 only describes obtaining "a new access token complying with the corresponding requirements"; no RFC 2119 MUST requires invalidating earlier tokens. Level corrected from MUST to MAY.
   link: https://www.rfc-editor.org/rfc/rfc9470#section-4
