@@ -1,0 +1,43 @@
+id: resource.introspection.token-introspection-claim
+title: "The RFC 7662 response members are nested in the token_introspection claim"
+requirements: [RFC9701-5-token-introspection-claim]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-INTROSPECTION-NESTED-CLAIMS. RFC 9701 section 5: the
+  introspection response members are carried in the "token_introspection" JSON
+  object claim. For an active token it holds active=true plus client_id and
+  scope, and those members are not duplicated at the top level of the JWT.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+      typ: jwt.jws.header.typ
+  - id: nested
+    source: jwt.jws.payload
+    assert:
+      json:
+        token_introspection: { active: true, client_id: client-cc, scope: { $present: true } }
+        active: { $absent: true }
+        client_id: { $absent: true }

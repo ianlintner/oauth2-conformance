@@ -1,0 +1,43 @@
+id: resource.introspection.typ-header
+title: "The introspection response JWT carries typ token-introspection+jwt"
+requirements: [RFC9701-5-typ-header]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-INTROSPECTION-TYP. RFC 9701 section 5: the JWT header
+  "typ" is token-introspection+jwt so the response cannot be confused with
+  another JWT type. Compared as a media type per RFC 7515 section 4.1.9:
+  case-insensitive, with the optional "application/" prefix accepted.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+      typ: jwt.jws.header.typ
+  - id: typ-value
+    assert:
+      json:
+        # Media-type comparison (RFC 7515 4.1.9): case-insensitive, optional
+        # application/ prefix. Character classes keep the match case-folding
+        # explicit because JS RegExp has no inline (?i) flag.
+        typ: { $regex: '^(?:[aA][pP][pP][lL][iI][cC][aA][tT][iI][oO][nN]/)?[tT][oO][kK][eE][nN]-[iI][nN][tT][rR][oO][sS][pP][eE][cC][tT][iI][oO][nN]\+[jJ][wW][tT]$' }

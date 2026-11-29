@@ -90,3 +90,55 @@
   profile: resource
   summary: The metadata document publishes no secret, credential or private-key members.
   requirement: RFC9728-7.5-no-secrets-in-metadata
+
+# RFC 9701 JWT responses for OAuth token introspection.
+
+- id: INV-RES-INTROSPECTION-JWT-ACTIVE
+  profile: resource
+  summary: Introspection with Accept application/token-introspection+jwt answers with that Content-Type and a compact JWT.
+  requirement: RFC9701-4-accept-jwt-returns-jwt
+
+- id: INV-RES-INTROSPECTION-TYP
+  profile: resource
+  summary: The response JWT header typ is token-introspection+jwt.
+  requirement: RFC9701-5-typ-header
+
+- id: INV-RES-INTROSPECTION-ISS-AUD-IAT
+  profile: resource
+  summary: The response JWT carries iss equal to the issuer, aud naming the calling client, and a numeric iat.
+  requirement: RFC9701-5-iss-aud-iat
+
+- id: INV-RES-INTROSPECTION-NESTED-CLAIMS
+  profile: resource
+  summary: RFC 7662 members are nested in the token_introspection claim and not duplicated at the top level.
+  requirement: RFC9701-5-token-introspection-claim
+
+- id: INV-RES-INTROSPECTION-INACTIVE-MINIMAL
+  profile: resource
+  summary: An invalid token yields a JWT whose token_introspection is active=false with no other member.
+  requirement: RFC9701-5-inactive-minimal
+
+- id: INV-RES-INTROSPECTION-AUTH-REQUIRED
+  profile: resource
+  summary: An unauthenticated JWT introspection request is refused with HTTP 400.
+  requirement: RFC9701-4-caller-authentication-required
+
+- id: INV-RES-INTROSPECTION-WRONG-AUDIENCE
+  profile: resource
+  summary: A caller that is not an audience of the token receives active=false and no token data.
+  requirement: RFC9701-3-rs-audience-scoping
+
+- id: INV-RES-INTROSPECTION-NO-TOPLEVEL-PII
+  profile: resource
+  summary: The response JWT has no top-level sub or exp, so it cannot be replayed as an access token (SHOULD NOT).
+  requirement: RFC9701-5-no-sub-exp-toplevel
+
+- id: INV-RES-INTROSPECTION-SIGNATURE
+  profile: resource
+  summary: The response JWT signature verifies against a trusted key (asymmetric via the issuer JWKS); alg none is never used.
+  requirement: RFC9701-5-signed-verifiable
+
+- id: INV-RES-INTROSPECTION-METADATA-ALGS
+  profile: resource
+  summary: AS metadata publishes introspection_signing_alg_values_supported (SHOULD).
+  requirement: RFC9701-6-metadata-signing-alg-values

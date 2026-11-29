@@ -1,0 +1,44 @@
+id: resource.introspection.wrong-audience-rs-active-false
+title: "A resource server that is not an audience of the token gets an active=false JWT"
+requirements: [RFC9701-3-rs-audience-scoping, RFC9701-5-inactive-minimal]
+profile: resource
+status: reference-deviation
+note: |
+  Invariant INV-RES-INTROSPECTION-WRONG-AUDIENCE. RFC 9701 section 3: the AS
+  determines whether the caller is an audience of the token and releases data
+  only to authorized resource servers; section 5: a wrong-audience token yields
+  token_introspection with active=false and nothing else. client-a introspects
+  client-cc's token. PROVISIONAL deviation: the Rust reference returns bare JSON
+  {"active":false} for another client's token (token-lifecycle.introspection.
+  cross-client-inactive), not the JWT-wrapped form. No data is released, so the
+  RFC 9701 section 3 non-disclosure is met; only the JWT wrapper is missing.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect-foreign
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA=="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+  - id: inactive
+    source: jwt.jws.payload
+    assert:
+      json:
+        token_introspection: { active: false, client_id: { $absent: true }, scope: { $absent: true }, sub: { $absent: true }, username: { $absent: true } }

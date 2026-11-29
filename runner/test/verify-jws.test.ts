@@ -1,0 +1,153 @@
+/**
+ * `verify-jws` helper: compact JWS verification against a JWKS fetched through
+ * the step engine's `send`. Fails closed (throws) on every failure mode.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { verifyJws } from '../src/verify-jws.js';
+import { captureValue, type ActualResponse } from '../src/compare.js';
+import { toActualResponse } from '../src/http.js';
+import type { HelperContext } from '../src/runner.js';
+
+const b64 = (value: Buffer | string): string => Buffer.from(value).toString('base64url');
+
+function makeJws(header: Record<string, unknown>, payload: Record<string, unknown>, key: KeyObject | undefined, alg: 'RS256' | 'ES256' | 'EdDSA'): string {
+  const signingInput = `${b64(JSON.stringify(header))}.${b64(JSON.stringify(payload))}`;
+  const signature =
+    alg === 'RS256' ? sign('sha256', Buffer.from(signingInput), key!)
+    : alg === 'ES256' ? sign('sha256', Buffer.from(signingInput), { key: key!, dsaEncoding: 'ieee-p1363' })
+    : sign(null, Buffer.from(signingInput), key!);
+  return `${signingInput}.${b64(signature)}`;
+}
+
+function context(token: string, jwks: unknown, withExtra: Record<string, unknown> = {}, jwksStatus = 200): { ctx: HelperContext; requests: string[] } {
+  const requests: string[] = [];
+  const ctx: HelperContext = {
+    send: async (request) => {
+      requests.push(request.url);
+      return { status: jwksStatus, headers: { 'content-type': 'application/json' }, body: jwks } as ActualResponse;
+    },
+    scope: new Map([['jws', token]]),
+    with: { token: '{{jws}}', jwks_uri: '/.well-known/jwks.json', ...withExtra },
+  };
+  return { ctx, requests };
+}
+
+const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const rsaJwk = { ...rsa.publicKey.export({ format: 'jwk' }), kid: 'rsa-1', alg: 'RS256', use: 'sig' };
+const claims = { iss: 'http://localhost:8080', aud: 'client-a', iat: 1, token_introspection: { active: true } };
+const goodHeader = { alg: 'RS256', typ: 'token-introspection+jwt', kid: 'rsa-1' };
+
+test('valid RS256 signature passes and reports alg/kid/typ', async () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  const { ctx, requests } = context(token, { keys: [rsaJwk] });
+  const result = await verifyJws(ctx);
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { verified: true, alg: 'RS256', kid: 'rsa-1', typ: 'token-introspection+jwt' });
+  assert.deepEqual(requests, ['/.well-known/jwks.json']);
+});
+
+test('valid ES256 and EdDSA signatures pass', async () => {
+  const ec = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const ecJwk = { ...ec.publicKey.export({ format: 'jwk' }), kid: 'ec-1' };
+  const t1 = makeJws({ alg: 'ES256', typ: 'token-introspection+jwt', kid: 'ec-1' }, claims, ec.privateKey, 'ES256');
+  assert.equal((await verifyJws(context(t1, { keys: [ecJwk] }).ctx)).status, 200);
+  const ed = generateKeyPairSync('ed25519');
+  const edJwk = { ...ed.publicKey.export({ format: 'jwk' }), kid: 'ed-1' };
+  const t2 = makeJws({ alg: 'EdDSA', typ: 'token-introspection+jwt', kid: 'ed-1' }, claims, ed.privateKey, 'EdDSA');
+  assert.equal((await verifyJws(context(t2, { keys: [edJwk] }).ctx)).status, 200);
+});
+
+test('token without kid verifies against a single compatible JWK; require_kid rejects it', async () => {
+  const token = makeJws({ alg: 'RS256', typ: 'token-introspection+jwt' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }).ctx)).status, 200);
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, { require_kid: true }).ctx), /kid/);
+});
+
+test('tampered payload fails signature verification', async () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  const [h, , s] = token.split('.');
+  const forged = `${h}.${b64(JSON.stringify({ ...claims, aud: 'attacker' }))}.${s}`;
+  await assert.rejects(verifyJws(context(forged, { keys: [rsaJwk] }).ctx), /signature verification failed/);
+});
+
+test('unknown kid fails', async () => {
+  const token = makeJws({ ...goodHeader, kid: 'nope' }, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }).ctx), /no JWK with kid "nope"/);
+});
+
+test('empty JWKS fails', async () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context(token, { keys: [] }).ctx), /no JWK/);
+});
+
+test('alg none is rejected even with an empty signature', async () => {
+  const token = `${b64(JSON.stringify({ alg: 'none', typ: 'token-introspection+jwt' }))}.${b64(JSON.stringify(claims))}.`;
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }).ctx), /alg "none"/);
+  const upper = `${b64(JSON.stringify({ alg: 'NoNe', typ: 'token-introspection+jwt' }))}.${b64(JSON.stringify(claims))}.`;
+  await assert.rejects(verifyJws(context(upper, { keys: [rsaJwk] }).ctx), /alg "none"/);
+});
+
+test('HS256 is explicitly unverifiable from a public JWKS', async () => {
+  const signingInput = `${b64(JSON.stringify({ alg: 'HS256', typ: 'token-introspection+jwt' }))}.${b64(JSON.stringify(claims))}`;
+  const token = `${signingInput}.${b64(createHmac('sha256', 'shared').update(signingInput).digest())}`;
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }).ctx), /symmetric.*cannot be verified from a public JWKS/);
+});
+
+test('alg mismatch between token and JWK fails', async () => {
+  const token = makeJws({ alg: 'ES256', typ: 'token-introspection+jwt', kid: 'rsa-1' }, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }).ctx), /not compatible/);
+});
+
+test('JWK alg that disagrees with the header alg fails', async () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context(token, { keys: [{ ...rsaJwk, alg: 'PS256' }] }).ctx), /not compatible/);
+});
+
+test('alg outside the allow-list fails', async () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, { algs: ['ES256'] }).ctx), /not in the allowed algs/);
+});
+
+test('expected_typ mismatch fails; default is token-introspection+jwt; override works', async () => {
+  const token = makeJws({ ...goodHeader, typ: 'JWT' }, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }).ctx), /typ/);
+  assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }, { expected_typ: 'JWT' }).ctx)).status, 200);
+});
+
+test('typ comparison is case-insensitive (RFC 7515 section 4.1.9)', async () => {
+  // RFC 9068 section 2.1 spells at+jwt in lowercase; a server emitting the
+  // same media type with different casing must still satisfy a stable scenario.
+  const token = makeJws({ ...goodHeader, typ: 'at+JWT' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }, { expected_typ: 'at+jwt' }).ctx)).status, 200);
+  const upper = makeJws({ ...goodHeader, typ: 'AT+JWT' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(upper, { keys: [rsaJwk] }, { expected_typ: 'at+jwt' }).ctx)).status, 200);
+});
+
+test('typ comparison tolerates the optional application/ prefix (RFC 7515 section 4.1.9)', async () => {
+  const token = makeJws({ ...goodHeader, typ: 'application/at+jwt' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }, { expected_typ: 'at+jwt' }).ctx)).status, 200);
+  // The prefix is optional on the expected value too.
+  const mixed = makeJws({ ...goodHeader, typ: 'at+jwt' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(mixed, { keys: [rsaJwk] }, { expected_typ: 'Application/AT+JWT' }).ctx)).status, 200);
+});
+
+test('malformed token, failed JWKS fetch, bad JWKS, absolute jwks_uri and missing token all fail', async () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  await assert.rejects(verifyJws(context('a.b', { keys: [rsaJwk] }).ctx), /not a compact JWS/);
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, {}, 500).ctx), /JWKS fetch failed/);
+  await assert.rejects(verifyJws(context(token, { nokeys: 1 }).ctx), /keys array/);
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, { jwks_uri: 'https://evil.example/jwks' }).ctx), /relative path/);
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, { token: '{{unbound}}' }).ctx), /with\.token/);
+});
+
+test('a JWT response body captured as text.body decodes through jwt.<var> capture', () => {
+  const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
+  const actual = toActualResponse(200, { 'content-type': 'application/token-introspection+jwt' }, token);
+  const body = captureValue('text.body', actual);
+  assert.equal(body, token);
+  const scope = new Map([['jws', body!]]);
+  assert.equal(captureValue('jwt.jws.header.typ', actual, scope), 'token-introspection+jwt');
+  assert.equal(captureValue('jwt.jws.payload.token_introspection.active', actual, scope), 'true');
+});

@@ -1,0 +1,32 @@
+id: resource.introspection.unauthenticated-caller-400
+title: "A JWT introspection request without caller authentication is refused with HTTP 400"
+requirements: [RFC9701-4-caller-authentication-required]
+profile: resource
+status: reference-deviation
+note: |
+  Invariant INV-RES-INTROSPECTION-AUTH-REQUIRED. RFC 9701 section 5: "An AS
+  compliant with this specification MUST refuse to serve introspection requests
+  that don't authenticate the caller and return an HTTP status code 400."
+  PROVISIONAL deviation: the Rust reference refuses anonymous introspection with
+  401 invalid_client (see token-lifecycle.introspection.caller-authentication),
+  not 400. The refusal itself is correct; only the status differs from RFC 9701.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: anonymous
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers: { accept: application/token-introspection+jwt }
+      form: { token: "{{at}}" }
+    expect:
+      status: 400

@@ -1,0 +1,45 @@
+id: resource.introspection.no-sub-exp-toplevel
+title: "The introspection JWT has no top-level sub or exp"
+requirements: [RFC9701-5-no-sub-exp-toplevel]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-INTROSPECTION-NO-TOPLEVEL-PII. RFC 9701 section 5 (SHOULD
+  NOT): the response JWT does not carry top-level sub or exp, so it cannot be
+  replayed as an access token. The introspected exp is carried inside
+  token_introspection.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+      typ: jwt.jws.header.typ
+  - id: no-toplevel
+    source: jwt.jws.payload
+    assert:
+      json:
+        sub: { $absent: true }
+        exp: { $absent: true }
+        # The literal 1 asserts the nested exp is present and numeric
+        # (NumericDate claims are normalized by the runner).
+        token_introspection: { exp: 1 }

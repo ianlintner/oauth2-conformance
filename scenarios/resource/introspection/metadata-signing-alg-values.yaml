@@ -1,0 +1,24 @@
+id: resource.introspection.metadata-signing-alg-values
+title: "Authorization server metadata advertises introspection_signing_alg_values_supported"
+requirements: [RFC9701-6-metadata-signing-alg-values]
+profile: resource
+status: reference-deviation
+note: |
+  Invariant INV-RES-INTROSPECTION-METADATA-ALGS. RFC 9701 section 7 (SHOULD):
+  the AS publishes the signing algorithms of introspection responses in its
+  RFC 8414 metadata (introspection_signing_alg_values_supported). The scenario
+  reads /.well-known/oauth-authorization-server (RFC 8414 section 3), which is
+  the metadata document this requirement is about; both reference ports also
+  mirror it at /.well-known/openid-configuration. PROVISIONAL deviation: the
+  Rust reference supports JWT introspection but does not publish this member in
+  discovery; the Python port advertises ["RS256","HS256"] when an RS256 key is
+  configured. A SHOULD gap, recorded rather than failing.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/oauth-authorization-server
+    expect:
+      status: 200
+      json:
+        introspection_signing_alg_values_supported: { $nonempty: true }
