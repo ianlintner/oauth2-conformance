@@ -1,0 +1,54 @@
+id: resource.introspection.iss-aud-iat
+title: "The introspection JWT carries iss (the issuer), aud (the calling client) and a numeric iat"
+requirements: [RFC9701-5-iss-aud-iat]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-INTROSPECTION-ISS-AUD-IAT. RFC 9701 section 5: the JWT
+  contains iss (issuer of the response), aud (the resource server that
+  called) and iat. The issuer is compared for equality with the captured
+  metadata issuer (http://localhost:8080 in conformance mode); aud must
+  include the caller client-cc.
+steps:
+  - id: as-metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-authorization-server
+    expect:
+      status: 200
+    capture:
+      issuer: body.issuer
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+      typ: jwt.jws.header.typ
+  - id: claims
+    source: jwt.jws.payload
+    assert:
+      json:
+        iss: "{{issuer}}"
+        aud: { $includes: client-cc }
+        # NumericDate claims are normalized by the runner: the literal 1 asserts
+        # "iat is present and numeric" (plain $gt cannot see normalized claims).
+        iat: 1

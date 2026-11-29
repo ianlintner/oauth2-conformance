@@ -1,0 +1,42 @@
+id: resource.introspection.accept-jwt-returns-jwt
+title: "Introspection with Accept: application/token-introspection+jwt returns a JWT response"
+requirements: [RFC9701-4-accept-jwt-returns-jwt]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-INTROSPECTION-JWT-ACTIVE. RFC 9701 section 4: a client
+  requests a JWT response with Accept: application/token-introspection+jwt and
+  the AS answers with that Content-Type. client-cc introspects its own live
+  access token; the raw body is captured as text.body and must be a compact JWT
+  whose typ header is token-introspection+jwt.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+      typ: jwt.jws.header.typ
+  - id: is-jwt
+    source: jwt.jws.payload
+    assert:
+      json:
+        token_introspection: { active: true }

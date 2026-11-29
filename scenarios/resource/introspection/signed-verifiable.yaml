@@ -1,0 +1,55 @@
+id: resource.introspection.signed-verifiable
+title: "The introspection JWT signature verifies against the issuer's published JWKS"
+requirements: [RFC9701-5-signed-verifiable]
+profile: resource
+status: reference-deviation
+note: |
+  Invariant INV-RES-INTROSPECTION-SIGNATURE. RFC 9701 section 5: the response
+  JWT is signed by the AS and a recipient verifies it with the AS key. Uses the
+  runner's verify-jws helper (asymmetric algorithms only; alg none and HS* are
+  rejected, since a shared MAC key cannot be checked against a public JWKS).
+  Deviation (observed against Rust e75b4cb in conformance mode): the access
+  token is RS256 with kid seed-rs256 and that key is published at
+  /.well-known/jwks.json, but the introspection JWT header is
+  {typ: token-introspection+jwt, alg: HS256} with no kid, signed with the
+  server's shared jwt_secret. A recipient therefore cannot verify it from the
+  published JWKS (RFC 9701 allows a shared key only by out-of-band agreement),
+  and the runner helper fails by design on HS*. A port signing with the
+  published asymmetric key passes. The helper itself is covered by
+  runner/test/verify-jws.test.ts with generated RSA, EC and Ed25519 keys. JWE /
+  Nested JWT responses are not decrypted (residual).
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x", token_type: Bearer }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+      typ: jwt.jws.header.typ
+  - id: verify
+    use: verify-jws
+    with:
+      token: "{{jws}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: token-introspection+jwt
+    expect:
+      status: 200
+      json: { verified: true }

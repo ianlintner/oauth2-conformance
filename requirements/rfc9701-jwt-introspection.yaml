@@ -10,10 +10,14 @@
   link: https://www.rfc-editor.org/rfc/rfc9701#section-4
 - id: RFC9701-4-caller-authentication-required
   spec: RFC 9701
-  clause: "4"
+  clause: "5"
   level: MUST
   profile: resource
   summary: "The server refuses an unauthenticated JWT introspection request with HTTP 400 rather than falling back to RFC 7662 behaviour."
+  notes: |
+    RFC 9701 section 4: "The AS MUST authenticate the caller at the token introspection endpoint."
+    RFC 9701 section 5: "Note: An AS compliant with this specification MUST refuse to serve introspection requests that don't authenticate the caller and return an HTTP status code 400."
+    Clause corrected from 4 to 5 (the HTTP 400 requirement is in section 5); level stays MUST.
   link: https://www.rfc-editor.org/rfc/rfc9701#section-5
 - id: RFC9701-5-typ-header
   spec: RFC 9701
@@ -59,11 +63,14 @@
   link: https://www.rfc-editor.org/rfc/rfc9701#section-5
 - id: RFC9701-6-metadata-signing-alg-values
   spec: RFC 9701
-  clause: "6"
+  clause: "7"
   level: SHOULD
   profile: resource
   summary: "AS metadata advertises introspection_signing_alg_values_supported when JWT introspection is supported."
-  link: https://www.rfc-editor.org/rfc/rfc9701#section-6
+  notes: |
+    RFC 9701 section 7: "Authorization servers SHOULD publish the supported algorithms for signing and encrypting the JWT of an introspection response by utilizing "OAuth 2.0 Authorization Server Metadata" [RFC8414] parameters."
+    Clause corrected from 6 to 7 (section 6 is not the metadata section); level stays SHOULD.
+  link: https://www.rfc-editor.org/rfc/rfc9701#section-7
 - id: RFC9701-3-rs-audience-scoping
   spec: RFC 9701
   clause: "3"

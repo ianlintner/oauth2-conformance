@@ -1,0 +1,32 @@
+id: resource.introspection.inactive-minimal
+title: "An unknown token yields a JWT whose token_introspection is exactly active=false"
+requirements: [RFC9701-5-inactive-minimal]
+profile: resource
+status: reference-deviation
+note: |
+  Invariant INV-RES-INTROSPECTION-INACTIVE-MINIMAL. RFC 9701 section 5: for an
+  invalid token token_introspection contains active=false and no other member,
+  and the response is still the JWT. PROVISIONAL deviation: the Rust reference
+  wraps only the active result in a JWT; an unknown token is answered with bare
+  JSON {"active":false} (application/json), so the Content-Type and JWT-decode
+  checks fail. The Python port wraps the inactive result in a JWT. RFC wins over
+  the reference (epic R-10).
+steps:
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "not-a-real-token-9701" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      jws: text.body
+  - id: inactive
+    source: jwt.jws.payload
+    assert:
+      json:
+        token_introspection: { active: false, client_id: { $absent: true }, scope: { $absent: true }, sub: { $absent: true }, exp: { $absent: true }, username: { $absent: true }, jti: { $absent: true } }
