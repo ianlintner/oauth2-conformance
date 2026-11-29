@@ -7,8 +7,9 @@
  * rejected explicitly — a public JWKS cannot verify a shared-key MAC.
  *
  * with: token (supports {{var}}), jwks_uri (relative path), expected_typ
- * (default token-introspection+jwt), algs (allow-list, default asymmetric
- * families), require_kid (default false).
+ * (default token-introspection+jwt; matched case-insensitively with an
+ * optional application/ prefix per RFC 7515 4.1.9), algs (allow-list, default
+ * asymmetric families), require_kid (default false).
  */
 import { constants, createPublicKey, verify, type JsonWebKeyInput, type KeyObject } from 'node:crypto';
 import type { ActualResponse } from './compare.js';
@@ -32,6 +33,17 @@ const ALGS: Record<string, AlgSpec> = {
 
 function fail(message: string): never {
   throw new Error(`verify-jws: ${message}`);
+}
+
+/**
+ * RFC 7515 section 4.1.9: `typ` is a media type, so comparison is
+ * case-insensitive and the `application/` prefix may be present or omitted.
+ * Normalize both the header value and `with.expected_typ` so a stable scenario
+ * never encodes one port's chosen spelling as the contract.
+ */
+function normalizeTyp(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value === '') fail(`${label} must be a nonempty string`);
+  return value.toLowerCase().replace(/^application\//, '');
 }
 
 function parseSegment(segment: string, name: string): Record<string, unknown> {
@@ -79,7 +91,10 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   if (token === '') fail('with.token resolved to an empty string');
   const jwksUri = context.with.jwks_uri;
   if (typeof jwksUri !== 'string' || jwksUri === '') fail('with.jwks_uri must be a nonempty relative path');
-  const expectedTyp = typeof context.with.expected_typ === 'string' ? context.with.expected_typ : DEFAULT_TYP;
+  const expectedTyp = normalizeTyp(
+    typeof context.with.expected_typ === 'string' ? context.with.expected_typ : DEFAULT_TYP,
+    'with.expected_typ',
+  );
   const allowed = Array.isArray(context.with.algs) ? context.with.algs.map(String) : DEFAULT_ALGS;
   const requireKid = context.with.require_kid === true;
 
@@ -95,7 +110,7 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   const spec = ALGS[alg];
   if (spec === undefined) fail(`alg "${alg}" is not supported by the runner`);
   if (!allowed.includes(alg)) fail(`alg "${alg}" is not in the allowed algs [${allowed.join(', ')}]`);
-  if (header.typ !== expectedTyp) fail(`header typ ${JSON.stringify(header.typ)} does not match expected typ "${expectedTyp}"`);
+  if (normalizeTyp(header.typ, 'header typ') !== expectedTyp) fail(`header typ ${JSON.stringify(header.typ)} does not match expected typ "${expectedTyp}"`);
 
   const kid = typeof header.kid === 'string' ? header.kid : undefined;
   if (requireKid && kid === undefined) fail('header has no kid but with.require_kid is set');

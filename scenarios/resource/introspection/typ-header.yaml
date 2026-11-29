@@ -6,7 +6,8 @@ status: stable
 note: |
   Invariant INV-RES-INTROSPECTION-TYP. RFC 9701 section 5: the JWT header
   "typ" is token-introspection+jwt so the response cannot be confused with
-  another JWT type.
+  another JWT type. Compared as a media type per RFC 7515 section 4.1.9:
+  case-insensitive, with the optional "application/" prefix accepted.
 steps:
   - id: token
     request:
@@ -36,4 +37,7 @@ steps:
   - id: typ-value
     assert:
       json:
-        typ: token-introspection+jwt
+        # Media-type comparison (RFC 7515 4.1.9): case-insensitive, optional
+        # application/ prefix. Character classes keep the match case-folding
+        # explicit because JS RegExp has no inline (?i) flag.
+        typ: { $regex: '^(?:[aA][pP][pP][lL][iI][cC][aA][tT][iI][oO][nN]/)?[tT][oO][kK][eE][nN]-[iI][nN][tT][rR][oO][sS][pP][eE][cC][tT][iI][oO][nN]\+[jJ][wW][tT]$' }

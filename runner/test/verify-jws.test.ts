@@ -116,6 +116,23 @@ test('expected_typ mismatch fails; default is token-introspection+jwt; override 
   assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }, { expected_typ: 'JWT' }).ctx)).status, 200);
 });
 
+test('typ comparison is case-insensitive (RFC 7515 section 4.1.9)', async () => {
+  // RFC 9068 section 2.1 spells at+jwt in lowercase; a server emitting the
+  // same media type with different casing must still satisfy a stable scenario.
+  const token = makeJws({ ...goodHeader, typ: 'at+JWT' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }, { expected_typ: 'at+jwt' }).ctx)).status, 200);
+  const upper = makeJws({ ...goodHeader, typ: 'AT+JWT' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(upper, { keys: [rsaJwk] }, { expected_typ: 'at+jwt' }).ctx)).status, 200);
+});
+
+test('typ comparison tolerates the optional application/ prefix (RFC 7515 section 4.1.9)', async () => {
+  const token = makeJws({ ...goodHeader, typ: 'application/at+jwt' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(token, { keys: [rsaJwk] }, { expected_typ: 'at+jwt' }).ctx)).status, 200);
+  // The prefix is optional on the expected value too.
+  const mixed = makeJws({ ...goodHeader, typ: 'at+jwt' }, claims, rsa.privateKey, 'RS256');
+  assert.equal((await verifyJws(context(mixed, { keys: [rsaJwk] }, { expected_typ: 'Application/AT+JWT' }).ctx)).status, 200);
+});
+
 test('malformed token, failed JWKS fetch, bad JWKS, absolute jwks_uri and missing token all fail', async () => {
   const token = makeJws(goodHeader, claims, rsa.privateKey, 'RS256');
   await assert.rejects(verifyJws(context('a.b', { keys: [rsaJwk] }).ctx), /not a compact JWS/);

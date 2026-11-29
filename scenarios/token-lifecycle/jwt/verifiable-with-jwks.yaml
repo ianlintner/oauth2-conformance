@@ -3,7 +3,7 @@ title: "The JWK Set served at jwks_uri is a non-empty keys array that verifies i
 requirements: ["RFC9068-4-verifiable-with-jwks","RFC7517-5-jwks-keys-array"]
 profile: token-lifecycle
 status: stable
-note: "INV-JWT-VERIFIABLE-WITH-JWKS. The JWKS must be a non-empty keys array (asserted with $nonempty) and an issued JWT access token must verify against it (runner verify-jws helper: signature, kid/alg selection, typ at+JWT; alg none and HS* are rejected because a shared MAC key cannot be checked against a public JWKS). Promoted from reference-deviation once the runner could verify signatures: Rust e75b4cb in conformance mode publishes the RS256 key seed-rs256 and signs access tokens with it, so the scenario passes there. Python 21e7cff still serves an empty JWKS and signs HS256 in conformance mode, so it does not pass there (port gap for T-10, not a contract deviation)."
+note: "INV-JWT-VERIFIABLE-WITH-JWKS. The JWKS must be a non-empty keys array (asserted with $nonempty) and an issued JWT access token must verify against it (runner verify-jws helper: signature, kid/alg selection, typ at+jwt per RFC 9068 section 2.1, matched case-insensitively with an optional application/ prefix per RFC 7515 section 4.1.9; alg none and HS* are rejected because a shared MAC key cannot be checked against a public JWKS). Promoted from reference-deviation once the runner could verify signatures: Rust e75b4cb in conformance mode publishes the RS256 key seed-rs256 and signs access tokens with it, so the scenario passes there. Python 21e7cff still serves an empty JWKS and signs HS256 in conformance mode, so it does not pass there (port gap for T-10, not a contract deviation)."
 steps:
   - id: jwks
     request:
@@ -28,7 +28,7 @@ steps:
     with:
       token: "{{at}}"
       jwks_uri: /.well-known/jwks.json
-      expected_typ: at+JWT
+      expected_typ: at+jwt
     expect:
       status: 200
       json: {"verified":true}
