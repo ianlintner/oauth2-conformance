@@ -1,0 +1,23 @@
+id: resource.metadata.www-authenticate-resource-metadata
+title: "A 401 challenge carries a resource_metadata parameter pointing at the metadata URL"
+requirements: [RFC9728-5.1-www-authenticate-resource-metadata]
+profile: resource
+status: reference-deviation
+note: |
+  reference-deviation: fails Rust (userinfo 401 sends `WWW-Authenticate: Bearer` with no resource_metadata parameter). The clause is right (RFC 9728 section 5, a MAY) and the card keeps it as a reference deviation rather than weakening the assertion; no other port has been run.
+  Invariant INV-RES-META-CHALLENGE-RESOURCE-METADATA. RFC 9728 section 5: "A
+  protected resource MAY use the WWW-Authenticate HTTP response header field
+  ... to return a URL to its protected resource metadata", with the section
+  5.1 parameter "resource_metadata: The URL of the protected resource
+  metadata." The seed protected resource is the userinfo endpoint; the
+  challenge is expected to name a URL ending in
+  /.well-known/oauth-protected-resource.
+steps:
+  - id: userinfo
+    request:
+      method: GET
+      path: /oauth/userinfo
+    expect:
+      status: 401
+      headers:
+        www-authenticate: { $regex: "^Bearer\\b.*resource_metadata=\"[^\"]*/\\.well-known/oauth-protected-resource\"" }

@@ -1,0 +1,25 @@
+id: resource.metadata.path-insertion
+title: "A resource with a path publishes metadata with the well-known suffix inserted before the path"
+requirements: [RFC9728-3.1-path-insertion]
+profile: resource
+status: draft
+note: |
+  Draft: missing capability protected-resource-registry. The seed declares no
+  protected resources with path components, and the Rust reference resolves
+  /.well-known/oauth-protected-resource/{id} against a registered resource id,
+  not against an inserted resource path, so there is no portable resource
+  identifier to derive the URL from. RFC 9728 section 3: metadata is made
+  available "at a URL formed by inserting a well-known URI string into the
+  protected resource's resource identifier between the host component and the
+  path and/or query components"; section 3.1: for https://resource.example.com/resource1
+  the request is GET /.well-known/oauth-protected-resource/resource1. Needs a
+  seed-level protected-resource registry (SUT contract change) to promote.
+  Invariant INV-RES-META-PATH-INSERTION.
+steps:
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource/resource1
+    expect:
+      status: 200
+      json: { resource: "https://resource.example.com/resource1" }

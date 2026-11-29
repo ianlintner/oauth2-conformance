@@ -49,3 +49,15 @@ test('invariant ids are unique', () => {
   const ids = new Set(invariants.map((i) => i.id));
   assert.equal(ids.size, invariants.length, 'duplicate invariant ids');
 });
+
+test('every resource-profile invariant is cited by a resource scenario and every cited INV-RES id exists', async () => {
+  const { loadScenarios } = await import('../src/loader.js');
+  const scenarios = await loadScenarios(path.join(repoRoot, 'scenarios', 'resource'));
+  const cited = new Set<string>();
+  for (const scenario of scenarios) {
+    for (const match of (scenario.note ?? '').matchAll(/INV-RES-[A-Z0-9-]+[A-Z0-9]/g)) cited.add(match[0]);
+  }
+  const defined = new Set(invariants.filter((i) => i.profile === 'resource').map((i) => i.id));
+  for (const id of cited) assert.ok(defined.has(id), `scenario cites undefined invariant ${id}`);
+  for (const id of defined) assert.ok(cited.has(id), `invariant ${id} is not cited by any resource scenario`);
+});

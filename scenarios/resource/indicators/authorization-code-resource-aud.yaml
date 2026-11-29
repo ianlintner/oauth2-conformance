@@ -1,0 +1,55 @@
+id: resource.indicators.authorization-code-resource-aud
+title: "An authorization-code grant carrying a resource yields an access token whose aud reflects it"
+requirements: [RFC8707-2-resource-param-authz, RFC8707-2-resource-value-form, RFC8707-2.2-token-request-resource, RFC8707-3-aud-reflects-resource]
+profile: resource
+status: stable
+note: |
+  Invariants INV-RES-IND-VALUE-FORM, INV-RES-IND-AUD-REFLECTS-RESOURCE.
+  The resource https://api.example.com/ is an absolute URI without a fragment
+  (RFC 8707 section 2), sent on both the authorization and the token request.
+  The aud claim of the JWT access token is asserted with $includes (exact array
+  membership, or substring for a string aud); a server may map the URI to a more
+  general identifier (RFC 8707 section 2), so only the exact-URI mapping is
+  contract-pinned here.
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-res-aud
+        scope: read
+        resource: https://api.example.com/
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+    capture:
+      code: redirect.query.code
+  - id: exchange
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA==" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+        resource: https://api.example.com/
+    expect:
+      status: 200
+      json: { access_token: "x" }
+    capture:
+      at: body.access_token
+  - id: aud
+    source: jwt.at.payload
+    assert:
+      json:
+        aud: { $includes: "https://api.example.com/" }

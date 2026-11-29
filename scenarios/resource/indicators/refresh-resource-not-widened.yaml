@@ -13,6 +13,7 @@ note: |
   optional policy, not an RFC MUST. Python (supports resource indicators)
   rejects it; Rust accepts it (200). Left draft pending a decision on whether
   the contract adopts this policy; the requirement levels were corrected to MAY.
+  Invariant INV-RES-IND-REFRESH-NOT-WIDENED.
 steps:
   - id: auth
     use: login-and-authorize

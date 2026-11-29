@@ -1,0 +1,36 @@
+id: resource.metadata.resource-member-no-fragment
+title: "The metadata resource member is an absolute URL without a fragment"
+requirements: [RFC9728-2-resource-member]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-META-RESOURCE-MEMBER. RFC 9728 section 2: "resource
+  REQUIRED. The protected resource's resource identifier, as defined in
+  Section 1.2", which is "a URL that uses the https scheme and has no fragment
+  component". The seed issuer is http://localhost:8080, so the https literal is
+  not asserted here: the scheme is asserted equal to the issuer's scheme with
+  $schemeOfCapture (an https issuer therefore requires an https resource), and
+  the absence of a fragment is asserted with a pattern. Do not read a pass on
+  an http loopback issuer as proof of the literal https rule.
+steps:
+  - id: as-metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-authorization-server
+    expect:
+      status: 200
+    capture:
+      issuer: body.issuer
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource
+    expect:
+      status: 200
+      json:
+        resource: { $schemeOfCapture: issuer }
+      jsonSchema:
+        type: object
+        required: [resource]
+        properties:
+          resource: { type: string, pattern: "^[A-Za-z][A-Za-z0-9+.-]*://[^#]+$" }

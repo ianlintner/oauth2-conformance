@@ -23,6 +23,10 @@
  *   - `{ "$gtCapture": [a, b] }`  the numeric capture `a` must be strictly
  *                                 greater than numeric capture `b`.
  *
+ *   - `{ "$schemeOfCapture": name }` the actual string is an absolute URL whose
+ *                                 scheme equals the scheme of the URL held in
+ *                                 capture `name` (case-insensitive).
+ *
  * Only these forms are recognized. Any other object is treated as a
  * literal object, so a real JSON member named `$contains` is unreachable in
  * expectation data — acceptable, because OAuth2 responses never carry such
@@ -98,4 +102,19 @@ export function isRegexMatcher(value: unknown): boolean {
   const key = matcherKey(value);
   if (key !== '$regex') return false;
   return typeof (value as Record<string, unknown>).$regex === 'string';
+}
+
+/** True when `value` is a `{ "$schemeOfCapture": "<capture>" }` matcher with a non-empty capture name. */
+export function isSchemeOfCaptureMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$schemeOfCapture') return false;
+  const ref = (value as Record<string, unknown>).$schemeOfCapture;
+  return typeof ref === 'string' && ref.length > 0;
+}
+
+/** URI scheme (lowercased) of an absolute URL string, or undefined when it has none. */
+export function uriScheme(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(value);
+  return match === null ? undefined : match[1]!.toLowerCase();
 }

@@ -3,6 +3,7 @@ title: "Resource-server surface: indicators, metadata, JWT introspection, step-u
 description: "Contract v0.7 requirements-only profile. RFC 8707 resource indicators, RFC 9728 protected resource metadata, RFC 9701 JWT introspection responses and RFC 9470 step-up authentication. No stable scenarios yet. Strictness: the profile lists every catalogued level; only MUST and MUST NOT entries gate a pass."
 requirements:
   - RFC8707-2-resource-param-authz
+  - RFC8707-2-resource-value-form
   - RFC8707-2-resource-invalid-target
   - RFC8707-2.2-token-request-resource
   - RFC8707-2.2-resource-subset-of-authorized
@@ -19,7 +20,7 @@ requirements:
   - RFC9728-2-bearer-methods-supported
   - RFC9728-5.1-www-authenticate-resource-metadata
   - RFC9728-3.2-unknown-resource-404
-  - RFC9728-7.1-no-secrets-in-metadata
+  - RFC9728-7.5-no-secrets-in-metadata
   - RFC9701-4-accept-jwt-returns-jwt
   - RFC9701-4-caller-authentication-required
   - RFC9701-5-typ-header

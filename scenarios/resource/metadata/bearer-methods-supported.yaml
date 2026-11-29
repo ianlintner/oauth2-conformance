@@ -1,0 +1,24 @@
+id: resource.metadata.bearer-methods-supported
+title: "bearer_methods_supported lists only the RFC 6750 methods header, body and query"
+requirements: [RFC9728-2-bearer-methods-supported]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-META-BEARER-METHODS. RFC 9728 section 2:
+  "bearer_methods_supported OPTIONAL. ... Defined values are ["header",
+  "body", "query"]". The member is optional; the scenario applies to a SUT
+  that publishes it (the Rust reference publishes ["header"]).
+steps:
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource
+    expect:
+      status: 200
+      jsonSchema:
+        type: object
+        required: [bearer_methods_supported]
+        properties:
+          bearer_methods_supported:
+            type: array
+            items: { enum: [header, body, query] }

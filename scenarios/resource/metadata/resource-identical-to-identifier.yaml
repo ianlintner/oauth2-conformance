@@ -1,0 +1,29 @@
+id: resource.metadata.resource-identical-to-identifier
+title: "The metadata resource value is identical to the identifier the metadata URL was derived from"
+requirements: [RFC9728-3.3-resource-identical]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-META-RESOURCE-IDENTICAL. RFC 9728 section 3.3: "The
+  resource value returned MUST be identical to the protected resource's
+  resource identifier value into which the well-known URI path suffix was
+  inserted to create the URL used to retrieve the metadata." The seed
+  resource is the server root, whose identifier is the issuer; the expected
+  value is captured from authorization server metadata (not hard-coded) so the
+  scenario is portable between loopback addresses and CI.
+steps:
+  - id: as-metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-authorization-server
+    expect:
+      status: 200
+    capture:
+      issuer: body.issuer
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource
+    expect:
+      status: 200
+      json: { resource: "{{issuer}}" }
