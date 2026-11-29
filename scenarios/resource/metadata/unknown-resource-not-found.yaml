@@ -1,0 +1,19 @@
+id: resource.metadata.unknown-resource-not-found
+title: "A well-known request for an unregistered resource is an error, not another resource's document"
+requirements: [RFC9728-3.2-unknown-resource-404]
+profile: resource
+status: draft
+note: |
+  Draft: missing capability protected-resource-registry. (Rust returns 404 for the probe path, but a 404 for a made-up id proves nothing without a seeded registry to distinguish unregistered from registered resources.) "Unregistered" has
+  no portable definition without a seeded registry of protected resources.
+  RFC 9728 section 3.2 says only "An error response uses the applicable HTTP
+  status code value", so 404 is a contract convention (requirement level MAY)
+  and the never-another-resource's-document rule follows from section 3.3.
+  Invariant INV-RES-META-UNKNOWN-RESOURCE.
+steps:
+  - id: unknown
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource/no-such-resource
+    expect:
+      status: 404

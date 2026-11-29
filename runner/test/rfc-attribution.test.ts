@@ -211,3 +211,28 @@ test('RFC 9449 section 11.1 replay and freshness levels match the RFC text', () 
   assert.match(floor.summary, /local policy/i);
   assert.equal(get('RFC9449-4.2-htu-query-rejected').clause, '4.3');
 });
+
+test('RFC 8707 / RFC 9728 requirement levels follow the RFC keywords', () => {
+  // Optional features and local policy are MAY, not MUST (RFC 8707 s2, s2.1, s2.2, s3; RFC 9728 s2, s3.2, s5).
+  for (const id of [
+    'RFC8707-2-resource-param-authz',
+    'RFC8707-2.2-token-request-resource',
+    'RFC8707-3-multiple-resources-aud-array',
+    'RFC8707-2.2-no-resource-default-policy',
+    'RFC9728-2-authorization-servers-issuers',
+    'RFC9728-2-bearer-methods-supported',
+    'RFC9728-5.1-www-authenticate-resource-metadata',
+    'RFC9728-3.2-unknown-resource-404',
+  ]) {
+    const r = get(id);
+    assert.equal(r.level, 'MAY', id);
+    assert.ok(r.notes && /\"/.test(r.notes), `${id} must quote the normative sentence in notes`);
+  }
+  assert.equal(get('RFC8707-2-resource-value-form').level, 'MUST');
+  // RFC 9728 7.1 is TLS; the information-publication guidance is 7.5 and lowercase "should".
+  assert.equal(byId.has('RFC9728-7.1-no-secrets-in-metadata'), false);
+  const secrets = get('RFC9728-7.5-no-secrets-in-metadata');
+  assert.equal(secrets.clause, '7.5');
+  assert.equal(secrets.level, 'SHOULD');
+  assert.equal(get('RFC9728-3-well-known-200').clause, '3.2');
+});

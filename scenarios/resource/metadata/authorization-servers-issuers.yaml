@@ -1,0 +1,27 @@
+id: resource.metadata.authorization-servers-issuers
+title: "authorization_servers lists the issuer of the seed authorization server"
+requirements: [RFC9728-2-authorization-servers-issuers]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-META-AUTHORIZATION-SERVERS. RFC 9728 section 2:
+  "authorization_servers OPTIONAL. JSON array containing a list of OAuth
+  authorization server issuer identifiers, as defined in [RFC8414]". The
+  issuer is captured from RFC 8414 metadata and must be a member of the array.
+steps:
+  - id: as-metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-authorization-server
+    expect:
+      status: 200
+    capture:
+      issuer: body.issuer
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource
+    expect:
+      status: 200
+      json:
+        authorization_servers: { $contains: "{{issuer}}" }

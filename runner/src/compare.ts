@@ -20,7 +20,7 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, uriScheme } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
 
 /** Minimal view of the run's captured-value scope (`Map<string, string>`). */
@@ -142,6 +142,17 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
       }
     } else if (!matches(actual)) {
       diffs.push({ path, expected: `$regex ${pattern}`, actual, reason: 'value does not match the expected regex' });
+    }
+    return;
+  }
+  if (isSchemeOfCaptureMatcher(expected)) {
+    const ref = (expected as { $schemeOfCapture: string }).$schemeOfCapture;
+    const want = uriScheme(scope?.get(ref));
+    const got = uriScheme(actual);
+    if (want === undefined) {
+      diffs.push({ path, expected: `$schemeOfCapture ${ref}`, actual, reason: `capture ${ref} is missing or not an absolute URL` });
+    } else if (got !== want) {
+      diffs.push({ path, expected: `scheme ${want} (of capture ${ref})`, actual, reason: 'URL scheme differs from the captured URL scheme' });
     }
     return;
   }

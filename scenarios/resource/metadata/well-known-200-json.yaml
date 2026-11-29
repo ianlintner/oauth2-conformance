@@ -1,0 +1,22 @@
+id: resource.metadata.well-known-200-json
+title: "The protected resource metadata URL answers 200 application/json with a JSON object"
+requirements: [RFC9728-3-well-known-200]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-META-WELL-KNOWN-200-JSON. RFC 9728 section 3.2: "A
+  successful response MUST use the 200 OK HTTP status code and return a JSON
+  object using the application/json content type". The seed resource is the
+  server root, whose metadata URL is /.well-known/oauth-protected-resource
+  (section 3, no path component).
+steps:
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-protected-resource
+    expect:
+      status: 200
+      headers: { content-type: { $regex: "^application/json(\\s*;.*)?$" } }
+      jsonSchema:
+        type: object
+        required: [resource]

@@ -1,0 +1,92 @@
+# Cross-scenario invariants for the resource profile (RFC 8707 resource indicators, RFC 9728 protected resource metadata).
+#
+# Same conventions as invariants/operations.yaml: one requirement per
+# invariant, ids cited from scenario notes. The HTTP issuer decision applies:
+# the seed issuer is http://localhost:8080, so https clauses are asserted as
+# no-fragment, equality with the expected identifier and scheme equal to the
+# seed issuer's scheme; the literal https check only runs against an https issuer.
+
+- id: INV-RES-IND-VALUE-FORM
+  profile: resource
+  summary: A resource value is an absolute URI without a fragment; the server accepts a compliant value.
+  requirement: RFC8707-2-resource-value-form
+
+- id: INV-RES-IND-INVALID-TARGET
+  profile: resource
+  summary: A malformed, fragment-carrying or unacceptable resource is rejected with invalid_target (SHOULD).
+  requirement: RFC8707-2-resource-invalid-target
+
+- id: INV-RES-IND-TOKEN-REQUEST-RESOURCE
+  profile: resource
+  summary: A resource sent on a token request is applied to the issued access token for non-code grants.
+  requirement: RFC8707-2.2-token-request-resource
+
+- id: INV-RES-IND-AUD-REFLECTS-RESOURCE
+  profile: resource
+  summary: The issued JWT access token audience is restricted to the requested resource.
+  requirement: RFC8707-3-aud-reflects-resource
+
+- id: INV-RES-IND-MULTIPLE-RESOURCES
+  profile: resource
+  summary: Several requested resources are all reflected in the audience; none is silently dropped.
+  requirement: RFC8707-3-multiple-resources-aud-array
+
+- id: INV-RES-IND-NO-RESOURCE-POLICY
+  profile: resource
+  summary: A request without resource follows the seed's declared no-resource policy consistently.
+  requirement: RFC8707-2.2-no-resource-default-policy
+
+- id: INV-RES-IND-REFRESH-NOT-WIDENED
+  profile: resource
+  summary: A refresh request cannot widen the resource set beyond the original grant (optional policy).
+  requirement: RFC8707-refresh-resource-not-widened
+
+- id: INV-RES-META-WELL-KNOWN-200-JSON
+  profile: resource
+  summary: The protected resource metadata URL answers 200 with an application/json object.
+  requirement: RFC9728-3-well-known-200
+
+- id: INV-RES-META-RESOURCE-MEMBER
+  profile: resource
+  summary: The resource member is present, absolute, fragment-free and has the issuer's scheme.
+  requirement: RFC9728-2-resource-member
+
+- id: INV-RES-META-RESOURCE-IDENTICAL
+  profile: resource
+  summary: The resource value is identical to the identifier the metadata URL was derived from.
+  requirement: RFC9728-3.3-resource-identical
+
+- id: INV-RES-META-PATH-INSERTION
+  profile: resource
+  summary: A resource with a path publishes metadata with the well-known suffix inserted before the path.
+  requirement: RFC9728-3.1-path-insertion
+
+- id: INV-RES-META-AUTHORIZATION-SERVERS
+  profile: resource
+  summary: authorization_servers, when present, lists issuer identifiers including the seed issuer.
+  requirement: RFC9728-2-authorization-servers-issuers
+
+- id: INV-RES-META-JWKS-URI-SCHEME
+  profile: resource
+  summary: jwks_uri, when present, uses the issuer's URL scheme (literal https only against an https issuer).
+  requirement: RFC9728-2-jwks-uri-https
+
+- id: INV-RES-META-BEARER-METHODS
+  profile: resource
+  summary: bearer_methods_supported lists only header, body and query.
+  requirement: RFC9728-2-bearer-methods-supported
+
+- id: INV-RES-META-CHALLENGE-RESOURCE-METADATA
+  profile: resource
+  summary: A 401 challenge names the metadata URL in a resource_metadata parameter.
+  requirement: RFC9728-5.1-www-authenticate-resource-metadata
+
+- id: INV-RES-META-UNKNOWN-RESOURCE
+  profile: resource
+  summary: A well-known request for an unregistered resource is an error, never another resource's document.
+  requirement: RFC9728-3.2-unknown-resource-404
+
+- id: INV-RES-META-NO-SECRETS
+  profile: resource
+  summary: The metadata document publishes no secret, credential or private-key members.
+  requirement: RFC9728-7.5-no-secrets-in-metadata
