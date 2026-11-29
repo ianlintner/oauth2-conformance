@@ -41,6 +41,14 @@ OAUTH2_GOOGLE_CLIENT_SECRET=conformance-dummy-secret \
   rust_oauth2_server
 ```
 
+Start the binary from a scratch directory **without `application.conf`**: with
+that HOCON file present, Rust's `SocialLoginConfig::from_config_social` copies
+provider stubs (`github.enabled = false`, no client id) and an unconfigured
+provider answers `invalid_configuration` instead of `provider_not_configured`.
+Without it, `from_env()` drops providers that lack credentials and the
+`provider-not-configured` scenario passes. Enable a provider by setting only
+its client id and secret (placeholder values above).
+
 Then, from `runner/`:
 
 ```sh

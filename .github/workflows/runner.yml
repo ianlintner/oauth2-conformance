@@ -53,5 +53,6 @@ jobs:
       - run: pnpm conformance validate-schemas --root ..
       - run: pnpm conformance validate --scenarios ../scenarios --requirements ../requirements --profiles ../profiles
       - run: pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile core --min 80
+      - run: pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile operations --min 55
       - name: STATUS.md is current
         run: pnpm conformance status --root .. --check
