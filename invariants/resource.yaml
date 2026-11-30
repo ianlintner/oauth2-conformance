@@ -142,3 +142,40 @@
   profile: resource
   summary: AS metadata publishes introspection_signing_alg_values_supported (SHOULD).
   requirement: RFC9701-6-metadata-signing-alg-values
+
+# RFC 9470 step-up authentication (drafts pending SUT capabilities in ticket 4).
+
+- id: INV-RES-STEPUP-MAX-AGE
+  profile: resource
+  summary: An expired max_age window forces the authorization endpoint to re-authenticate before issuing a code.
+  requirement: RFC9470-4-authz-max-age
+
+- id: INV-RES-STEPUP-ACR-VALUES-METADATA
+  profile: resource
+  summary: A server advertising step-up lists at least one acr_values_supported value in its metadata.
+  requirement: RFC9470-5-acr-values-supported-metadata
+
+- id: INV-RES-STEPUP-INTROSPECTION-ACR-AUTH-TIME
+  profile: resource
+  summary: Introspection of a stepped-up token conveys the acr and auth_time of its authentication event.
+  requirement: RFC9470-6.2-introspection-acr-auth-time
+
+- id: INV-RES-STEPUP-JWT-AT-CLAIMS
+  profile: resource
+  summary: A JWT access token issued after step-up carries the acr and auth_time claims.
+  requirement: RFC9470-6.1-jwt-at-acr-auth-time
+
+- id: INV-RES-STEPUP-UNMET-ACR-ERROR
+  profile: resource
+  summary: A requested acr the server cannot satisfy fails the authorization request rather than being silently ignored.
+  requirement: RFC9470-5-authz-acr-values
+
+- id: INV-RES-STEPUP-NEW-TOKEN-OLD-AUTH-TIME
+  profile: resource
+  summary: A step-up-issued token reflects the newer authentication event without rewriting an already issued token's auth_time.
+  requirement: RFC9470-4-stepup-new-token-not-reused
+
+- id: INV-RES-STEPUP-RS-CHALLENGE
+  profile: resource
+  summary: A resource requiring stronger authentication answers 401 with an insufficient_user_authentication Bearer challenge.
+  requirement: RFC9470-3-insufficient-user-authentication-challenge

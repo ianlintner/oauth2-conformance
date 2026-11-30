@@ -31,7 +31,7 @@ requirements:
   - RFC9701-5-signed-verifiable
   - RFC9701-6-metadata-signing-alg-values
   - RFC9701-3-rs-audience-scoping
-  - RFC9470-4-authz-acr-values
+  - RFC9470-5-authz-acr-values
   - RFC9470-4-authz-max-age
   - RFC9470-6.1-jwt-at-acr-auth-time
   - RFC9470-6.2-introspection-acr-auth-time

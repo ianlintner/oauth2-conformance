@@ -1,0 +1,30 @@
+id: resource.step-up.acr-values-supported-metadata
+title: "Authorization server metadata advertises acr_values_supported"
+requirements: [RFC9470-5-acr-values-supported-metadata]
+profile: resource
+status: stable
+note: |
+  Invariant INV-RES-STEPUP-ACR-VALUES-METADATA. RFC 9470 section 7: "Authorization
+  servers can advertise their support for step-up authentication by including
+  acr_values_supported in their metadata". This is a MAY-level advertisement and
+  does not gate the resource profile; the scenario records which values the SUT
+  claims to understand so ticket 4 can drive acr_values login selection against
+  a documented set rather than an invented one.
+  Verified PASS against the Rust reference origin/main e75b4cb2 (local debug
+  binary built 2026-11-29 09:57 CST) with `pnpm conformance run --base-url
+  http://localhost:18085 --scenarios ../scenarios/resource/step-up` from runner/.
+steps:
+  - id: metadata
+    request:
+      method: GET
+      path: /.well-known/oauth-authorization-server
+    expect:
+      status: 200
+      jsonSchema:
+        type: object
+        required: [acr_values_supported]
+        properties:
+          acr_values_supported:
+            type: array
+            minItems: 1
+            items: { type: string }
