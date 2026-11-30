@@ -15,7 +15,8 @@ import { mkdtemp, readFile, writeFile, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { x5tS256, parseSutConfig, type SutRuntime } from '../src/sut-runtime.js';
-import { advanceClock, dpopNonceMode, mtlsRequest, requestOnInstance, sutRestart, x5tThumbprint } from '../src/sut-helpers.js';
+import { advanceClock, dpopNonceMode, mtlsRequest, parseWwwAuthenticateAuthParams, requestOnInstance, stepUpProtectedResource, sutRestart, x5tThumbprint } from '../src/sut-helpers.js';
+import { loginAndAuthorize } from '../src/helpers.js';
 import type { HelperContext } from '../src/runner.js';
 import type { ActualResponse } from '../src/compare.js';
 
@@ -326,4 +327,87 @@ test('parseSutConfig rejects unknown keys and malformed instance, mtls and confi
   await assert.rejects(parseSutConfig('{"mtls":{"baseUrl":"http://x","clients":{}}}', dir), /mtls\.baseUrl must be an https URL/);
   await assert.rejects(parseSutConfig('[]', dir), /must be an object/);
   assert.deepEqual(await parseSutConfig('{}', dir), {});
+});
+
+// ---- step-up (contract 7.12 / 7.13) ----------------------------------------
+
+test('parseWwwAuthenticateAuthParams handles quoted commas, escaped quotes, tokens and multiple challenges', () => {
+  assert.deepEqual(
+    parseWwwAuthenticateAuthParams('Bearer error="insufficient_user_authentication", error_description="needs, more \\"auth\\"", acr_values="urn:a urn:b", max_age=300'),
+    { error: 'insufficient_user_authentication', error_description: 'needs, more "auth"', acr_values: 'urn:a urn:b', max_age: '300' },
+  );
+  assert.deepEqual(parseWwwAuthenticateAuthParams('bEaReR   realm = "x" ,error=invalid_token'), { realm: 'x', error: 'invalid_token' });
+  assert.deepEqual(
+    parseWwwAuthenticateAuthParams('Basic realm="b", Bearer error="insufficient_user_authentication", resource_metadata="https://rs.example/.well-known/oauth-protected-resource/r", DPoP algs="ES256"'),
+    { error: 'insufficient_user_authentication', resource_metadata: 'https://rs.example/.well-known/oauth-protected-resource/r' },
+  );
+  assert.throws(() => parseWwwAuthenticateAuthParams('Basic realm="x"'), /no Bearer challenge/);
+  assert.throws(() => parseWwwAuthenticateAuthParams(''), /no Bearer challenge/);
+});
+
+test('step-up-protected-resource fails closed without a configured endpoint', async () => {
+  await assert.rejects(stepUpProtectedResource(ctx({ bearer: 't' })), /step-up-protected-resource: no endpoint configured \(set sutConfig\.stepUpProtectedResource\.path\)/);
+});
+
+test('step-up-protected-resource sends bearer and query, and exposes parsed auth-params', async () => {
+  const seen: { url: string; headers: Record<string, string> }[] = [];
+  const sut: SutRuntime = { stepUpProtectedResource: { path: '/conformance/protected' } };
+  const send: HelperContext['send'] = async (req) => {
+    seen.push({ url: req.url, headers: req.headers });
+    return {
+      status: 401,
+      headers: { 'www-authenticate': 'Bearer error="insufficient_user_authentication", acr_values="urn:x", resource_metadata="https://rs/m"' },
+      body: { detail: 'x' },
+    } as ActualResponse;
+  };
+  const scope = new Map([['at', 'tok-1']]);
+  const res = await stepUpProtectedResource(ctx({ bearer: '{{at}}', acr: 'urn:x', max_age: 300 }, { sut, send, scope }));
+  assert.equal(seen[0]?.url, '/conformance/protected?acr=urn%3Ax&max_age=300');
+  assert.equal(seen[0]?.headers.authorization, 'Bearer tok-1');
+  assert.deepEqual(res.body, { detail: 'x', authParams: { error: 'insufficient_user_authentication', acr_values: 'urn:x', resource_metadata: 'https://rs/m' } });
+  await assert.rejects(stepUpProtectedResource(ctx({}, { sut, send })), /with\.bearer/);
+});
+
+test('login-and-authorize with.acr fails closed unless step-up-acr-login is configured', async () => {
+  const base = { username: 'a', password: 'p', authorizePath: '/oauth/authorize', acr: 'urn:x' };
+  await assert.rejects(loginAndAuthorize(ctx(base)), /login-and-authorize: step-up-acr-login is not configured \(set sutConfig\.stepUpAcrLogin\)/);
+  const sut: SutRuntime = { stepUpAcrLogin: { acrField: 'acr' } };
+  await assert.rejects(loginAndAuthorize(ctx({ ...base, session: 'reuse' }, { sut })), /with\.acr.*session/);
+  await assert.rejects(loginAndAuthorize(ctx({ ...base, session: 'none' }, { sut })), /with\.acr.*session/);
+});
+
+test('login-and-authorize posts the configured ACR field and keys sessions per ACR', async () => {
+  const posts: string[] = [];
+  const sessions = new Map<string, string>();
+  const send: HelperContext['send'] = async (req) => {
+    if (req.method === 'POST') {
+      posts.push(String(req.body));
+      return { status: 303, headers: { 'set-cookie': `sid=${posts.length}; Path=/`, location: 'https://client.example/cb?code=c' }, redirect: { location: 'https://client.example/cb?code=c', query: {} } } as unknown as ActualResponse;
+    }
+    if (req.headers.cookie !== undefined) return { status: 302, headers: {}, redirect: { location: 'https://client.example/cb?code=c', query: {} } } as unknown as ActualResponse;
+    return { status: 302, headers: {}, redirect: { location: '/login', query: {} } } as unknown as ActualResponse;
+  };
+  const sut: SutRuntime = { stepUpAcrLogin: { acrField: 'acr_choice' } };
+  const scope = new Map([['lvl', 'urn:silver']]);
+  const base = { username: 'a', password: 'p', authorizePath: '/oauth/authorize' };
+  await loginAndAuthorize(ctx({ ...base, acr: '{{lvl}}' }, { sut, send, sessions, scope }));
+  assert.match(posts[0] ?? '', /(^|&)acr_choice=urn%3Asilver(&|$)/);
+  await loginAndAuthorize(ctx({ ...base, acr: 'urn:basic' }, { sut, send, sessions, scope }));
+  assert.equal(posts.length, 2, 'a different ACR must not reuse the first session');
+  await loginAndAuthorize(ctx(base, { sut, send, sessions, scope }));
+  assert.equal(posts.length, 3);
+  assert.doesNotMatch(posts[2] ?? '', /acr/);
+});
+
+test('parseSutConfig validates stepUpAcrLogin and stepUpProtectedResource strictly', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cfg-'));
+  assert.deepEqual((await parseSutConfig('stepUpAcrLogin: {}', dir)).stepUpAcrLogin, { acrField: 'acr' });
+  assert.deepEqual((await parseSutConfig('stepUpAcrLogin: { acrField: acr_level }', dir)).stepUpAcrLogin, { acrField: 'acr_level' });
+  assert.deepEqual((await parseSutConfig('stepUpProtectedResource: { path: /conformance/protected }', dir)).stepUpProtectedResource, { path: '/conformance/protected' });
+  await assert.rejects(parseSutConfig('stepUpAcrLogin: { acrField: "" }', dir), /acrField must be a nonempty string/);
+  await assert.rejects(parseSutConfig('stepUpAcrLogin: { surprise: 1 }', dir), /unknown key "surprise"/);
+  await assert.rejects(parseSutConfig('stepUpProtectedResource: {}', dir), /stepUpProtectedResource\.path must be a nonempty string/);
+  await assert.rejects(parseSutConfig('stepUpProtectedResource: { path: "//evil" }', dir), /must start with a single \//);
+  await assert.rejects(parseSutConfig('stepUpProtectedResource: { path: "rel" }', dir), /must start with a single \//);
+  await assert.rejects(parseSutConfig('stepUpProtectedResource: { path: /p, x: 1 }', dir), /unknown key "x"/);
 });

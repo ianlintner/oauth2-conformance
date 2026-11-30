@@ -156,6 +156,26 @@
         }
       }
     },
+    "protected_resources": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Optional (SUT interface v2, `protected-resource-registry` capability, contract section 2b): protected resources the SUT serves RFC 9728 metadata for and accepts as RFC 8707 `resource` values. `resource` values must be unique (the SUT must also reject two entries with the same `resource` but different other fields, which JSON Schema cannot express).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resource", "scopes", "allowed_clients"],
+        "properties": {
+          "resource": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://[^/?#\\s]+/[^/?#\\s][^#\\s]*$",
+            "description": "Absolute http(s) resource identifier with a non-empty path and no fragment (RFC 9728 section 3.1 path insertion)."
+          },
+          "scopes": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "allowed_clients": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    },
     "users": {
       "type": "array",
       "minItems": 1,
@@ -168,7 +188,12 @@
           "password": { "type": "string", "minLength": 1 },
           "email": { "type": "string", "minLength": 3 },
           "scopes": { "type": "array", "items": { "type": "string" } },
-          "auto_approve_clients": { "type": "array", "items": { "type": "string" } }
+          "auto_approve_clients": { "type": "array", "items": { "type": "string" } },
+          "acr_levels": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Optional (SUT interface v2, `step-up-acr-login` capability, contract section 2c): authentication context class references (ACR values) this user can assume at the test login."
+          }
         }
       }
     }

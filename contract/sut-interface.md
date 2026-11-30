@@ -27,6 +27,24 @@ Additive, optional seed field; a port that does not implement `private_key_jwt` 
 - Keys are clearly labelled synthetic test fixtures and are valid only while conformance mode is on, like every other seeded credential.
 - This field is additive: existing seeds without `jwks` remain valid, and `private_key_jwt` / JAR scenarios simply stay `draft` against a SUT that does not support them.
 
+### 2b. Seed: protected resource registry (`resource`, C-08)
+
+Additive, optional seed field for the `protected-resource-registry` capability (section 7.11); a SUT that does not implement it leaves it absent and is unaffected.
+
+- `protected_resources`: array of `{ resource, scopes, allowed_clients }`.
+  - `resource`: absolute `http(s)` URI **with a non-empty path** and no fragment (RFC 9728 section 3.1 path insertion; for example `https://resource.example.com/resource1`). Values are unique; a SUT must refuse to start on a duplicate `resource`.
+  - `scopes`: scopes the resource accepts (array of nonempty strings, may be empty).
+  - `allowed_clients`: `client_id` values permitted to request this resource (array of nonempty strings, may be empty). A client not listed gets RFC 8707 `invalid_target` for that `resource`.
+- Synthetic, test-only values; the seed never carries credentials for a resource.
+- Additive: existing seeds without the field remain valid. Reference deviation (not contract): the Rust server keys per-resource metadata by registry id (`/{id}`) rather than by RFC 9728 section 3.1 path; the contract follows the RFC and that difference stays an epic R-10 item.
+
+### 2c. Seed: user authentication contexts (`resource`, C-08)
+
+Additive, optional field for the `step-up-acr-login` capability (section 7.12).
+
+- `users[].acr_levels`: array of nonempty strings, the authentication context class references (ACR values, RFC 9470 / OIDC Core `acr`) this user can assume at the test login, for example `urn:example:acr:basic`, `urn:mace:incommon:iap:silver`.
+- Optional and additive. A user without `acr_levels` keeps today's behavior.
+
 The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready.
 
 ## 3. Non-interactive test login
@@ -37,6 +55,8 @@ The authorization endpoint must be drivable without a browser:
 2. If the user is unauthenticated, the SUT answers with its login step. The runner submits the seeded `username` and `password` as an `application/x-www-form-urlencoded` POST to the SUT's login form and keeps the session cookie.
 3. For clients in the user's `auto_approve_clients`, consent is granted without a further prompt; for others the SUT shows its consent step, which the runner does not drive in v0.1 (such scenarios are `draft`).
 4. The authorization response is the normal redirect to the registered `redirect_uri` (code, `state`, `iss`, or an error); the runner reads the `Location` header and does not follow it.
+
+With the optional `step-up-acr-login` capability the runner may add one more form field naming the authentication context class to use (section 7.12). Without that capability the login POST carries exactly `username` and `password`.
 
 The test login must not change any protocol behavior the profile tests: error handling, redirect validation, PKCE and `iss` rules apply exactly as in normal operation. Only credential entry and consent are automated.
 
@@ -75,12 +95,12 @@ Additive and owner-gated. A SUT that implements none of this is still a valid v1
 `GET /conformance/capabilities` returns `200` JSON validated by [`schemas/sut-capabilities.schema.json`](../schemas/sut-capabilities.schema.json):
 
 ```json
-{ "interface_version": 2, "capabilities": ["test-clock", "dpop-nonce-mode", "restart", "multi-instance", "mtls", "storage-fault", "provider-base-url-configurable"],
+{ "interface_version": 2, "capabilities": ["test-clock", "dpop-nonce-mode", "restart", "multi-instance", "mtls", "storage-fault", "provider-base-url-configurable", "protected-resource-registry", "step-up-acr-login", "step-up-protected-resource"],
   "mtls": { "base_url": "https://127.0.0.1:8443" },
   "instances": ["http://127.0.0.1:8081", "http://127.0.0.1:8082"] }
 ```
 
-`mtls` is required exactly when `mtls` is advertised, `instances` (at least two) exactly when `multi-instance` is. With conformance mode off the path is `404`, like every other `/conformance/*` path. `storage-fault` and `provider-base-url-configurable` (sections 7.9 and 7.10) need no companion fields: the former is a SUT control endpoint, the latter is an advertised promise about conformance-mode configuration. The **runner-owned** mock IdP in section 7.10 is harness configuration, not a SUT capability and never an advertisement.
+`mtls` is required exactly when `mtls` is advertised, `instances` (at least two) exactly when `multi-instance` is. With conformance mode off the path is `404`, like every other `/conformance/*` path. `storage-fault` and `provider-base-url-configurable` (sections 7.9 and 7.10) need no companion fields: the former is a SUT control endpoint, the latter is an advertised promise about conformance-mode configuration. The three C-08 capabilities in sections 7.11 to 7.13 (`protected-resource-registry`, `step-up-acr-login`, `step-up-protected-resource`) likewise need no companion fields. The **runner-owned** mock IdP in section 7.10 is harness configuration, not a SUT capability and never an advertisement.
 
 The advertisement tells a **scenario author** which capabilities a SUT claims; it is not enforced by the runner. The runner does not read `/conformance/capabilities` and does not cross-check the advertised `instances`/`mtls.base_url` against `--sut-config`. What the runner actually verifies is narrower: a helper whose harness configuration (`--sut-config`) is absent throws (section 7.7), and `advance-clock` requires a `2xx` from the SUT. Advertised capabilities and harness configuration are two independent claims; a mismatch between them is not detected by the runner. Do not rely on the advertisement alone as proof that a scenario can run or that a capability works.
 
@@ -126,6 +146,8 @@ mtls:
   clients: { client-mtls: { certFile: client.pem, keyFile: client.key } }
 mockIdp:
   origin: http://127.0.0.1:8098   # runner-owned listener for section 7.10
+stepUpAcrLogin: { acrField: acr }               # section 7.12; presence enables login-and-authorize with.acr
+stepUpProtectedResource: { path: /conformance/protected }   # section 7.13
 metrics:
   requestsTotal: oauth2_server_http_requests_total
   requestsByStatusClass: oauth2_server_http_requests_by_class_total
@@ -137,6 +159,8 @@ metrics:
 ```
 
 Unknown keys are rejected. Relative paths resolve against the config file's directory. A helper whose capability is not configured in `--sut-config` (`sut-restart`, `request-on-instance`, `mtls-request`) throws, so the scenario fails (stable) or defers (draft) instead of passing vacuously. `advance-clock` itself requires a `2xx` from the SUT and throws otherwise.
+
+`stepUpAcrLogin` takes only `acrField` (the login POST form field name, default `acr`); `stepUpProtectedResource` takes only `path` (must start with a single `/`). Unknown keys inside either are rejected. Unconfigured, `login-and-authorize` with `with.acr` and `use: step-up-protected-resource` throw.
 
 The optional `metrics` map supplies Prometheus exposition family names to the operations §3.3 scenarios. The contract defines metric *behaviour* (a status-class counter, a duration histogram, a failed-authentication counter) but not the exported names, so scenarios reference semantic keys as `{{metrics.<key>}}` and each port supplies its own values. Unconfigured keys fail closed as unbound variables; family and label names are validated against Prometheus identifier grammars. See `reference/rust-operations-metrics.yaml` for the Rust reference mapping.
 
@@ -166,5 +190,28 @@ Additive and optional. Seed clients may carry (public values only; see [`schemas
   - `GET /userinfo` with the synthetic bearer token answers `200` with synthetic claims (`sub`, `email`, `email_verified`, `name`); missing/invalid tokens get `401`.
 - Runner helper `use: mock-idp-authorize` with `with.location` (the SUT's captured login redirect, interpolated) follows **exactly one** redirect with `redirect: 'manual'` and returns the actual `302` response so the scenario captures `redirect.query.code` and `state` and replays the callback itself. It refuses a location that is not an absolute URL on the configured mock IdP origin, and throws when no `mockIdp` is configured. The helper never contacts the SUT callback.
 - SUT side: a SUT that advertises `provider-base-url-configurable` accepts conformance-mode configuration pointing a social provider's authorize/token/userinfo base URLs at the configured mock IdP origin, and completes the code exchange against it using only the synthetic values it returns. The provider origin must never be hard-coded to a live provider in conformance mode once this capability is advertised. This is the capability the full round-trip scenario needs; a SUT without it stays `draft`/deferred.
+
+### 7.11 `protected-resource-registry` (RFC 9728, RFC 8707)
+
+- The SUT loads the seed's `protected_resources` (section 2b) and, for each entry, serves RFC 9728 metadata at `/.well-known/oauth-protected-resource` with the resource path inserted per section 3.1 (`https://resource.example.com/resource1` is served at `GET /.well-known/oauth-protected-resource/resource1`). The `resource` member of that document is identical to the seeded `resource` value.
+- A well-known request for a path that is not a registered resource answers `404`, never another resource's document (a contract convention; RFC 9728 section 3.2 only says "an error response uses the applicable HTTP status code").
+- Where the SUT accepts an RFC 8707 `resource` parameter, a registered `resource` whose `allowed_clients` does not include the requesting client, and an unregistered `resource`, are rejected with `400` `invalid_target`. Behavior for a SUT without any registry stays implementation policy (RFC 8707 section 2.2).
+- Conformance mode only; advertised as `protected-resource-registry`. A SUT that cannot apply the registry completely must not become ready (section 2).
+- Runner side: nothing new; scenarios use ordinary requests. Port impact: the Rust server must key metadata by resource path (today by registry id); Python, TypeScript and Go add the registry and the per-client `invalid_target` check.
+
+### 7.12 `step-up-acr-login` (RFC 9470)
+
+- The test login (section 3) accepts one optional extra `application/x-www-form-urlencoded` field, `acr` by default (the field name is the runner's `stepUpAcrLogin.acrField`; a port that names it differently documents it and the harness configures it). Its value must be one of the logged-in user's seeded `acr_levels` (section 2c).
+- The SUT then authenticates the session at that authentication context class: the `acr` claim of ID tokens and JWT access tokens, the `acr` member of introspection responses and the `auth_time` are derived from it. An `acr` not in the user's `acr_levels` is a refused login (redirect to the login form with `error=`, as for bad credentials), never a silent default. Without the field the SUT behaves as before.
+- Authorization requests carrying `acr_values` that the session's context cannot satisfy fail with `unmet_authentication_requirements` (RFC 9470 section 5); this contract does not change that requirement level.
+- Runner side: `login-and-authorize` takes optional `with.acr` (string, `{{var}}` allowed). It throws `step-up-acr-login is not configured (set sutConfig.stepUpAcrLogin)` when the capability is not configured, so a draft defers instead of passing vacuously. It sends the configured field in the login POST and keys the cached session by ACR, so different ACRs never share a session. `session: none` and `session: reuse` skip the login POST and are rejected when `with.acr` is present; use `session: create` or omit `session`.
+- Conformance mode only; advertised as `step-up-acr-login`.
+
+### 7.13 `step-up-protected-resource` (RFC 9470 section 3)
+
+- `GET <path>` (the runner's `stepUpProtectedResource.path`; the reference name is `/conformance/protected`) with `Authorization: Bearer <access token>` and optional query `acr=<required acr>` and `max_age=<seconds>`. The SUT validates the token as a bearer token and answers `200` when the token's `acr` equals the required value (when given) and its `auth_time` is within `max_age` seconds of now (when given).
+- Otherwise it answers `401` with `WWW-Authenticate: Bearer error="insufficient_user_authentication", error_description="...", acr_values="<required acr>", max_age="<n>", resource_metadata="<RFC 9728 metadata URL>"` (`acr_values` / `max_age` present when the matching query parameter was given). An invalid, expired or unknown token is an ordinary `401` `error="invalid_token"` challenge.
+- Conformance mode only; advertised as `step-up-protected-resource`.
+- Runner side: `use: step-up-protected-resource` with `with.bearer` (string, `{{var}}` allowed), optional `with.acr` and `with.max_age`. It throws `no endpoint configured (set sutConfig.stepUpProtectedResource.path)` when unconfigured. The Bearer challenge's auth-params are parsed (multiple challenges, quoted strings with commas and escaped quotes, case-insensitive scheme) and returned as `body.authParams`, so scenarios assert `expect.json: { authParams: { error: ..., acr_values: ..., resource_metadata: ... } }`. A response with no `WWW-Authenticate` header carries no `authParams`; a `WWW-Authenticate` without a Bearer challenge throws.
 
 No scenario is promoted by this contract: the SUT-side implementations are separate port work, and a scenario becomes `stable` only after it passes on a SUT that advertises the capability it uses.

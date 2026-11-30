@@ -4,6 +4,7 @@ requirements: [RFC9470-3-insufficient-user-authentication-challenge]
 profile: resource
 status: draft
 note: |
+  Needs `step-up-protected-resource` on the SUT; spec in sut-interface §7.13.
   Invariant INV-RES-STEPUP-RS-CHALLENGE. RFC 9470 section 3 defines the
   `insufficient_user_authentication` error for a resource server to return in a
   WWW-Authenticate challenge when the token's authentication context is too weak;
@@ -23,6 +24,7 @@ steps:
       loginPath: /auth/login
       authorizePath: /oauth/authorize
       session: create
+      acr: urn:example:acr:basic
       query:
         response_type: code
         client_id: client-a
@@ -56,13 +58,15 @@ steps:
     capture:
       at: body.access_token
   - id: challenge
-    request:
-      method: GET
-      path: /userinfo
-      headers:
-        authorization: "Bearer {{at}}"
+    use: step-up-protected-resource
+    with:
+      bearer: "{{at}}"
+      acr: urn:mace:incommon:iap:silver
+      max_age: 300
     expect:
       status: 401
-      headers:
-        www-authenticate:
-          $regex: 'error="insufficient_user_authentication"'
+      json:
+        authParams:
+          error: insufficient_user_authentication
+          acr_values: urn:mace:incommon:iap:silver
+          resource_metadata: { $nonempty: true }

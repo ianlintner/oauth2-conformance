@@ -4,6 +4,7 @@ requirements: [RFC9470-6.1-jwt-at-acr-auth-time]
 profile: resource
 status: draft
 note: |
+  Needs `step-up-acr-login` on the SUT; spec in sut-interface §7.12.
   Invariant INV-RES-STEPUP-JWT-AT-CLAIMS. RFC 9470 section 6.1: "the auth_time and
   acr claims (per Section 2.2.1 of [RFC9068]) are used to convey the time and
   context of the authentication"; no RFC 2119 MUST attaches, so this is SHOULD
@@ -20,6 +21,7 @@ steps:
       loginPath: /auth/login
       authorizePath: /oauth/authorize
       session: create
+      acr: urn:mace:incommon:iap:silver
       query:
         response_type: code
         client_id: client-a

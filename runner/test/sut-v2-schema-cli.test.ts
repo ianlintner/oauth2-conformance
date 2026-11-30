@@ -213,3 +213,129 @@ test('CLI fails closed on an unconfigured capability and rejects an invalid --su
     server.close();
   }
 });
+
+// ---- C-08 step-up / protected-resource registry ---------------------------
+
+test('seed schema accepts protected_resources and users[].acr_levels; capability enum lists the new names', async () => {
+  const valid = await validator('seed.schema.json');
+  const seed = await baseSeed();
+  assert.equal(valid(seed), true);
+  assert.ok(Array.isArray(seed.protected_resources) && seed.protected_resources.length >= 2, 'example carries protected_resources');
+  const caps = await validator('sut-capabilities.schema.json');
+  assert.equal(caps({ interface_version: 2, capabilities: ['protected-resource-registry', 'step-up-acr-login', 'step-up-protected-resource'] }), true);
+  assert.equal(caps({ interface_version: 2, capabilities: ['step-up'] }), false);
+  const example = await baseSeed();
+  example.protected_resources = [];
+  assert.equal(valid(example), true, 'empty registry is allowed');
+});
+
+test('seed schema rejects malformed protected_resources', async () => {
+  const valid = await validator('seed.schema.json');
+  const good = { resource: 'https://resource.example.com/resource1', scopes: ['read'], allowed_clients: ['client-a'] };
+  const bad: [string, unknown][] = [
+    ['no path', { ...good, resource: 'https://resource.example.com' }],
+    ['root path only', { ...good, resource: 'https://resource.example.com/' }],
+    ['relative URI', { ...good, resource: '/resource1' }],
+    ['non-http scheme', { ...good, resource: 'ftp://resource.example.com/r' }],
+    ['fragment', { ...good, resource: 'https://resource.example.com/r#frag' }],
+    ['scopes not array', { ...good, scopes: 'read' }],
+    ['empty scope string', { ...good, scopes: [''] }],
+    ['allowed_clients not array', { ...good, allowed_clients: 'client-a' }],
+    ['empty client string', { ...good, allowed_clients: [''] }],
+    ['missing scopes', { resource: good.resource, allowed_clients: [] }],
+    ['unknown member', { ...good, extra: 1 }],
+  ];
+  for (const [name, entry] of bad) {
+    const seed = await baseSeed();
+    seed.protected_resources = [entry];
+    assert.equal(valid(seed), false, name);
+  }
+  const dup = await baseSeed();
+  dup.protected_resources = [good, { ...good }];
+  assert.equal(valid(dup), false, 'duplicate resources');
+  const notArray = await baseSeed();
+  notArray.protected_resources = good;
+  assert.equal(valid(notArray), false, 'registry must be an array');
+  const ok = await baseSeed();
+  ok.protected_resources = [{ ...good, scopes: [], allowed_clients: [] }];
+  assert.equal(valid(ok), true, 'empty arrays are allowed');
+});
+
+test('seed schema rejects malformed users[].acr_levels', async () => {
+  const valid = await validator('seed.schema.json');
+  for (const [name, value] of [['non-array', 'urn:example:acr:basic'], ['empty string', ['']], ['non-string', [1]]] as [string, unknown][]) {
+    const seed = await baseSeed();
+    (seed.users as Record<string, unknown>[])[0]!.acr_levels = value;
+    assert.equal(valid(seed), false, name);
+  }
+});
+
+/** Fake SUT: bearer-protected step-up endpoint that challenges unless `acr` matches the token. */
+function stepUpServer(): Promise<{ server: Server; url: string }> {
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', 'http://sut.invalid');
+      if (url.pathname !== '/conformance/protected') {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      res.setHeader('content-type', 'application/json');
+      if (req.headers.authorization === 'Bearer tok-basic' && url.searchParams.get('acr') === 'urn:silver') {
+        res.statusCode = 401;
+        res.setHeader('www-authenticate', 'Bearer error="insufficient_user_authentication", error_description="needs, silver", acr_values="urn:silver", max_age="300", resource_metadata="https://rs.example/.well-known/oauth-protected-resource/r"');
+        res.end('{}');
+        return;
+      }
+      res.end('{"ok":true}');
+    });
+    server.listen(0, '127.0.0.1', () => resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` }));
+  });
+}
+
+async function stepUpScenarioDir(status: 'stable' | 'draft'): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'stepup-'));
+  await mkdir(path.join(dir, 'scenarios'), { recursive: true });
+  await writeFile(
+    path.join(dir, 'scenarios', 'a.yaml'),
+    [
+      'id: selftest.step-up-challenge',
+      'requirements: [RFC9470-3-insufficient-user-authentication-challenge]',
+      'profile: resource',
+      `status: ${status}`,
+      'steps:',
+      '  - id: challenge',
+      '    use: step-up-protected-resource',
+      '    with: { bearer: tok-basic, acr: urn:silver, max_age: 300 }',
+      '    expect:',
+      '      status: 401',
+      '      json:',
+      '        authParams:',
+      '          error: insufficient_user_authentication',
+      '          acr_values: urn:silver',
+      '          resource_metadata: { $nonempty: true }',
+      '',
+    ].join('\n'),
+  );
+  return path.join(dir, 'scenarios');
+}
+
+test('CLI: step-up-protected-resource fails (stable) or defers (draft) without endpoint config, and passes when configured', async () => {
+  const { server, url } = await stepUpServer();
+  try {
+    const stable = await cli(['run', '--base-url', url, '--scenarios', await stepUpScenarioDir('stable')]);
+    assert.equal(stable.code, 1, stable.stdout + stable.stderr);
+    assert.match(stable.stdout, /step-up-protected-resource: no endpoint configured/);
+    const draft = await cli(['run', '--base-url', url, '--scenarios', await stepUpScenarioDir('draft')]);
+    assert.match(draft.stdout, /DEFER selftest\.step-up-challenge/);
+
+    const cfgDir = await mkdtemp(path.join(tmpdir(), 'stepup-cfg-'));
+    const cfg = path.join(cfgDir, 'sut.yaml');
+    await writeFile(cfg, 'stepUpProtectedResource: { path: /conformance/protected }\n');
+    const ok = await cli(['run', '--base-url', url, '--scenarios', await stepUpScenarioDir('stable'), '--sut-config', cfg]);
+    assert.equal(ok.code, 0, ok.stdout + ok.stderr);
+    assert.match(ok.stdout, /PASS selftest\.step-up-challenge/);
+  } finally {
+    server.close();
+  }
+});

@@ -338,3 +338,101 @@ export async function x5tThumbprint(context: HelperContext): Promise<ActualRespo
   }
   return { status: 200, headers: {}, body: { x5t_s256: x5tS256(certificate) } };
 }
+
+const TCHAR = /[!#$%&'*+\-.^_`|~0-9A-Za-z]/;
+
+/**
+ * Parse a `WWW-Authenticate` header (RFC 9110 section 11.6.1) and return the
+ * auth-params of its `Bearer` challenge. Tolerates multiple challenges, a
+ * case-insensitive scheme, quoted strings (with commas and `\"` escapes),
+ * unquoted tokens and optional whitespace around `=` and `,`. Param names are
+ * lowercased; the first occurrence of a name wins. Throws when no Bearer
+ * challenge is present.
+ */
+export function parseWwwAuthenticateAuthParams(header: string): Record<string, string> {
+  let i = 0;
+  const n = header.length;
+  const skipWs = (): void => {
+    while (i < n && /\s/.test(header[i] as string)) i += 1;
+  };
+  const readToken = (): string => {
+    const start = i;
+    while (i < n && TCHAR.test(header[i] as string)) i += 1;
+    return header.slice(start, i);
+  };
+  let scheme: string | undefined;
+  let sawBearer = false;
+  const params: Record<string, string> = {};
+  while (i < n) {
+    skipWs();
+    while (i < n && header[i] === ',') {
+      i += 1;
+      skipWs();
+    }
+    if (i >= n) break;
+    const token = readToken();
+    if (token === '') {
+      i += 1; // skip an unparseable character rather than loop forever
+      continue;
+    }
+    skipWs();
+    if (header[i] === '=' && header[i + 1] !== '=' && scheme !== undefined) {
+      i += 1;
+      skipWs();
+      let value: string;
+      if (header[i] === '"') {
+        i += 1;
+        value = '';
+        while (i < n && header[i] !== '"') {
+          if (header[i] === '\\' && i + 1 < n) i += 1;
+          value += header[i];
+          i += 1;
+        }
+        i += 1; // closing quote
+      } else {
+        value = readToken();
+      }
+      if (scheme.toLowerCase() === 'bearer') {
+        const name = token.toLowerCase();
+        if (!Object.hasOwn(params, name)) params[name] = value;
+      }
+      continue;
+    }
+    // A bare token (optionally followed by token68 padding) starts a new challenge.
+    while (i < n && header[i] === '=') i += 1;
+    scheme = token;
+    if (scheme.toLowerCase() === 'bearer') sawBearer = true;
+  }
+  if (!sawBearer) throw new Error('step-up-protected-resource: WWW-Authenticate has no Bearer challenge');
+  return params;
+}
+
+/**
+ * `use: step-up-protected-resource` (contract section 7.13): call the
+ * harness-configured conformance-mode protected resource with `with.bearer`,
+ * optional `with.acr` / `with.max_age` as query params, and return the response
+ * with the Bearer challenge's auth-params exposed as `body.authParams`.
+ */
+export async function stepUpProtectedResource(context: HelperContext): Promise<ActualResponse> {
+  const config = context.sut?.stepUpProtectedResource;
+  if (config === undefined) {
+    throw new Error('step-up-protected-resource: no endpoint configured (set sutConfig.stepUpProtectedResource.path)');
+  }
+  const bearer = context.with.bearer;
+  if (typeof bearer !== 'string' || bearer === '') throw new Error('step-up-protected-resource: with.bearer must be a nonempty string');
+  const token = sub(context, bearer);
+  if (token === '') throw new Error('step-up-protected-resource: with.bearer resolved to an empty string');
+  const query = new URLSearchParams();
+  for (const key of ['acr', 'max_age'] as const) {
+    const value = context.with[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`step-up-protected-resource: with.${key} must be a string or number`);
+    query.set(key, sub(context, String(value)));
+  }
+  const url = query.size > 0 ? `${config.path}?${query.toString()}` : config.path;
+  const response = await context.send({ method: 'GET', url, headers: { authorization: `Bearer ${token}` } });
+  const challenge = Object.entries(response.headers).find(([name]) => name.toLowerCase() === 'www-authenticate')?.[1];
+  const existing = typeof response.body === 'object' && response.body !== null && !Array.isArray(response.body) ? response.body : {};
+  if (challenge === undefined) return response;
+  return { ...response, body: { ...existing, authParams: parseWwwAuthenticateAuthParams(challenge) } };
+}

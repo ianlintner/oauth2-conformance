@@ -4,6 +4,7 @@ requirements: [RFC9470-6.2-introspection-acr-auth-time]
 profile: resource
 status: draft
 note: |
+  Needs `step-up-acr-login` on the SUT; spec in sut-interface §7.12.
   Invariant INV-RES-STEPUP-INTROSPECTION-ACR-AUTH-TIME. RFC 9470 section 6.2
   defines the two top-level introspection members acr and auth_time; no RFC 2119
   MUST attaches to their presence, so the requirement level is SHOULD. Draft:
@@ -21,6 +22,7 @@ steps:
       loginPath: /auth/login
       authorizePath: /oauth/authorize
       session: create
+      acr: urn:mace:incommon:iap:silver
       query:
         response_type: code
         client_id: client-a

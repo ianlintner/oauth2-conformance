@@ -49,8 +49,25 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
   const authorizeUrl = query.size > 0 ? `${authorizePath}?${query.toString()}` : authorizePath;
 
   const loginPath = typeof context.with.loginPath === 'string' ? context.with.loginPath : '/login';
-  const sessionKey = `${loginPath}\u0000${username}\u0000${password}`;
   const sessionMode = typeof context.with.session === 'string' ? context.with.session : undefined;
+
+  // Optional step-up ACR choice (contract section 7.12). Fail closed when the
+  // capability is not configured, so a draft defers instead of passing vacuously.
+  let acr: string | undefined;
+  if (context.with.acr !== undefined) {
+    if (typeof context.with.acr !== 'string' || context.with.acr === '') {
+      throw new Error('login-and-authorize: with.acr must be a nonempty string');
+    }
+    if (context.sut?.stepUpAcrLogin === undefined) {
+      throw new Error('login-and-authorize: step-up-acr-login is not configured (set sutConfig.stepUpAcrLogin)');
+    }
+    if (sessionMode === 'none' || sessionMode === 'reuse') {
+      throw new Error(`login-and-authorize: with.acr requires a fresh login; session=${sessionMode} skips the login POST (use session: create or omit session)`);
+    }
+    acr = context.with.acr.replace(/\{\{([^}]+)\}\}/g, (_m, name: string) => context.scope.get(name) ?? '');
+    if (acr === '') throw new Error('login-and-authorize: with.acr resolved to an empty string');
+  }
+  const sessionKey = `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
 
   // `session: none` — send no cookie and don't save a session (fresh browser).
   if (sessionMode === 'none') {
@@ -101,7 +118,9 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
   }
 
   const cookie = cookieFrom(authorize);
-  const body = new URLSearchParams({ username, password }).toString();
+  const loginForm = new URLSearchParams({ username, password });
+  if (acr !== undefined && context.sut?.stepUpAcrLogin !== undefined) loginForm.set(context.sut.stepUpAcrLogin.acrField, acr);
+  const body = loginForm.toString();
   const login = await context.send({
     method: 'POST',
     url: loginPath,
