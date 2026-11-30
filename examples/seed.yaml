@@ -81,6 +81,16 @@ clients:
           x: MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4
           y: 4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM
           alg: ES256
+  # RFC 8705 mTLS client. No secret or JWK: the registered Subject DN is the
+  # credential, and every access token is bound to the presented certificate.
+  # Registered DN matches examples/mtls/generate.py's client-cert-a.
+  - client_id: client-mtls
+    token_endpoint_auth_method: tls_client_auth
+    tls_client_auth_subject_dn: "CN=client-mtls,O=oauth2-conformance"
+    tls_client_certificate_bound_access_tokens: true
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code, client_credentials]
+    scopes: [openid, read]
 users:
   - username: alice
     password: test-only-password
@@ -94,3 +104,20 @@ users:
       - client-loopback-v4
       - client-loopback-v6
       - client-native-scheme
+      - client-mtls
+# Public trust anchor for the SUT's optional RFC 8705 mTLS listener. This is a
+# synthetic test certificate only; its matching private key is derived at run
+# time by examples/mtls/generate.py and is never committed. See
+# examples/mtls/README.md for the reproducible harness config.
+mtls:
+  client_ca: |
+    -----BEGIN CERTIFICATE-----
+    MIIBZjCCARigAwIBAgIBATAFBgMrZXAwKjEoMCYGA1UEAwwfb2F1dGgyLWNvbmZv
+    cm1hbmNlIG1UTFMgdGVzdCBDQTAeFw0yNjExMjkyMjQyNDhaFw0zNjExMjYyMjQy
+    NDhaMCoxKDAmBgNVBAMMH29hdXRoMi1jb25mb3JtYW5jZSBtVExTIHRlc3QgQ0Ew
+    KjAFBgMrZXADIQCadaemLroLoYOB/ndkGQEACD2ryCulxFDAYjjLLNliDaNjMGEw
+    HQYDVR0OBBYEFNMSnD7Wy4Fubmaq5B9Hx67PTry0MB8GA1UdIwQYMBaAFNMSnD7W
+    y4Fubmaq5B9Hx67PTry0MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEG
+    MAUGAytlcANBAGo6t+mIwSregjtUjpCyGKn+NpYhf35TRLZ9kVFrED4R3iJDw3If
+    LWVohKHacCbQmggNGh3VB9ml+Xy739mMDAM=
+    -----END CERTIFICATE-----
