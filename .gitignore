@@ -6,3 +6,4 @@ reports/
 .env
 .env.*
 .worktrees/
+/.mtls-fixtures/

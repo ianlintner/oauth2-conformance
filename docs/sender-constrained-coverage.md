@@ -1,6 +1,6 @@
 # sender-constrained coverage (contract v0.5 2/3)
 
-35 scenarios, 35 invariants (INV-SC-*). Stable: 0. Draft: 35. Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario; no MUST is uncovered. Nothing has been run against a SUT, so all scenarios are draft and none is claimed to pass.
+35 scenarios, 35 invariants (INV-SC-*). Stable: 12. Draft: 23. Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario; no MUST is uncovered. Only the 8 DPoP scenarios validated on the Rust reference and the 4 RFC 8705 mTLS scenarios validated on one Go SUT are stable; the other 23 are draft and none of them is claimed to pass (see the dated sections below).
 
 Requests use placeholders such as `{{proof_wrong_typ}}` for DPoP proofs the runner cannot yet produce; they are intent, not executable today.
 
@@ -44,11 +44,11 @@ Requests use placeholders such as `{{proof_wrong_typ}}` for DPoP proofs the runn
 
 ## Scenario semantics (remediation of review findings on PR #17)
 
-All 35 stay draft; none is stable or counted as MUST coverage. Semantic guards live in `runner/test/sender-constrained-semantics.test.ts`.
+At the time of this remediation all 35 were draft (historical; see the later sections for the current 12 stable / 23 draft). Semantic guards live in `runner/test/sender-constrained-semantics.test.ts`.
 
 - DPoP resource scenarios (ath-matches-token, ath-mismatch, ath-required, wrong-key, token-sender-constrained) obtain a user-bound token with the `openid` scope (login-and-authorize, then authorization_code with a DPoP proof) because `/oauth/userinfo` rejects client_credentials tokens regardless of sender constraint. ath-mismatch, ath-required and wrong-key run a positive control (correctly bound request returns 200) before the mutated request returns 401, so the rejection can only come from the sender constraint.
 - token-sender-constrained now also shows a DPoP-bound token is rejected as a plain Bearer, not just issued.
-- mtls.resource-cert-must-match is RFC 8705 certificate binding (token bound to client-cert-a, positive control with client-cert-a, 401 with client-cert-b). mtls.tls-client-auth-dn presents client-cert-a as control (200) and client-cert-wrong-dn (401 invalid_client). Both need the `mtls-request` helper, which the runner does not implement: an unknown helper defers the scenario.
+- mtls.resource-cert-must-match is RFC 8705 certificate binding (token bound to client-cert-a, positive control with client-cert-a, 401 with client-cert-b). mtls.tls-client-auth-dn presents client-cert-a as control (200) and client-cert-wrong-dn (401 invalid_client). Both need the `mtls-request` helper (since delivered; see the RFC 8705 mTLS slice below). Without it an unknown helper defers the scenario.
 - htu-query-ignored is distinct from htu-binding: a matching htu with a query on the request URI is accepted; a mismatching htu with a query is rejected.
 - Nonce scenarios assert the DPoP-Nonce response header via `capture` (fails when absent). ~~A non-empty-value matcher for headers is a part 3/3 gap.~~ **Delivered (part 3/3):** `expect.headers` now accepts `{ $nonempty: true }` and `{ $regex: "<pattern>" }` matchers in addition to exact string values. `use-dpop-nonce` and `nonce-response-header` now assert `headers['dpop-nonce'] = { $nonempty: true }` on their `use_dpop_nonce` token step, so an empty nonce header fails.
 - jwk-usable-algorithm has a valid-proof control plus symmetric-alg and private-key-jwk variants; caveat: the `alg: HS256` override changes only the JOSE header (the proof is still ES256-signed), so a server rejecting on signature verification also passes that step. replay-restart and replay-cross-instance use `sut-restart` / `request-on-instance` helpers (declared in the schema for draft use, not implemented).
@@ -71,12 +71,12 @@ Features the drafts need that the runner or SUT lack today; part 3/3 decides whi
 - needs a multi-instance SUT deployment and `request-on-instance` helper (1): dpop.replay-cross-instance
 - needs a `sut-restart` helper with a persistent replay store (1): dpop.replay-restart
 - needs a second ephemeral key in the signing helper (1): dpop.wrong-key
-- needs mTLS client-certificate transport in the runner and a seeded client-mtls (3): mtls.cnf-x5t, mtls.resource-cert-must-match, mtls.tls-client-auth-dn
-- needs x5t#S256 thumbprint computation (1): mtls.cnf-x5t
-- needs two distinct client certificates (1): mtls.resource-cert-must-match
-- needs a certificate whose Subject DN differs from the registered one (1): mtls.tls-client-auth-dn
+- ~~needs mTLS client-certificate transport in the runner and a seeded client-mtls (3)~~ **Delivered (RFC 8705 mTLS slice, 2026-11-29):** mtls.cnf-x5t, mtls.resource-cert-must-match, mtls.tls-client-auth-dn
+- ~~needs x5t#S256 thumbprint computation (1)~~ **Delivered:** mtls.cnf-x5t
+- ~~needs two distinct client certificates (1)~~ **Delivered:** mtls.resource-cert-must-match
+- ~~needs a certificate whose Subject DN differs from the registered one (1)~~ **Delivered:** mtls.tls-client-auth-dn
 
-Scenarios with no listed gap (dpop.discovery-alg-values, mtls.discovery-cert-bound, abuse.invalid-client-401) only need the SUT to claim the profile.
+Scenarios with no listed gap (dpop.discovery-alg-values, mtls.discovery-cert-bound, abuse.invalid-client-401) only need the SUT to claim the profile (mtls.discovery-cert-bound has since passed on the Go SUT; see below).
 
 Policy note: rate-limit scenarios (RFC9700-2.5-*-policy) are MAY/local policy, not RFC server requirements.
 
@@ -105,3 +105,28 @@ Real runs (local Rust reference at `874be4d`, Python conformance SUT at `e985d48
 - `dpop.discovery-alg-values` remains draft: neither SUT advertises `dpop_signing_alg_values_supported`, so there is no honest pass to claim. `dpop.jwk-usable-algorithm` remains draft: Python accepts the private-JWK variant and Rust cannot reach its positive control. The remaining drafts need user-bound token flows, multi-instance/restart/mTLS capabilities or step repetition, none of which this slice adds.
 
 Count after regeneration: Stable 8 / Draft 27 (was 7/28). All 212 runner tests pass and `docs/STATUS.md` was regenerated with `pnpm conformance status --root ..`.
+
+## RFC 8705 mTLS slice (2026-11-29): four scenarios promoted
+
+Count after regeneration: Stable 12 / Draft 23 (8 DPoP + 4 mTLS stable; 27 - 4 draft).
+
+Evidence (one SUT): the contract runner was run against a locally built Go SUT from `ianlintner/go-oauth2-server` PR #48 head `cfe1b3d2d520ac1773110337c439d83a1626d87e` (mTLS listener enabled via `OAUTH2_MTLS_ADDR`/`CERT`/`KEY`/`BASE_URL`, CA from seeded `mtls.client_ca`), profile `sender-constrained`, contract `b7620924068f32c8800cb23c8d47b6c1b2b6c583`, implementation `go-oauth2-server`, with `--sut-config`.
+
+- Before the SUT's RDN-order fix (certificate subject rendered in the wrong order): `executed=35 passed=14 failed=0 deferred=21 verdict=pass`. `mtls.cnf-x5t`, `mtls.resource-cert-must-match` and `mtls.tls-client-auth-dn` deferred on token endpoint `401 invalid_client`; `mtls.discovery-cert-bound` passed.
+- After the fix (branch commit 44e4a4f; cert subjects `/O=.../CN=...` rendering as RFC 4514 `CN=...,O=...`): `executed=35 passed=17 failed=0 deferred=18 verdict=pass`.
+
+Promoted to `stable` (all pass):
+
+- `sender-constrained.mtls.cnf-x5t`: exact DER `x5t#S256` thumbprint compared against `cnf` in the access-token JWT.
+- `sender-constrained.mtls.discovery-cert-bound`
+- `sender-constrained.mtls.resource-cert-must-match`: positive control plus wrong-certificate 401.
+- `sender-constrained.mtls.tls-client-auth-dn`: positive control plus wrong-DN 401.
+
+Fixture mechanism: `examples/mtls/generate.py` generates the client certificates reproducibly. Only the public CA certificate is seeded into the SUT; no private keys are committed. The runner receives the generated material through `--sut-config`.
+
+Caveats:
+
+- Only one SUT (Go, PR #48) was exercised. The Rust reference and Python ports have not been run with an mTLS listener, so there is no second-SUT result and no cross-SUT RFC 8705 conformance claim.
+- Go PR #48 is not merged; owner review and merge are pending.
+- Opaque access tokens would need introspection for the `cnf-x5t` check; the Go run used JWT access tokens.
+- No mTLS runner/fixture gaps remain for these four. All other drafts are unchanged (23 draft: remaining DPoP and abuse scenarios and their listed gaps).
