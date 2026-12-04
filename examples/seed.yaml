@@ -97,6 +97,10 @@ users:
     # Deterministic OIDC claims; both reference SUTs seed this user record and
     # scope-gate email/profile claims in id_token and UserInfo from it.
     email: alice@conformance.invalid
+    # step-up-acr-login (contract section 2c): ACR values this user can assume.
+    acr_levels:
+      - urn:example:acr:basic
+      - urn:mace:incommon:iap:silver
     auto_approve_clients:
       - client-a
       - client-enc
@@ -121,3 +125,13 @@ mtls:
     MAUGAytlcANBAGo6t+mIwSregjtUjpCyGKn+NpYhf35TRLZ9kVFrED4R3iJDw3If
     LWVohKHacCbQmggNGh3VB9ml+Xy739mMDAM=
     -----END CERTIFICATE-----
+# Optional protected-resource-registry capability (contract section 2b). Synthetic
+# test-only resource identifiers; each has a path so RFC 9728 section 3.1 path
+# insertion applies (/.well-known/oauth-protected-resource/resource1).
+protected_resources:
+  - resource: https://resource.example.com/resource1
+    scopes: [read]
+    allowed_clients: [client-a]
+  - resource: https://resource.example.com/api/v2
+    scopes: [read, write]
+    allowed_clients: [client-a, client-cc]

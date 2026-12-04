@@ -86,6 +86,10 @@ export interface SutRuntime {
   mockIdpInstance?: MockIdp;
   /** Harness-supplied exposition family names (contract section 7.7). */
   metrics?: SutMetricsConfig;
+  /** Harness-supplied `step-up-acr-login` config (contract section 7.12); presence enables `login-and-authorize` `with.acr`. */
+  stepUpAcrLogin?: { acrField: string };
+  /** Harness-supplied `step-up-protected-resource` endpoint (contract section 7.13). */
+  stepUpProtectedResource?: { path: string };
 }
 
 /** RFC 8705 `x5t#S256`: base64url SHA-256 of the DER certificate, no padding. */
@@ -99,7 +103,7 @@ export function x5tS256(pem: string): string {
   return createHash('sha256').update(der).digest('base64url');
 }
 
-const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics'];
+const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource'];
 
 /** Prometheus exposition identifier grammars (metric family vs label name). */
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -250,5 +254,21 @@ export async function parseSutConfig(text: string, baseDir: string): Promise<Sut
   }
 
   if (root.metrics !== undefined) out.metrics = parseMetrics(root.metrics);
+
+  if (root.stepUpAcrLogin !== undefined) {
+    const raw = obj(root.stepUpAcrLogin, 'stepUpAcrLogin');
+    exactKeys(raw, ['acrField'], 'stepUpAcrLogin');
+    out.stepUpAcrLogin = { acrField: raw.acrField === undefined ? 'acr' : nonEmpty(raw.acrField, 'stepUpAcrLogin.acrField') };
+  }
+
+  if (root.stepUpProtectedResource !== undefined) {
+    const raw = obj(root.stepUpProtectedResource, 'stepUpProtectedResource');
+    exactKeys(raw, ['path'], 'stepUpProtectedResource');
+    const resourcePath = nonEmpty(raw.path, 'stepUpProtectedResource.path');
+    if (!resourcePath.startsWith('/') || resourcePath.startsWith('//')) {
+      throw new TypeError('stepUpProtectedResource.path must start with a single /');
+    }
+    out.stepUpProtectedResource = { path: resourcePath };
+  }
   return out;
 }

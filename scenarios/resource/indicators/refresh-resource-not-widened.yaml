@@ -4,6 +4,7 @@ requirements: [RFC8707-refresh-resource-not-widened, RFC8707-2.2-resource-subset
 profile: resource
 status: draft
 note: |
+  No capability was added for this scenario: it is a policy decision, not a SUT-interface gap. The residual is tracked for ticket 5 / epic R-10.
   Authorize for resource A, exchange, then refresh asking for resource B:
   expect 400 invalid_target. Draft: RFC 8707 section 2.2 says the acceptable
   resources are "at its sole discretion based on local policy or configuration"

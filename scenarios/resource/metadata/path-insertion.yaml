@@ -4,6 +4,7 @@ requirements: [RFC9728-3.1-path-insertion]
 profile: resource
 status: draft
 note: |
+  Needs the `protected-resource-registry` capability on the SUT; spec in sut-interface §7.11.
   Draft: missing capability protected-resource-registry. The seed declares no
   protected resources with path components, and the Rust reference resolves
   /.well-known/oauth-protected-resource/{id} against a registered resource id,

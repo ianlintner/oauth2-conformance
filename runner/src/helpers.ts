@@ -19,6 +19,44 @@ function requireString(value: unknown, name: string): string {
   return value;
 }
 
+/**
+ * Resolve `{{name}}` placeholders against `scope`: each complete placeholder
+ * becomes its bound value, or an empty string when unbound. A malformed
+ * placeholder is copied through verbatim.
+ *
+ * This is a linear scan, deliberately not a regex: `/\{\{([^}]+)\}\}/g`
+ * backtracks quadratically on brace-heavy input (CodeQL js/polynomial-redos).
+ */
+export function resolveTemplate(value: string, scope: ReadonlyMap<string, string>): string {
+  let out = '';
+  let i = 0;
+  while (i < value.length) {
+    const open = value.indexOf('{{', i);
+    if (open < 0) {
+      out += value.slice(i);
+      break;
+    }
+    out += value.slice(i, open);
+    const close = value.indexOf('}}', open + 2);
+    if (close < 0) {
+      out += value.slice(open);
+      break;
+    }
+    // A valid name has no `}` (the old regex used `[^}]+`), so the first `}`
+    // after `{{` must be the start of the `}}` pair. Otherwise copy one char
+    // and rescan, mirroring the regex engine retrying at the next position.
+    if (value.indexOf('}', open + 2) !== close) {
+      out += value.charAt(open);
+      i = open + 1;
+      continue;
+    }
+    const name = value.slice(open + 2, close);
+    out += name === '' ? value.slice(open, close + 2) : (scope.get(name) ?? '');
+    i = close + 2;
+  }
+  return out;
+}
+
 function cookieFrom(response: { headers: Record<string, string> }, previous?: string): string | undefined {
   const setCookie = headerValue(response.headers, 'set-cookie');
   if (setCookie !== undefined) return setCookie.split(';')[0];
@@ -44,13 +82,30 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
 
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(context.with.query ?? {})) {
-    query.append(key, String(value).replace(/\{\{([^}]+)\}\}/g, (_m, name: string) => context.scope.get(name) ?? ''));
+    query.append(key, resolveTemplate(String(value), context.scope));
   }
   const authorizeUrl = query.size > 0 ? `${authorizePath}?${query.toString()}` : authorizePath;
 
   const loginPath = typeof context.with.loginPath === 'string' ? context.with.loginPath : '/login';
-  const sessionKey = `${loginPath}\u0000${username}\u0000${password}`;
   const sessionMode = typeof context.with.session === 'string' ? context.with.session : undefined;
+
+  // Optional step-up ACR choice (contract section 7.12). Fail closed when the
+  // capability is not configured, so a draft defers instead of passing vacuously.
+  let acr: string | undefined;
+  if (context.with.acr !== undefined) {
+    if (typeof context.with.acr !== 'string' || context.with.acr === '') {
+      throw new Error('login-and-authorize: with.acr must be a nonempty string');
+    }
+    if (context.sut?.stepUpAcrLogin === undefined) {
+      throw new Error('login-and-authorize: step-up-acr-login is not configured (set sutConfig.stepUpAcrLogin)');
+    }
+    if (sessionMode === 'none' || sessionMode === 'reuse') {
+      throw new Error(`login-and-authorize: with.acr requires a fresh login; session=${sessionMode} skips the login POST (use session: create or omit session)`);
+    }
+    acr = resolveTemplate(context.with.acr, context.scope);
+    if (acr === '') throw new Error('login-and-authorize: with.acr resolved to an empty string');
+  }
+  const sessionKey = `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
 
   // `session: none` — send no cookie and don't save a session (fresh browser).
   if (sessionMode === 'none') {
@@ -101,7 +156,9 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
   }
 
   const cookie = cookieFrom(authorize);
-  const body = new URLSearchParams({ username, password }).toString();
+  const loginForm = new URLSearchParams({ username, password });
+  if (acr !== undefined && context.sut?.stepUpAcrLogin !== undefined) loginForm.set(context.sut.stepUpAcrLogin.acrField, acr);
+  const body = loginForm.toString();
   const login = await context.send({
     method: 'POST',
     url: loginPath,
@@ -175,10 +232,7 @@ export async function logout(context: HelperContext): Promise<import('./compare.
 export async function deviceVerify(context: HelperContext): Promise<import('./compare.js').ActualResponse> {
   const username = requireString(context.with.username, 'username');
   const password = requireString(context.with.password, 'password');
-  const userCode = requireString(context.with.user_code, 'user_code').replace(
-    /\{\{([^}]+)\}\}/g,
-    (_m, name: string) => context.scope.get(name) ?? '',
-  );
+  const userCode = resolveTemplate(requireString(context.with.user_code, 'user_code'), context.scope);
   if (userCode === '') throw new Error('device-verify: user_code resolved to an empty value');
   const action = typeof context.with.action === 'string' ? context.with.action : 'approve';
   if (action !== 'approve' && action !== 'deny') throw new Error('device-verify: with.action must be approve or deny');
