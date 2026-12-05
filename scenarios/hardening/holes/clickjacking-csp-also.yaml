@@ -12,4 +12,4 @@ steps:
     expect:
       status: 200
       headers:
-        content-security-policy: { $regex: "frame-ancestors" }
+        content-security-policy: { $headerCheck: { check: frameAncestors, values: [none, self] } }

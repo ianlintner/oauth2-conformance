@@ -52,7 +52,7 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 | 4.12 | 307 redirect | `FAPI2-5.3.2.2-no-http-307` | covered (optional) |
 | 4.13 | Reverse proxy headers | `RFC9700-4.13-*` | covered |
 | 4.14 | Refresh token protection | `RFC9700-4.14.2-*` | covered |
-| 4.15 | Client impersonation | `RFC9700-2.5-*`, `HARD-HOLE-client-id-not-resource-identity` | covered |
+| 4.15 | Client impersonation | `RFC9700-2.5-*` | partial (no conformance seed hook yet for a client_id colliding with a user ID; draft scenario `hardening.holes.client-id-not-resource-identity` records the gap) |
 | 4.16 | Clickjacking (framing of the authorization page) | `HARD-HOLE-clickjacking-framing-protection`, `HARD-HOLE-clickjacking-csp-also` | covered |
 
 Plus RFC 8725 (JWT BCP) via `RFC8725-*`, RFC 9068 via `RFC9068-*`, RFC 9470 via `RFC9470-*`.
@@ -103,7 +103,7 @@ two can both pass is a policy decision for the claiming implementation.
 3. RFC 9700 4.2 referrer leakage — `HARD-HOLE-referrer-policy-on-auth-pages`, `HARD-HOLE-no-third-party-content-on-auth-pages` (SHOULD / local policy).
 4. RFC 9700 4.3 browser-history leakage — **out: client-side only**: "Credentials or authorization codes in browser history can be harvested by anyone with access to the device." No server-checkable requirement; single-use codes remain covered by `RFC9700-4.5-code-replay`.
 5. RFC 9700 4.16 clickjacking — same requirement ids as item 2.
-6. RFC 9700 4.15 client impersonation — `HARD-HOLE-client-id-not-resource-identity` (SHOULD NOT / conditional MUST recorded at server-checkable MAY).
+6. RFC 9700 4.15 client impersonation — `HARD-HOLE-client-id-not-resource-identity` (SHOULD NOT / conditional MUST). Draft scenario only: it cannot exercise 4.15.1 with the current seed interface, so 4.15 remains partial.
 
 RSA signing-key strength: `RFC8725-3.2-no-weak-algorithms` keeps the 2048-bit MUST NOT floor; `HARD-KEY-rsa-3072-default` and `HARD-KEY-prefer-ec-eddsa` are SHOULD-level local policy (NIST SP 800-57 Pt.1 / SP 800-131A, CNSA 2.0), never attributed to RFC 8725.
 

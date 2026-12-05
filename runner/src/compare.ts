@@ -20,7 +20,7 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, type HeaderCheck } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
 
 /** Minimal view of the run's captured-value scope (`Map<string, string>`). */
@@ -378,33 +378,44 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
     }
   }
   for (const [name, value] of Object.entries(expect.headers ?? {})) {
-    if (name === '$anyHeader' && typeof value === 'object' && value !== null) {
-      const candidate = value as { $anyHeader?: { names: string[]; regex: string }; names?: string[]; regex?: string };
-      const config = candidate.$anyHeader ?? (candidate.names && candidate.regex ? { names: candidate.names, regex: candidate.regex } : undefined);
-      if (config) {
-        const { names, regex } = config;
-        const pattern = new RegExp(regex);
-        const found = names.map((headerName) => headerValue(actual.headers, headerName)).filter((v): v is string => v !== undefined);
-        if (!found.some((v) => pattern.test(v))) {
-          diffs.push({
-            path: 'headers.$anyHeader',
-            expected: `/${names.join('|')}/ ~ /${regex}/`,
-            actual: found.length === 0 ? '<all headers absent>' : found.join(' | '),
-            reason: 'no listed header matches the required pattern',
-          });
-        }
-        continue;
+    if (name === '$anyHeader' && isAnyHeaderCheckSpec(value)) {
+      const { checks } = value as { checks: Array<{ header: string } & HeaderCheck> };
+      const failures = checks.map((item) => {
+        const { header, ...check } = item;
+        return `${header}: ${headerCheckFailure(check as HeaderCheck, headerValue(actual.headers, header)) ?? 'ok'}`;
+      });
+      const ok = checks.some((item) => {
+        const { header, ...check } = item;
+        return headerCheckFailure(check as HeaderCheck, headerValue(actual.headers, header)) === undefined;
+      });
+      if (!ok) {
+        diffs.push({
+          path: 'headers.$anyHeader',
+          expected: checks.map((item) => `${item.header} ${item.check}`).join(' OR '),
+          actual: failures.join(' | '),
+          reason: 'no listed header satisfies its semantic check',
+        });
       }
+      continue;
     }
     const found = headerValue(actual.headers, name);
     // A matcher object relaxes the exact-value assertion: `$nonempty` requires a
-    // non-empty value; `$regex` requires a regex match. Literal values still
-    // compare exactly (post-interpolation).
+    // non-empty value, `$regex` requires a regex match, and `$headerCheck`
+    // applies a named semantic check (e.g. CSP frame-ancestors allowlist).
+    // Literal values still compare exactly (post-interpolation).
     if (isNonemptyMatcher(value)) {
       if (found === undefined) {
         diffs.push({ path: `headers.${name}`, expected: '<nonempty>', actual: undefined, reason: 'missing header' });
       } else if (found.trim() === '') {
         diffs.push({ path: `headers.${name}`, expected: '<nonempty>', actual: found, reason: 'header value is empty' });
+      }
+      continue;
+    }
+    if (isHeaderCheck(value)) {
+      const check = (value as { $headerCheck: HeaderCheck }).$headerCheck;
+      const failure = headerCheckFailure(check, found);
+      if (failure !== undefined) {
+        diffs.push({ path: `headers.${name}`, expected: `$headerCheck ${check.check}`, actual: found, reason: failure });
       }
       continue;
     }

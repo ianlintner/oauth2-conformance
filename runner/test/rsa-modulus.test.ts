@@ -68,6 +68,30 @@ test('$hasKeyType accepts a list of alternative kty values', () => {
   assert.deepEqual(compareResponse(expect, jwksResponse(keys)), []);
 });
 
+test('rsaModulusBits reports the exact size of a non-byte-aligned modulus', async () => {
+  const { rsaModulusBits } = await import('../src/matchers.js');
+  // 0x01 followed by 256 bytes => 2049 bits; a leading byte below 0x80 is valid.
+  const n = Buffer.concat([Buffer.from([0x01]), Buffer.alloc(256, 0xff)]).toString('base64url');
+  assert.equal(rsaModulusBits(n), 2049);
+  // A 512-bit modulus is reported as a size, not as a malformed value.
+  const small = Buffer.concat([Buffer.from([0x80]), Buffer.alloc(63, 0xff)]).toString('base64url');
+  assert.equal(rsaModulusBits(small), 512);
+});
+
+test('$rsaModulusBitsAtLeast reports a short modulus as below required size', () => {
+  const expect = { status: 200, json: { $rsaModulusBitsAtLeast: { bits: 2048 } } } as never;
+  const jwk = { kty: 'RSA', n: Buffer.concat([Buffer.from([0x80]), Buffer.alloc(63, 0xff)]).toString('base64url'), e: 'AQAB' };
+  const diffs = compareResponse(expect, jwksResponse([jwk]));
+  assert.equal(diffs.length, 1);
+  assert.match(diffs[0]!.reason, /below required size/);
+});
+
+test('$rsaModulusBitsAtLeast rejects a non-positive bits option', () => {
+  const expect = { status: 200, json: { $rsaModulusBitsAtLeast: { bits: 0 } } } as never;
+  const diffs = compareResponse(expect, jwksResponse([rsaJwk(2048)]));
+  assert.equal(diffs.length, 1);
+});
+
 test('$rsaModulusBitsAtLeast fails closed on a malformed RSA modulus', () => {
   const expect = { status: 200, json: { $rsaModulusBitsAtLeast: { bits: 2048 } } } as never;
   const jwk = { kty: 'RSA', n: '!!!not-base64url!!!', e: 'AQAB' };

@@ -2,8 +2,8 @@ id: hardening.holes.query-access-token-rejected
 title: "A protected endpoint rejects an access token passed in the query string"
 requirements: [HARD-HOLE-query-access-token-rejected]
 profile: hardening
-status: stable
-note: "Local server-side policy at MAY: RFC 9700 section 4.2 and OAuth 2.1 section 5.1.1 say \"Clients MUST NOT pass access tokens in a URI query parameter.\" No server-side MUST is invented; the runner proves a server MAY reject that transport at UserInfo."
+status: reference-deviation
+note: "Local server-side policy at MAY: RFC 9700 section 4.3.2 and OAuth 2.1 section 5.1.1 say \"Clients MUST NOT pass access tokens in a URI query parameter.\" No server-side MUST to reject exists; rejecting is a MAY-level hardening choice. A non-rejecting server is not a conformance failure, so the rejection assertion is recorded as a reference deviation rather than a stable MUST."
 steps:
   - id: auth
     use: login-and-authorize

@@ -37,7 +37,14 @@ test('$regex header matcher fails when the header is absent or does not match', 
 test('$anyHeader accepts framing protection in either X-Frame-Options or CSP', () => {
   const expect = {
     status: 400,
-    headers: { $anyHeader: { names: ['x-frame-options', 'content-security-policy'], regex: 'DENY|SAMEORIGIN|frame-ancestors' } },
+    headers: {
+      $anyHeader: {
+        checks: [
+          { header: 'x-frame-options', check: 'oneOf', values: ['DENY', 'SAMEORIGIN'] },
+          { header: 'content-security-policy', check: 'frameAncestors', values: ['none', 'self'] },
+        ],
+      },
+    },
   } as never;
   assert.deepEqual(compareResponse(expect, resp({ 'x-frame-options': 'DENY' })), []);
   assert.deepEqual(compareResponse(expect, resp({ 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" })), []);

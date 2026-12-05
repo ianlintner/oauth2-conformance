@@ -38,7 +38,9 @@ export interface ScenarioRequest {
 /** A response-header assertion: an exact value, or a matcher object. */
 export type HeaderExpectation = string
   | { $nonempty?: boolean; $regex?: string }
-  | { $anyHeader: { names: string[]; regex: string } };
+  | { $headerCheck: unknown }
+  | { $anyHeader: { checks: Array<Record<string, unknown>> } }
+  | { checks: Array<Record<string, unknown>> };
 
 export interface ScenarioExpectation {
   status?: number;
@@ -216,15 +218,43 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
         const spec = keys.length === 1 && keys[0] === '$anyHeader'
           ? record(matcher.$anyHeader, `${label}.headers.$anyHeader`)
           : matcher;
-        const names = spec.names;
-        if (!Array.isArray(names) || names.length === 0 || !names.every((n) => typeof n === 'string' && n.length > 0)) {
-          throw new TypeError(`${label}.headers.$anyHeader.names must be a nonempty list of header names`);
+        const checks = spec.checks;
+        if (!Array.isArray(checks) || checks.length === 0) {
+          throw new TypeError(`${label}.headers.$anyHeader.checks must be a nonempty list of semantic checks`);
         }
-        if (typeof spec.regex !== 'string' || spec.regex.length === 0 || !isValidRegex(spec.regex)) {
-          throw new TypeError(`${label}.headers.$anyHeader.regex must be a valid non-empty pattern`);
-        }
-        out.$anyHeader = { $anyHeader: { names, regex: spec.regex } };
+        const parsedChecks = checks.map((rawCheck, index) => {
+          const check = record(rawCheck, `${label}.headers.$anyHeader.checks[${index}]`);
+          if (typeof check.header !== 'string' || check.header.length === 0) {
+            throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].header must be a nonempty header name`);
+          }
+          const kind = check.check;
+          if (kind === 'oneOf' || kind === 'frameAncestors') {
+            if (!Array.isArray(check.values) || check.values.length === 0 || !check.values.every((v) => typeof v === 'string' && v.length > 0)) {
+              throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].values must be a nonempty string list`);
+            }
+            return { ...check, values: check.values };
+          }
+          if (kind === 'noThirdPartyFetch') return { ...check };
+          throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].check must be oneOf, frameAncestors or noThirdPartyFetch`);
+        });
+        out.$anyHeader = { checks: parsedChecks };
         continue;
+      }
+      if (name !== '$anyHeader' && keys.length === 1 && keys[0] === '$headerCheck') {
+        const check = record(matcher.$headerCheck, `${label}.headers.${name}.$headerCheck`);
+        const kind = check.check;
+        if (kind === 'oneOf' || kind === 'frameAncestors') {
+          if (!Array.isArray(check.values) || check.values.length === 0 || !check.values.every((v) => typeof v === 'string' && v.length > 0)) {
+            throw new TypeError(`${label}.headers.${name}.$headerCheck.values must be a nonempty string list`);
+          }
+          out[name] = { $headerCheck: { ...check, values: check.values } };
+          continue;
+        }
+        if (kind === 'noThirdPartyFetch') {
+          out[name] = { $headerCheck: { check: 'noThirdPartyFetch' } };
+          continue;
+        }
+        throw new TypeError(`${label}.headers.${name}.$headerCheck.check must be oneOf, frameAncestors or noThirdPartyFetch`);
       }
       throw new TypeError(`${label}.headers.${name} must be a string or a { $nonempty: true } / { $regex: "..." } matcher`);
     }

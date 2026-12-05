@@ -13,5 +13,10 @@ steps:
       status: 200
       headers:
         $anyHeader:
-          names: [x-frame-options, content-security-policy]
-          regex: "DENY|SAMEORIGIN|frame-ancestors"
+          checks:
+            - header: x-frame-options
+              check: oneOf
+              values: [DENY, SAMEORIGIN]
+            - header: content-security-policy
+              check: frameAncestors
+              values: [none, self]
