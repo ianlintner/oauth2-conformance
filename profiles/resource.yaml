@@ -1,6 +1,6 @@
 id: resource
 title: "Resource-server surface: indicators, metadata, JWT introspection, step-up"
-description: "Contract v0.7 requirements-only profile. RFC 8707 resource indicators, RFC 9728 protected resource metadata, RFC 9701 JWT introspection responses and RFC 9470 step-up authentication. No stable scenarios yet. Strictness: the profile lists every catalogued level; only MUST and MUST NOT entries gate a pass."
+description: "Contract v0.8 resource-server profile. RFC 8707 resource indicators, RFC 9728 protected resource metadata, RFC 9701 JWT introspection responses and RFC 9470 step-up authentication. The 35 scenarios are validated against the Rust reference; see docs/resource-coverage.md for results, deviations and residual capability drafts. Strictness: the profile lists every catalogued level; only MUST and MUST NOT entries gate a pass."
 requirements:
   - RFC8707-2-resource-param-authz
   - RFC8707-2-resource-value-form
