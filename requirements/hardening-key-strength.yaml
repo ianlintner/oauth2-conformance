@@ -1,0 +1,21 @@
+# Local RSA key-strength hardening policy (Phase 0 PQ hedge), C-09 ticket 1.
+#
+# These entries are NOT RFC 8725 requirements. RFC 8725 section 3.2 and
+# RFC 7518 section 3.3 only establish the 2048-bit floor for RSA verification;
+# the >=3072-bit default and algorithm preference are local policy at SHOULD.
+- id: HARD-KEY-rsa-3072-default
+  spec: Local hardening policy
+  clause: "n/a"
+  level: SHOULD
+  profile: hardening
+  summary: "Newly generated RSA signing keys published by the authorization server use a modulus of at least 3072 bits (4096 permitted); the 2048-bit value remains valid legacy verification only."
+  link: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+  notes: "Local hardening policy, not RFC 8725: \"Newly generated RSA signing keys use at least 3072 bits.\" NIST SP 800-57 Pt.1 rev.5 and SP 800-131A place 2048-bit RSA below the 112-bit security-strength target; the CNSA 2.0 profile calls for larger key sizes for long-lived signing keys. RFC 8725 section 3.2 / RFC 7518 section 3.3 establish only the 2048-bit MUST NOT floor for verification (see RFC8725-3.2-no-weak-algorithms); this requirement never raises that floor to MUST and never attributes the policy to RFC 8725."
+- id: HARD-KEY-prefer-ec-eddsa
+  spec: Local hardening policy
+  clause: "n/a"
+  level: SHOULD
+  profile: hardening
+  summary: "Where a new signing key is generated, ES256/ES384 or EdDSA is preferred over a new RSA-2048 key; RSA keys already published remain valid until their rotation/grace window ends."
+  link: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+  notes: "Local hardening policy, not RFC 8725: \"Prefer EC or EdDSA signing algorithms over RSA-2048 for newly generated keys.\" NIST SP 800-57 Pt.1 rev.5 and SP 800-131A discuss comparable security strength at shorter EC keys; CNSA 2.0 prefers elliptic-curve and post-quantum algorithms over legacy RSA. This is a SHOULD-level policy and is never attributed to RFC 8725."

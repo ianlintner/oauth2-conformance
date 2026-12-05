@@ -34,6 +34,17 @@ test('$regex header matcher fails when the header is absent or does not match', 
   assert.equal(compareResponse(expect, resp({})).length, 1);
 });
 
+test('$anyHeader accepts framing protection in either X-Frame-Options or CSP', () => {
+  const expect = {
+    status: 400,
+    headers: { $anyHeader: { names: ['x-frame-options', 'content-security-policy'], regex: 'DENY|SAMEORIGIN|frame-ancestors' } },
+  } as never;
+  assert.deepEqual(compareResponse(expect, resp({ 'x-frame-options': 'DENY' })), []);
+  assert.deepEqual(compareResponse(expect, resp({ 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" })), []);
+  assert.equal(compareResponse(expect, resp({ 'x-frame-options': 'ALLOWALL' })).length, 1);
+  assert.equal(compareResponse(expect, resp({})).length, 1);
+});
+
 test('a literal header value still matches exactly (backward compatible)', () => {
   const expect = { status: 400, headers: { 'dpop-nonce': 'abc' } } as never;
   assert.deepEqual(compareResponse(expect, resp({ 'dpop-nonce': 'abc' })), []);

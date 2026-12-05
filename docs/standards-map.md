@@ -18,12 +18,12 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 | 4.1.3 | Token request, single-use codes | `RFC6749-4.1.3-*`, `RFC9700-2.1.1-*` | covered |
 | 4.2 | Client credentials | `RFC6749-4.4.*` | covered |
 | 4.3 | Refresh, rotation or sender-constraint for public clients | `RFC9700-2.2.2-*`, `RFC9700-4.14.2-*` | covered |
-| 5.1-5.3 | Bearer use, errors, no query-string tokens | `RFC6750-*` | covered; query-string rejection is a **hole** |
+| 5.1-5.3 | Bearer use, errors, no query-string tokens | `RFC6750-*`, `HARD-HOLE-query-access-token-rejected` | covered (query-token rejection is local MAY policy) |
 | 7.1 | Access token privilege restriction (audience) | `RFC8707-*`, `RFC9068-3-aud-matches-resource` | covered (requirements) |
 | 7.5.1-7.5.3 | Code injection, reuse | `RFC9700-4.5-code-replay`, `RFC9700-2.1.1-*`, `RFC7636-*` | covered |
 | 7.5.4 | HTTP 307 redirect | `FAPI2-5.3.2.2-no-http-307` | covered (optional profile) |
 | 7.9 | CSRF / `state` | `RFC9700-4.7-require-state-*` | covered |
-| 7.10 | Clickjacking | none | **hole** (`X-Frame-Options`/CSP on login and consent pages) |
+| 7.10 | Clickjacking | `HARD-HOLE-clickjacking-framing-protection`, `HARD-HOLE-clickjacking-csp-also` | covered |
 | 7.12 | Open redirection | `RFC6749-3.1.2-*`, `RPINIT-2-post-logout-redirect-*`, `OPS-4.4-post-login-redirect-validated` | covered |
 | 7.13 | Transport security | `RFC9700-2.6-*`, `FAPI2-5.2.1-tls-12-bcp195` | covered |
 | 7.14.1 | Mix-up defence via issuer identification | `RFC9207-*`, `RFC9700-4.4.2-*` | covered |
@@ -41,8 +41,8 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 | 2.5 | Client authentication, credential guessing | `RFC9700-2.5-*` | covered |
 | 2.6 | TLS | `RFC9700-2.6-*` | covered |
 | 4.1 | Insufficient redirect URI validation | `RFC6749-3.1.2-*` | covered |
-| 4.2 | Credential leakage via referrer | none | **hole** |
-| 4.3 | Credential leakage via browser history | none (single-use codes: `RFC9700-4.5-code-replay`; no browser-history requirement) | **hole** |
+| 4.2 | Credential leakage via referrer | `HARD-HOLE-referrer-policy-on-auth-pages`, `HARD-HOLE-no-third-party-content-on-auth-pages` | covered (SHOULD / local policy) |
+| 4.3 | Credential leakage via browser history | out: client-side only — "Credentials or authorization codes in browser history can be harvested by anyone with access to the device"; single-use codes: `RFC9700-4.5-code-replay` | out (client-side) |
 | 4.4 | Mix-up | `RFC9207-*`, `RFC9700-4.4.2*` | covered |
 | 4.5 | Authorization code injection | `RFC9700-4.5-code-replay`, `RFC7636-*` | covered |
 | 4.6 | CSRF | `RFC9700-4.7-require-state-*` | covered |
@@ -52,8 +52,8 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 | 4.12 | 307 redirect | `FAPI2-5.3.2.2-no-http-307` | covered (optional) |
 | 4.13 | Reverse proxy headers | `RFC9700-4.13-*` | covered |
 | 4.14 | Refresh token protection | `RFC9700-4.14.2-*` | covered |
-| 4.15 | Client impersonation | `RFC9700-2.5-*` | partial |
-| 4.16 | Clickjacking (framing of the authorization page) | none | **hole** |
+| 4.15 | Client impersonation | `RFC9700-2.5-*`, `HARD-HOLE-client-id-not-resource-identity` | covered |
+| 4.16 | Clickjacking (framing of the authorization page) | `HARD-HOLE-clickjacking-framing-protection`, `HARD-HOLE-clickjacking-csp-also` | covered |
 
 Plus RFC 8725 (JWT BCP) via `RFC8725-*`, RFC 9068 via `RFC9068-*`, RFC 9470 via `RFC9470-*`.
 
@@ -96,14 +96,15 @@ Note: `FAPI2-5.3.2.1-no-refresh-rotation-default` is MUST NOT and only gates whe
 `fapi2` is claimed; the general profile keeps RFC 9700 rotation requirements. Whether the
 two can both pass is a policy decision for the claiming implementation.
 
-## Coverage holes found while mapping
+## Former coverage holes (now mapped)
 
-1. OAuth 2.1 5.1.1/5.1.2: access tokens in the query string must be rejected. No requirement.
-2. OAuth 2.1 7.10 clickjacking headers on login/consent pages. No requirement.
-3. RFC 9700 4.2 referrer leakage of codes (`Referrer-Policy`). No requirement.
-4. RFC 9700 4.3 credential leakage via browser history. No requirement.
-5. RFC 9700 4.16 clickjacking (same gap as item 2).
-6. RFC 9700 4.15 client impersonation is only partially covered by client-auth requirements.
+1. OAuth 2.1 5.1.1/5.1.2: query-string access tokens — `HARD-HOLE-query-access-token-rejected` (local MAY, server-checkable rejection).
+2. OAuth 2.1 7.10 / RFC 9700 4.16 clickjacking on login/consent pages — `HARD-HOLE-clickjacking-framing-protection` (MUST, XFO or CSP accepted) and `HARD-HOLE-clickjacking-csp-also` (SHOULD, CSP).
+3. RFC 9700 4.2 referrer leakage — `HARD-HOLE-referrer-policy-on-auth-pages`, `HARD-HOLE-no-third-party-content-on-auth-pages` (SHOULD / local policy).
+4. RFC 9700 4.3 browser-history leakage — **out: client-side only**: "Credentials or authorization codes in browser history can be harvested by anyone with access to the device." No server-checkable requirement; single-use codes remain covered by `RFC9700-4.5-code-replay`.
+5. RFC 9700 4.16 clickjacking — same requirement ids as item 2.
+6. RFC 9700 4.15 client impersonation — `HARD-HOLE-client-id-not-resource-identity` (SHOULD NOT / conditional MUST recorded at server-checkable MAY).
 
-These are listed rather than added now to keep this slice bounded; they are the first
-candidates for the next catalog slice.
+RSA signing-key strength: `RFC8725-3.2-no-weak-algorithms` keeps the 2048-bit MUST NOT floor; `HARD-KEY-rsa-3072-default` and `HARD-KEY-prefer-ec-eddsa` are SHOULD-level local policy (NIST SP 800-57 Pt.1 / SP 800-131A, CNSA 2.0), never attributed to RFC 8725.
+
+C-PQ forward note: TLS 1.3 deployments should be ready to negotiate the hybrid `X25519MLKEM768` key share as part of post-quantum readiness. This contract does not test TLS, so no requirement or scenario is defined for it.

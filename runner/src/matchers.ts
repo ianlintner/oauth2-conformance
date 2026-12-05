@@ -26,6 +26,10 @@
  *   - `{ "$schemeOfCapture": name }` the actual string is an absolute URL whose
  *                                 scheme equals the scheme of the URL held in
  *                                 capture `name` (case-insensitive).
+ *   - `{ "$rsaModulusBitsAtLeast": { bits, any? } }` on a JWKS body: every RSA
+ *                                 `n` decodes to at least `bits` bits, ignoring
+ *                                 EC/OKP keys; `any: true` requires at least one
+ *                                 RSA key that large. Malformed moduli fail.
  *
  * Only these forms are recognized. Any other object is treated as a
  * literal object, so a real JSON member named `$contains` is unreachable in
@@ -102,6 +106,37 @@ export function isRegexMatcher(value: unknown): boolean {
   const key = matcherKey(value);
   if (key !== '$regex') return false;
   return typeof (value as Record<string, unknown>).$regex === 'string';
+}
+
+/** True when `value` is a `{ "$hasKeyType": kty | [kty, ...] }` matcher. */
+export function isHasKeyTypeMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$hasKeyType') return false;
+  const kty = (value as Record<string, unknown>).$hasKeyType;
+  const values = Array.isArray(kty) ? kty : [kty];
+  return values.length > 0 && values.every((entry) => typeof entry === 'string' && ['RSA', 'EC', 'OKP'].includes(entry));
+}
+
+/** True when `value` is a `{ "$rsaModulusBitsAtLeast": { bits, any? } }` matcher. */
+export function isRsaModulusMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$rsaModulusBitsAtLeast') return false;
+  const opts = (value as Record<string, unknown>).$rsaModulusBitsAtLeast;
+  return opts !== null && typeof opts === 'object' && !Array.isArray(opts)
+    && Number.isInteger((opts as Record<string, unknown>).bits)
+    && ((opts as Record<string, unknown>).any === undefined || typeof (opts as Record<string, unknown>).any === 'boolean');
+}
+
+/** Decode a base64url JWK modulus and return its bit length, or undefined when malformed. */
+export function rsaModulusBits(n: unknown): number | undefined {
+  if (typeof n !== 'string' || !/^[A-Za-z0-9_-]+$/.test(n)) return undefined;
+  const bytes = Buffer.from(n, 'base64url');
+  if (bytes.length < 128) return undefined;
+  const first = bytes[0]!;
+  if (first === 0) return undefined; // a JWK modulus is unsigned, minimally encoded
+  if (bytes.length > 1 && first < 0x80) return undefined;
+  // clz32 counts the 24 high zero bits of a byte-sized value too.
+  return bytes.length * 8 - Math.clz32(first) + 24;
 }
 
 /** True when `value` is a `{ "$schemeOfCapture": "<capture>" }` matcher with a non-empty capture name. */

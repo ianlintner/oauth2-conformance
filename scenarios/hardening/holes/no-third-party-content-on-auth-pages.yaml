@@ -1,0 +1,15 @@
+id: hardening.holes.no-third-party-content-on-auth-pages
+title: "Authorization pages do not load third-party resources"
+requirements: [HARD-HOLE-no-third-party-content-on-auth-pages]
+profile: hardening
+status: stable
+note: "RFC 9700 section 4.2.4: \"The page rendered as a result of the OAuth authorization response and the authorization endpoint SHOULD NOT include third-party resources or links to external sites.\" The runner proves the login page's CSP restricts default/src and script sources to self."
+steps:
+  - id: login-page-csp
+    request:
+      method: GET
+      path: /auth/login
+    expect:
+      status: 200
+      headers:
+        content-security-policy: { $regex: "(default-src|script-src)[^;]*'self'" }

@@ -175,6 +175,38 @@ test('hardening rfc9700.code-replay obtains a real code, redeems it once, then r
   assert.equal(first?.code, second?.code);
 });
 
+function notesOf(id: string): string {
+  const value = get(id)!.notes;
+  if (typeof value !== 'string') throw new Error(`missing notes on ${id}`);
+  return value;
+}
+
+test('coverage-hole and key-strength requirements keep the RFC levels and never attribute local policy to RFC 8725', () => {
+  const mustNotFloor = get('RFC8725-3.2-no-weak-algorithms')!;
+  assert.equal(mustNotFloor.level, 'MUST NOT');
+  assert.match(notesOf('RFC8725-3.2-no-weak-algorithms'), /RFC 7518 section 3\.3/);
+  assert.match(notesOf('RFC8725-3.2-no-weak-algorithms'), /RFC 8725 section 3\.2/);
+  for (const id of ['HARD-KEY-rsa-3072-default', 'HARD-KEY-prefer-ec-eddsa']) {
+    const r = get(id)!;
+    assert.equal(r.level, 'SHOULD', `${id} must stay local policy at SHOULD`);
+    assert.equal(r.spec, 'Local hardening policy');
+    assert.ok(r.notes && /"/.test(r.notes), `${id} must quote the policy sentence`);
+    assert.match(notesOf(id), /not RFC 8725|never attributed to RFC 8725|never an RFC 8725 MUST/);
+    assert.match(notesOf(id), /NIST SP 800-57/);
+    assert.match(notesOf(id), /CNSA 2\.0/);
+    assert.doesNotMatch(r.link, /rfc8725/);
+  }
+  assert.equal(get('HARD-HOLE-clickjacking-framing-protection')!.level, 'MUST');
+  assert.match(notesOf('HARD-HOLE-clickjacking-framing-protection'), /MUST prevent clickjacking/);
+  for (const id of ['HARD-HOLE-referrer-policy-on-auth-pages', 'HARD-HOLE-clickjacking-csp-also']) {
+    assert.equal(get(id)!.level, 'SHOULD', id);
+    assert.match(notesOf(id), /"/, `${id} must quote the normative sentence in notes`);
+  }
+  assert.equal(get('HARD-HOLE-query-access-token-rejected')!.level, 'MAY');
+  assert.match(notesOf('HARD-HOLE-query-access-token-rejected'), /Clients MUST NOT pass access tokens/);
+  assert.match(notesOf('HARD-HOLE-query-access-token-rejected'), /No server-side MUST/);
+});
+
 test('every profile entry resolves to a requirement of that profile', () => {
   for (const profile of profiles) {
     for (const id of profile.requirements) {

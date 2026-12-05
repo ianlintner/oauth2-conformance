@@ -1,0 +1,17 @@
+id: hardening.holes.clickjacking-framing-protection
+title: "Login page prevents framing with X-Frame-Options or CSP frame-ancestors"
+requirements: [HARD-HOLE-clickjacking-framing-protection]
+profile: hardening
+status: stable
+note: "RFC 9700 section 4.16: \"Authorization servers MUST prevent clickjacking attacks.\" Either X-Frame-Options DENY/SAMEORIGIN or a CSP frame-ancestors directive is accepted, per the RFC; the $anyHeader pseudo-matcher implements that OR."
+steps:
+  - id: login-page
+    request:
+      method: GET
+      path: /auth/login
+    expect:
+      status: 200
+      headers:
+        $anyHeader:
+          names: [x-frame-options, content-security-policy]
+          regex: "DENY|SAMEORIGIN|frame-ancestors"

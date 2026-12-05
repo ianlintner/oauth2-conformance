@@ -1,0 +1,15 @@
+id: hardening.holes.clickjacking-csp-also
+title: "Login page also publishes a CSP frame-ancestors directive"
+requirements: [HARD-HOLE-clickjacking-csp-also]
+profile: hardening
+status: stable
+note: "RFC 9700 section 4.16: \"In addition to those, authorization servers SHOULD also use Content Security Policy (CSP) level 2 [W3C.CSP-2] or greater.\""
+steps:
+  - id: login-page-csp
+    request:
+      method: GET
+      path: /auth/login
+    expect:
+      status: 200
+      headers:
+        content-security-policy: { $regex: "frame-ancestors" }

@@ -36,7 +36,9 @@ export interface ScenarioRequest {
 }
 
 /** A response-header assertion: an exact value, or a matcher object. */
-export type HeaderExpectation = string | { $nonempty?: boolean; $regex?: string };
+export type HeaderExpectation = string
+  | { $nonempty?: boolean; $regex?: string }
+  | { $anyHeader: { names: string[]; regex: string } };
 
 export interface ScenarioExpectation {
   status?: number;
@@ -208,6 +210,20 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
           throw new TypeError(`${label}.headers.${name} has an invalid $regex pattern`);
         }
         out[name] = { $regex: matcher.$regex };
+        continue;
+      }
+      if (name === '$anyHeader') {
+        const spec = keys.length === 1 && keys[0] === '$anyHeader'
+          ? record(matcher.$anyHeader, `${label}.headers.$anyHeader`)
+          : matcher;
+        const names = spec.names;
+        if (!Array.isArray(names) || names.length === 0 || !names.every((n) => typeof n === 'string' && n.length > 0)) {
+          throw new TypeError(`${label}.headers.$anyHeader.names must be a nonempty list of header names`);
+        }
+        if (typeof spec.regex !== 'string' || spec.regex.length === 0 || !isValidRegex(spec.regex)) {
+          throw new TypeError(`${label}.headers.$anyHeader.regex must be a valid non-empty pattern`);
+        }
+        out.$anyHeader = { $anyHeader: { names, regex: spec.regex } };
         continue;
       }
       throw new TypeError(`${label}.headers.${name} must be a string or a { $nonempty: true } / { $regex: "..." } matcher`);
