@@ -5,8 +5,9 @@ profile: hardening
 status: stable
 note: |
   RFC 9207 section 2 applies to every authorization response. In form_post
-  mode the parameters are carried in an auto-submitted HTML form (RFC 9198
-  section 4.2). The runner captures the raw body and asserts that the form
+  mode the parameters are carried in an auto-submitted HTML form (OpenID
+  Connect "OAuth 2.0 Form Post Response Mode", section 4). The runner
+  captures the raw body and asserts that the form
   contains an iss input whose value equals the metadata issuer. This path
   exercises the form_post success builder, not the redirect builder.
 steps:
