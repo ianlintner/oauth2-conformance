@@ -12,9 +12,15 @@ note: |
   401 'JWT iss/sub must equal client_id' at ba50d265, but the portable
   scenario needs a SUT key-registration hook (ticket 4) to isolate it.
 steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture: { token_endpoint: body.token_endpoint, issuer: body.issuer }
   - id: base-assertion
     use: client-assertion
-    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-iss }
+    with: { iss: client-jwt, sub: client-jwt, aud: '{{token_endpoint}}', exp: 300, kid: jwt-bcp-iss }
     expect: { status: 200, json: { assertion: { $nonempty: true } } }
     capture: { base_assertion: body.assertion }
   - id: forged-issuer

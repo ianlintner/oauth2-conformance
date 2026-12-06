@@ -8,13 +8,23 @@ note: |
   unless explicitly requested by the caller." At an OAuth client-auth endpoint
   RFC 6749 requires authentication, so an unsigned assertion must fail. Verified
   against Rust origin/main ba50d265: 401 invalid_client, "Malformed client_assertion JWT".
+  Caveat: the base assertion is signed by a throwaway key the SUT does not trust,
+  so the rejection cannot be attributed solely to alg:none handling; it does
+  still prove that accepting alg:none with an untrusted base does not let the
+  forged token through.
 steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture: { token_endpoint: body.token_endpoint, issuer: body.issuer }
   - id: base-assertion
     use: client-assertion
     with:
       iss: client-jwt
       sub: client-jwt
-      aud: http://127.0.0.1:18085/oauth/token
+      aud: '{{token_endpoint}}'
       exp: 300
       kid: jwt-bcp-none
     expect: { status: 200, json: { assertion: { $nonempty: true } } }

@@ -276,6 +276,10 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
         }
         continue;
       }
+      if (!has && isNotContainsMatcher(value)) {
+        // An absent optional field cannot advertise a forbidden value.
+        continue;
+      }
       if (!has) {
         diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: value, actual: undefined, reason: 'missing field' });
         continue;

@@ -105,7 +105,8 @@ export async function forgeJwt(context: HelperContext): Promise<ActualResponse> 
 
   if (mode === 'alg_none') {
     header.alg = 'none';
-    delete header.signature;
+    // A compact JWS has no `signature` header member; alg:none is signalled
+    // solely by `alg` and an empty third segment.
     return { status: 200, headers: {}, body: { jwt: `${encode(header)}.${encode(claims)}.` } };
   }
 
@@ -140,9 +141,8 @@ export async function forgeJwt(context: HelperContext): Promise<ActualResponse> 
     Object.assign(claims, overrides);
   }
 
-  // Header-only and claims-only forgeries keep a syntactically complete (but
-  // invalid) signature; SUTs must reject them for the header/claims change,
-  // never because the token is malformed.
-  const signature = Buffer.from(signaturePart || 'Zm9yZ2Vk').toString('base64url');
-  return { status: 200, headers: {}, body: { jwt: `${encode(header)}.${encode(claims)}.${signature}` } };
+  // Header-only and claims-only forgeries keep the original signature bytes
+  // verbatim; re-encoding already-base64url text would mangle them and make
+  // rejection possible purely because the JWS is malformed.
+  return { status: 200, headers: {}, body: { jwt: `${encode(header)}.${encode(claims)}.${signaturePart}` } };
 }

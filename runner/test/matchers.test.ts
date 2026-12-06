@@ -102,6 +102,15 @@ test('$notContains matcher fails when a forbidden value is present in an array o
   assert.equal(textDiffs.length, 1);
 });
 
+test('$notContains matcher passes when the optional metadata field is absent', () => {
+  // Optional discovery fields are absent on servers that do not support the
+  // feature; absence cannot violate "must not advertise a forbidden alg".
+  const expect = { status: 200, json: {
+    dpop_signing_alg_values_supported: { $notContains: ['none', 'HS256'] },
+  } } as never;
+  assert.deepEqual(compareResponse(expect, response(200, { issuer: 'http://x' })), []);
+});
+
 test('$contains matcher fails when the member is not an array', () => {
   const expect = { status: 200, json: { grant_types_supported: { $contains: 'client_credentials' } } } as never;
   const diffs = compareResponse(expect, response(200, { grant_types_supported: 'client_credentials' }));

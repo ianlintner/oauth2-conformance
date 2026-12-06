@@ -68,6 +68,19 @@ test('forge-jwt typ and claims modes mutate header typ and claims', async () => 
   assert.equal(claims.sub, 'alice');
 });
 
+test('forge-jwt preserves the original signature segment in typ and claims modes', async () => {
+  // Re-encoding an already-base64url signature would lengthen and mangle it,
+  // making a SUT reject the JWS as malformed rather than for the changed data.
+  const signature = 'c2lnbmF0dXJlLXdpdGgtcGFkZGluZyEh';
+  const token = `${HEADER}.${PAYLOAD}.${signature}`;
+  for (const mode of ['typ', 'claims'] as const) {
+    const jwt = jwtOf(await forgeJwt(ctx({
+      token, mode, ...(mode === 'typ' ? { typ: 'JWT' } : { claims: { sub: 'attacker' } }),
+    })));
+    assert.equal(segments(jwt)[2], signature, `${mode} must keep signature bytes verbatim`);
+  }
+});
+
 test('forge-jwt fails closed on malformed token or unknown mode', async () => {
   await assert.rejects(() => forgeJwt(ctx({ token: 'bogus', mode: 'alg_none' })), /malformed/i);
   await assert.rejects(() => forgeJwt(ctx({ token: TOKEN, mode: 'unknown' })), /mode/);

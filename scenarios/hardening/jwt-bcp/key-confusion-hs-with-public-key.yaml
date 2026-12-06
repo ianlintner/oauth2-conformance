@@ -2,12 +2,27 @@ id: hardening.jwt-bcp.key-confusion-hs-with-public-key
 title: "HS256 assertion signed with the published RSA modulus is rejected"
 requirements: [RFC8725-3.1-key-algorithm-confusion]
 profile: hardening
-status: stable
-note: "RFC 8725 section 3.1: each key MUST be used with exactly one algorithm. Verified against Rust ba50d265: 401 invalid_client, 'private_key_jwt requires RS256 algorithm'. The secret is derived from /.well-known/jwks.json, never from a YAML-embedded key."
+status: draft
+note: |
+  RFC 8725 section 3.1: each key MUST be used with exactly one algorithm.
+  Draft: the base assertion from client-assertion is signed with a throwaway
+  EC key that the SUT does not trust, so the server rejects it even before
+  the HS/RS confusion is applied. The HS secret in this helper is derived
+  from the SUT's published JWKS, but a vulnerable server that performs the
+  confusion would use the *client's registered* key bytes; this token would
+  still be rejected. The observed 401 therefore cannot distinguish a safe
+  server from a vulnerable one. A control step showing the unmodified
+  assertion is accepted requires the ticket-4 key-registration hook.
 steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture: { token_endpoint: body.token_endpoint, issuer: body.issuer }
   - id: base-assertion
     use: client-assertion
-    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-confusion }
+    with: { iss: client-jwt, sub: client-jwt, aud: '{{token_endpoint}}', exp: 300, kid: jwt-bcp-confusion }
     expect: { status: 200, json: { assertion: { $nonempty: true } } }
     capture: { base_assertion: body.assertion }
   - id: confused-assertion

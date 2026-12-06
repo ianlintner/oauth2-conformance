@@ -2,12 +2,25 @@ id: hardening.jwt-bcp.signature-before-claims
 title: "Tampered assertion claims are rejected even with a structurally valid JWS"
 requirements: [RFC8725-3.3-signature-before-claims]
 profile: hardening
-status: stable
-note: "RFC 8725 section 3.3 requires signature verification before claims are trusted. Rust ba50d265: 401 invalid_client, 'InvalidSignature'."
+status: draft
+note: |
+  RFC 8725 section 3.3 requires signature verification before claims are
+  trusted. Draft: the base assertion from client-assertion is signed with a
+  throwaway EC key the SUT does not trust, so the unmodified token is already
+  rejected for InvalidSignature. Changing sub cannot show that signature
+  verification happens before claims are trusted when the signature was
+  never verifiable. A control step showing the unmodified assertion is
+  accepted requires the ticket-4 key-registration hook.
 steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture: { token_endpoint: body.token_endpoint, issuer: body.issuer }
   - id: base-assertion
     use: client-assertion
-    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-sig }
+    with: { iss: client-jwt, sub: client-jwt, aud: '{{token_endpoint}}', exp: 300, kid: jwt-bcp-sig }
     expect: { status: 200, json: { assertion: { $nonempty: true } } }
     capture: { base_assertion: body.assertion }
   - id: tampered-claims
