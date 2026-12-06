@@ -70,7 +70,7 @@ Plus RFC 8725 (JWT BCP) via `RFC8725-*`, RFC 9068 via `RFC9068-*`, RFC 9470 via 
 | 5.3.2.1 | Client authentication methods | `FAPI2-5.3.2.1-client-auth-methods` | covered |
 | 5.3.2.1 | No open redirectors | `FAPI2-5.3.2.1-no-open-redirectors` | covered |
 | 5.3.2.1 | Issuer as string `aud` | `FAPI2-5.3.2.1-issuer-string-only` | covered |
-| 5.3.2.1 | No refresh rotation by default | `FAPI2-5.3.2.1-no-refresh-rotation-default` | covered (conflicts with `RFC9700-4.14.2` rotation; profile-specific, see note) |
+| 5.3.2.1 | No refresh rotation by default | `FAPI2-5.3.2.1-no-refresh-rotation-default` | covered (conflicts with `RFC9700-4.14.2-*` rotation; profile-specific, see note) |
 | 5.3.2.1 | 60 s code lifetime | `FAPI2-5.3.2.1-code-lifetime-60s` | covered |
 | 5.3.2.1 | DPoP code binding | `FAPI2-5.3.2.1-dpop-code-binding` | covered |
 | 5.3.2.1 | iat/nbf 0-10 s future | `FAPI2-5.3.2.1-future-iat-window-10s` | covered |
