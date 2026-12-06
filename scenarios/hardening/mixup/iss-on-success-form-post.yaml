@@ -1,0 +1,40 @@
+id: hardening.mixup.iss-on-success-form-post
+title: "Authorization success in form_post response mode carries the server's issuer identifier"
+requirements: [RFC9207-2-iss-on-every-response-mode]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2 applies to every authorization response. In form_post
+  mode the parameters are carried in an auto-submitted HTML form (OpenID
+  Connect "OAuth 2.0 Form Post Response Mode", section 4). The runner
+  captures the raw body and asserts that the form
+  contains an iss input whose value equals the metadata issuer. This path
+  exercises the form_post success builder, not the redirect builder.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-post-ok
+        response_mode: form_post
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 200
+      headers: { content-type: { $regex: "text/html" } }
+    capture: { form_body: text.body }
+  - id: assert-form-iss
+    assert:
+      json:
+        form_body: { $includes: "name=\"iss\" value=\"{{issuer}}\"" }

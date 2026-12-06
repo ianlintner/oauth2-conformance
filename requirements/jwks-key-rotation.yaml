@@ -1,56 +1,105 @@
-# JWKS key rotation: RFC 7517 kid semantics and RFC 8414 jwks_uri. Rust
-# reference rotates keys via POST /admin/api/keys/rotate with a grace period
-# (admin_keys.rs). Requirements only; hardening profile.
-# RFC 7517 makes kid optional (4.5) and defines only the JWK Set format (5);
-# the rules below are LOCAL HARDENING POLICY, not RFC 7517 MUSTs. The
-# RFC-level kid and overlap statements are RFC7517-4.5-jwks-distinct-kid
-# (SHOULD) and RFC7517-4.5-jwks-rollover-overlap (MAY) in rfc9068.yaml.
+# JWKS publication and key rotation requirements for the hardening profile.
+#
+# RFC 7517 section 4.5 uses SHOULD for distinct `kid` values within a JWK
+# Set and makes the `kid` member OPTIONAL. The rollover-overlap/cache and
+# no-private-material rules below are LOCAL HARDENING POLICY, not RFC 7517
+# MUSTs; the matching RFC 9068 profile entries record `RFC7517-4.5-jwks-distinct-kid`
+# as SHOULD and `RFC7517-4.5-jwks-rollover-overlap` as MAY. Rotation itself is
+# not mandated by RFC 7517: the Rust reference rotates only via the
+# authenticated admin endpoint POST /admin/api/keys/rotate with a grace
+# period (crates/oauth2-server/src/admin_keys.rs), which conformance mode
+# does not expose.
 - id: RFC7517-4.5-kid-unique-across-rotation
-  spec: RFC 7517
+  spec: Local hardening policy (RFC 7517 section 4.5)
   clause: "4.5"
   level: SHOULD
   profile: hardening
-  summary: "Local hardening policy: a kid is never reused for a different key after rotation (distinct kids in one JWKS are RFC7517-4.5-jwks-distinct-kid)."
+  summary: A signing key's kid is never reused for a different key across rotations.
   link: https://www.rfc-editor.org/rfc/rfc7517#section-4.5
+  notes: |
+    LOCAL HARDENING POLICY, not an RFC 7517 MUST. RFC 7517 section 4.5:
+    "When 'kid' values are used within a JWK Set, different keys within the
+    JWK Set SHOULD use distinct 'kid' values." The RFC permits the same kid
+    across keys of different kty; this policy tightens that for one signing
+    key type. Needs a key-rotation capability to test (ticket 4).
 - id: RFC7517-4.5-new-tokens-use-new-kid
-  spec: RFC 7517
+  spec: Local hardening policy (RFC 7517 section 4.5)
   clause: "4.5"
   level: SHOULD
   profile: hardening
-  summary: "Local hardening policy: after rotation, newly issued tokens carry the header kid of the new signing key."
+  summary: Tokens issued after a rotation carry the new signing key's kid and no longer use the retired kid.
   link: https://www.rfc-editor.org/rfc/rfc7517#section-4.5
+  notes: |
+    LOCAL HARDENING POLICY. RFC 7517 section 4.5: "When used with JWS or
+    JWE, the 'kid' value is used to match a JWS or JWE 'kid' Header
+    Parameter value." The RFC does not mandate when a server must switch
+    signing keys; this SHOULD is the conformance profile's expectation
+    after a successful rotation. Needs a key-rotation capability (ticket 4).
 - id: RFC7517-5-old-key-published-during-grace
-  spec: RFC 7517
+  spec: Local hardening policy (RFC 7517 section 5)
   clause: "5"
   level: SHOULD
   profile: hardening
-  summary: "Local hardening policy: the previous public key stays in the JWKS for a grace period so tokens issued before rotation still verify (overlap itself is RFC7517-4.5-jwks-rollover-overlap, MAY)."
+  summary: During a rotation grace period the previous public key remains published in the JWKS so verifiers holding old tokens can still validate them.
   link: https://www.rfc-editor.org/rfc/rfc7517#section-5
+  notes: |
+    LOCAL HARDENING POLICY, aligned with RFC 7517 section 5's JWK Set
+    format and section 4.5's rollover use case ("This is used, for
+    instance, to choose among a set of keys within a JWK Set during key
+    rollover"). The RFC does not mandate a grace period; the Rust reference
+    implements one through its admin key-rotation endpoint. Needs a
+    key-rotation capability (ticket 4).
 - id: RFC7517-5-old-key-retired-after-grace
-  spec: RFC 7517
+  spec: Local hardening policy (RFC 7517 section 5)
   clause: "5"
   level: SHOULD
   profile: hardening
-  summary: "Local hardening policy: after the grace period the retired key is absent from the current JWKS. Tokens already verifiable from a verifier cache are not asserted revoked; revocation needs a separate mechanism."
+  summary: After the rotation grace period the retired public key is absent from the current JWKS.
   link: https://www.rfc-editor.org/rfc/rfc7517#section-5
-- id: RFC7517-5-jwks-no-private-material
-  spec: RFC 7517
+  notes: |
+    LOCAL HARDENING POLICY. RFC 7517 section 5 says a JWK Set is "a JSON
+    object that represents a set of JWKs" with a `keys` array, but does not
+    specify key lifetime. Previously issued tokens are not asserted to be
+    revoked; only the published key set is checked. Needs a key-rotation
+    capability (ticket 4).
+- id: HARD-7517-5-jwks-no-private-material
+  spec: Local hardening policy (RFC 7517 sections 4/5)
   clause: "5"
   level: MUST NOT
   profile: hardening
-  summary: "The published JWKS contains no private key parameters (d, p, q, dp, dq, qi, k)."
+  summary: A published JWKS does not contain private key material (RSA d, p, q, dp, dq, qi or symmetric k members).
   link: https://www.rfc-editor.org/rfc/rfc7517#section-5
+  notes: |
+    LOCAL HARDENING POLICY stated as a MUST NOT for publication safety. RFC
+    7517 section 5 defines the JWK Set `keys` array but does not prohibit
+    private members in a JWK; separate application profiles decide what a
+    public verification endpoint may publish. Exposing private members on
+    a public JWKS is a critical key-disclosure failure, so this profile
+    forbids it. Renamed from RFC7517-5-jwks-no-private-material to avoid
+    attributing a local MUST NOT to the RFC.
 - id: RFC7517-4.5-token-header-kid-present
-  spec: RFC 7517
+  spec: Local hardening policy (RFC 7517 section 4.5)
   clause: "4.5"
   level: SHOULD
   profile: hardening
-  summary: "Issued JWTs carry a kid header so verifiers can select the key without trying every key."
+  summary: Every JWT issued by the server carries a kid header parameter naming a key in the server's published JWKS.
   link: https://www.rfc-editor.org/rfc/rfc7517#section-4.5
-- id: RFC7517-5-jwks-cache-headers
-  spec: RFC 7517
+  notes: |
+    LOCAL HARDENING POLICY at SHOULD. RFC 7517 section 4.5: "Use of this
+    member is OPTIONAL." The profile requires kid for deterministic key
+    selection during rotation, so a token without it is a policy deviation,
+    not an RFC violation.
+- id: HARD-7517-5-jwks-cache-headers
+  spec: Local hardening policy (RFC 7517 section 5)
   clause: "5"
   level: SHOULD
   profile: hardening
-  summary: "The JWKS response sets cache headers that bound staleness to a value shorter than the rotation grace period."
+  summary: The JWKS response carries a bounded freshness directive (Cache-Control max-age or Expires) so verifier caches do not outlive a rotation grace period.
   link: https://www.rfc-editor.org/rfc/rfc7517#section-5
+  notes: |
+    LOCAL HARDENING POLICY. RFC 7517 section 5 defines the JWK Set format
+    and says nothing about HTTP caching. RFC 7517 section 4.5 mentions key
+    rollover but not cache lifetimes. The profile expects a bounded cache
+    lifetime as a defence against stale verification keys. Renamed from
+    RFC7517-5-jwks-cache-headers to avoid attributing a local SHOULD to
+    the RFC.

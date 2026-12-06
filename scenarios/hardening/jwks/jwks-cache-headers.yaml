@@ -1,0 +1,20 @@
+id: hardening.jwks.jwks-cache-headers
+title: "JWKS response carries a bounded Cache-Control max-age"
+requirements: [HARD-7517-5-jwks-cache-headers]
+profile: hardening
+status: stable
+note: |
+  LOCAL HARDENING POLICY (SHOULD), not an RFC 7517 requirement: section 5
+  defines the JWK Set format and says nothing about HTTP caching. A bounded
+  freshness directive prevents verifier caches from holding verification
+  keys past a rotation grace period. The Rust reference sends
+  `Cache-Control: public, max-age=3600` from its JWKS handler. Status set
+  after a run against the pinned Rust reference.
+steps:
+  - id: jwks
+    request: { method: GET, path: /.well-known/jwks.json }
+    expect:
+      status: 200
+      json: { keys: { $nonempty: true } }
+      headers:
+        cache-control: { $regex: "max-age=[0-9]+" }

@@ -1,0 +1,31 @@
+id: hardening.mixup.metadata-endpoints-same-origin
+title: "Authorization endpoint is hosted under the metadata issuer origin (local policy)"
+requirements: [HARD-4.4-metadata-endpoints-same-origin-policy]
+profile: hardening
+status: stable
+note: |
+  LOCAL HARDENING POLICY (SHOULD), not an RFC 9700 requirement: RFC 9700
+  section 4.4 contains no server-side same-origin SHOULD. The assertion is
+  an anchored regular expression requiring the authorization endpoint to
+  begin with the seeded issuer origin followed by a path separator. There
+  are no dot metacharacters in the seeded `http://localhost:8080` origin,
+  so the pattern is literal; a different deployment origin containing dots
+  would need those escaped. It rejects a suffix-append attack such as
+  `https://issuer.example.evil`, but it is
+  still a string-prefix check, not a parsed-URL origin comparison:
+  `http://localhost:8080/@evil.example` has the same origin and would
+  pass. This limitation is why the requirement stays at SHOULD policy
+  level; the scenario is stable for the anchored check it actually makes.
+  The pinned Rust reference publishes
+  `http://localhost:8080/oauth/authorize`.
+steps:
+  - id: metadata
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      issuer: body.issuer
+      authorization_endpoint: body.authorization_endpoint
+  - id: assert-authorization-origin
+    assert:
+      json:
+        authorization_endpoint: { $regex: "^http://localhost:8080/" }

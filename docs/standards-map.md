@@ -10,8 +10,8 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 
 | Section | Topic | Requirement IDs | Status |
 |---|---|---|---|
-| 2.3.1 | Redirect URI registration, exact match | `RFC6749-3.1.2-*`, `RFC9700-4.4.2.2-per-client-redirect-exact`, `RFC8252-7.3-*` | covered |
-| 2.3.4 | Mix-up prevention | `RFC9207-2-*`, `RFC9207-3-*`, `RFC9700-4.4.2-*` | covered (requirements) |
+| 2.3.1 | Redirect URI registration, exact match | `RFC6749-3.1.2-*`, `RFC9700-4.1.3-per-client-redirect-exact` (server side; 4.4.2.2 is a client duty), `RFC8252-7.3-*` | covered |
+| 2.3.4 | Mix-up prevention | `RFC9207-2-*`, `RFC9207-3-*`, `HARD-4.4-metadata-endpoints-same-origin-policy` | covered (requirements) |
 | 2.4 | Client authentication | `RFC6749-2.3-*`, `RFC7523-3-*` | covered |
 | 4.1.1 | PKCE required for code flow | `RFC7636-4.1-code-challenge-required`, `RFC7636-4.2-*` | covered |
 | 4.1.2 | Authorization response, `iss` | `RFC9207-2-*` | covered |
@@ -26,8 +26,8 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 | 7.10 | Clickjacking | `HARD-HOLE-clickjacking-framing-protection`, `HARD-HOLE-clickjacking-csp-also` | covered |
 | 7.12 | Open redirection | `RFC6749-3.1.2-*`, `RPINIT-2-post-logout-redirect-*`, `OPS-4.4-post-login-redirect-validated` | covered |
 | 7.13 | Transport security | `RFC9700-2.6-*`, `FAPI2-5.2.1-tls-12-bcp195` | covered |
-| 7.14.1 | Mix-up defence via issuer identification | `RFC9207-*`, `RFC9700-4.4.2-*` | covered |
-| 7.14.2 | Mix-up defence via distinct redirect URIs | `RFC9700-4.4.2.2-per-client-redirect-exact` | covered (weak: exact match only) |
+| 7.14.1 | Mix-up defence via issuer identification | `RFC9207-*`, `RFC9207-2.3-issuer-matches-metadata-and-tokens` | covered |
+| 7.14.2 | Mix-up defence via distinct redirect URIs | `RFC9700-4.1.3-per-client-redirect-exact` (server side; RFC 9700 4.4.2.2 is a client duty) | covered (weak: exact match only) |
 | Removed | Implicit, ROPC | `RFC9700-2.1.2-implicit-grant-rejected-policy`, `RFC9700-2.4-ropc-prohibited` | covered |
 
 ## RFC 9700
@@ -43,7 +43,7 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 | 4.1 | Insufficient redirect URI validation | `RFC6749-3.1.2-*` | covered |
 | 4.2 | Credential leakage via referrer | `HARD-HOLE-referrer-policy-on-auth-pages`, `HARD-HOLE-no-third-party-content-on-auth-pages` | covered (SHOULD / local policy) |
 | 4.3 | Credential leakage via browser history | out: client-side only — "Credentials or authorization codes in browser history can be harvested by anyone with access to the device"; single-use codes: `RFC9700-4.5-code-replay` | out (client-side) |
-| 4.4 | Mix-up | `RFC9207-*`, `RFC9700-4.4.2*` | covered |
+| 4.4 | Mix-up | `RFC9207-*`, `HARD-4.4-metadata-endpoints-same-origin-policy` (local policy); 4.4.2/4.4.2.2 are client duties, server-side checks are `RFC9207-2-*`, `RFC9700-4.1.3-*` | covered |
 | 4.5 | Authorization code injection | `RFC9700-4.5-code-replay`, `RFC7636-*` | covered |
 | 4.6 | CSRF | `RFC9700-4.7-require-state-*` | covered |
 | 4.9 | Access token leakage at the RS (audience) | `RFC8707-*`, `RFC9728-*` | covered (requirements) |

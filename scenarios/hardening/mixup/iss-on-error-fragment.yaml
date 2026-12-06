@@ -1,0 +1,32 @@
+id: hardening.mixup.iss-on-error-fragment
+title: "Authorization error in fragment response mode carries the server's issuer identifier"
+requirements: [RFC9207-2-iss-on-every-response-mode]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2: "In authorization responses to the client, including
+  error responses, an authorization server supporting this specification
+  MUST indicate its identity by including the iss parameter in the
+  response." The error is delivered in the fragment component here.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: unsupported-hardening
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-frag-err
+        response_mode: fragment
+    expect:
+      status: 302
+      redirect:
+        fragment: { error: unsupported_response_type, iss: "http://localhost:8080" }

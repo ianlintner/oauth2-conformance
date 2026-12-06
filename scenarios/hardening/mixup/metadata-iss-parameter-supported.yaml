@@ -1,0 +1,20 @@
+id: hardening.mixup.metadata-iss-parameter-supported
+title: "Metadata announces RFC 9207 support with authorization_response_iss_parameter_supported true"
+requirements: [RFC9207-3-metadata-iss-parameter-supported]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2.3: "The server MUST indicate its support for the iss
+  parameter by setting the metadata parameter
+  authorization_response_iss_parameter_supported ... to true." Section 3
+  defines the metadata parameter and defaults to false when omitted. A
+  server that emits iss but omits this flag would leave clients unable to
+  know whether to require it.
+steps:
+  - id: metadata
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect:
+      status: 200
+      json:
+        issuer: { $nonempty: true }
+        authorization_response_iss_parameter_supported: true

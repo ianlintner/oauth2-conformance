@@ -28,12 +28,12 @@ requirements:
   - RFC7517-4.5-new-tokens-use-new-kid
   - RFC7517-5-old-key-published-during-grace
   - RFC7517-5-old-key-retired-after-grace
-  - RFC7517-5-jwks-no-private-material
+  - HARD-7517-5-jwks-no-private-material
   - RFC7517-4.5-token-header-kid-present
-  - RFC7517-5-jwks-cache-headers
+  - HARD-7517-5-jwks-cache-headers
   - RFC9207-3-metadata-iss-parameter-supported
-  - RFC9700-4.4.2-iss-on-every-response-mode
-  - RFC9700-4.4.2-no-iss-from-request
-  - RFC9700-4.4.2-issuer-matches-metadata-and-tokens
-  - RFC9700-4.4.2.2-per-client-redirect-exact
-  - RFC9700-4.4-metadata-endpoints-same-origin-policy
+  - RFC9207-2-iss-on-every-response-mode
+  - RFC9207-2-no-iss-from-request
+  - RFC9207-2.3-issuer-matches-metadata-and-tokens
+  - RFC9700-4.1.3-per-client-redirect-exact
+  - HARD-4.4-metadata-endpoints-same-origin-policy

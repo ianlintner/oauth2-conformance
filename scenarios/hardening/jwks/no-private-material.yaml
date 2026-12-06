@@ -1,0 +1,38 @@
+id: hardening.jwks.no-private-material
+title: "JWKS publishes only public key material"
+requirements: [HARD-7517-5-jwks-no-private-material]
+profile: hardening
+status: stable
+note: |
+  LOCAL HARDENING POLICY stated as a MUST NOT for publication safety. RFC
+  7517 section 5 defines the JWK Set `keys` array but does not prohibit
+  private members in a JWK; separate application profiles decide what a
+  public verification endpoint may publish. Exposing private members on
+  a public JWKS is a critical key-disclosure failure, so this profile
+  forbids it. This scenario uses a JSON Schema `not`/`required` guard on
+  each JWK to reject the RSA private members d, p, q, dp, dq and qi and
+  the symmetric-key member k regardless of how many keys the server
+  publishes. Status set after a run against the pinned Rust reference.
+steps:
+  - id: jwks
+    request: { method: GET, path: /.well-known/jwks.json }
+    expect:
+      status: 200
+      jsonSchema:
+        type: object
+        required: [keys]
+        properties:
+          keys:
+            type: array
+            minItems: 1
+            items:
+              type: object
+              not:
+                anyOf:
+                  - required: [d]
+                  - required: [p]
+                  - required: [q]
+                  - required: [dp]
+                  - required: [dq]
+                  - required: [qi]
+                  - required: [k]
