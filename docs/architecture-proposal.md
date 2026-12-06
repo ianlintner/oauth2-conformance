@@ -1,6 +1,6 @@
 # OAuth2 conformance contract — architecture proposal
 
-Status: approved 2026-10-11 (owner), not implemented.
+Status: approved 2026-10-11 (owner); implemented. The layout below is the original proposal, not a map of the current tree: profiles are split per milestone (`profiles/*.yaml`, including `hardening`, `pkce`, `resource`, `fapi2` and `admin-api`), schemas live in `schemas/`, invariants in `invariants/`, and the Rust route inventory in `reference/`. `contract/openapi.yaml`, `docs/PORTING.md` and `docs/CHANGELOG.md` do not exist; current status is in `docs/STATUS.md` and per-profile coverage in `docs/*-coverage.md`. Where the description below differs, the tree on `main` is authoritative.
 
 ## Problem
 

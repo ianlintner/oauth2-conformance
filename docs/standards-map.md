@@ -10,7 +10,7 @@ draft and can shift between drafts; RFC 9700 and FAPI 2.0 are final.
 
 | Section | Topic | Requirement IDs | Status |
 |---|---|---|---|
-| 2.3.1 | Redirect URI registration, exact match | `RFC6749-3.1.2-*`, `RFC9700-4.4.2-per-client-redirect-exact`, `RFC8252-7.3-*` | covered |
+| 2.3.1 | Redirect URI registration, exact match | `RFC6749-3.1.2-*`, `RFC9700-4.4.2.2-per-client-redirect-exact`, `RFC8252-7.3-*` | covered |
 | 2.3.4 | Mix-up prevention | `RFC9207-2-*`, `RFC9207-3-*`, `RFC9700-4.4.2-*` | covered (requirements) |
 | 2.4 | Client authentication | `RFC6749-2.3-*`, `RFC7523-3-*` | covered |
 | 4.1.1 | PKCE required for code flow | `RFC7636-4.1-code-challenge-required`, `RFC7636-4.2-*` | covered |
@@ -70,7 +70,7 @@ Plus RFC 8725 (JWT BCP) via `RFC8725-*`, RFC 9068 via `RFC9068-*`, RFC 9470 via 
 | 5.3.2.1 | Client authentication methods | `FAPI2-5.3.2.1-client-auth-methods` | covered |
 | 5.3.2.1 | No open redirectors | `FAPI2-5.3.2.1-no-open-redirectors` | covered |
 | 5.3.2.1 | Issuer as string `aud` | `FAPI2-5.3.2.1-issuer-string-only` | covered |
-| 5.3.2.1 | No refresh rotation by default | `FAPI2-5.3.2.1-no-refresh-rotation-default` | covered (conflicts with `RFC9700-4.14.2` rotation; profile-specific, see note) |
+| 5.3.2.1 | No refresh rotation by default | `FAPI2-5.3.2.1-no-refresh-rotation-default` | covered (conflicts with `RFC9700-4.14.2-*` rotation; profile-specific, see note) |
 | 5.3.2.1 | 60 s code lifetime | `FAPI2-5.3.2.1-code-lifetime-60s` | covered |
 | 5.3.2.1 | DPoP code binding | `FAPI2-5.3.2.1-dpop-code-binding` | covered |
 | 5.3.2.1 | iat/nbf 0-10 s future | `FAPI2-5.3.2.1-future-iat-window-10s` | covered |
@@ -106,4 +106,7 @@ two can both pass is a policy decision for the claiming implementation.
 6. RFC 9700 4.15 client impersonation is only partially covered by client-auth requirements.
 
 These are listed rather than added now to keep this slice bounded; they are the first
-candidates for the next catalog slice.
+candidates for the next catalog slice. The fourth hole — no requirement that
+authorization servers set `Referrer-Policy: no-referrer` (or equivalent) on
+authorization/login responses — is the RFC 9700 §4.2 counterpart of the clickjacking
+gap and belongs to the same future slice.
