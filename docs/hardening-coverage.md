@@ -17,7 +17,7 @@ The nine Rust deferrals are:
 - `jwt-bcp/cross-jwt-confusion` — draft awaiting mutually exclusive JWT-kind validation rules;
 - four RFC/policy deviations: `holes/no-third-party-content-on-auth-pages`, `jwt-bcp/alg-allow-list`, `key-strength/prefer-ec-eddsa`, `key-strength/rsa-3072-default`.
 
-Python passes one more scenario than Rust (`holes/query-access-token-rejected`, a MAY-level local policy) but defers three that Rust passes: `jwt-bcp/key-confusion-hs-with-public-key` and `jwt-bcp/signature-before-claims` (429 from the invalid-client limiter) and `jwt-bcp/audience-validated` (429 from the same per-process limiter). Those Python-only deferrals are port findings (Python epic), not contract status changes — Python does not claim `hardening`.
+Python defers two scenarios Rust passes (`jwt-bcp/key-confusion-hs-with-public-key` and `jwt-bcp/signature-before-claims`, both 429 from the invalid-client limiter). These Python-only deferrals are port findings (Python epic), not contract status changes — Python does not claim `hardening`.
 
 ## Scenario inventory
 
@@ -31,10 +31,10 @@ Observations are per scenario at the SHAs above. A scenario is `stable` only whe
 | `holes/referrer-policy-on-authorize-pages` | stable | pass | pass |
 | `holes/client-id-not-resource-identity` | draft | pass | pass |
 | `holes/no-third-party-content-on-auth-pages` | reference-deviation | deferred | pass |
-| `holes/query-access-token-rejected` | reference-deviation | deferred | pass |
+| `holes/query-access-token-rejected` | reference-deviation | pass | pass |
 | `jwt-bcp/alg-allow-list` | reference-deviation | deferred | deferred |
 | `jwt-bcp/alg-none-assertion-rejected` | stable | pass | pass |
-| `jwt-bcp/audience-validated` | draft | pass | deferred (429) |
+| `jwt-bcp/audience-validated` | draft | pass | pass |
 | `jwt-bcp/cross-jwt-confusion` | draft | deferred | deferred |
 | `jwt-bcp/explicit-typ` | draft | pass | pass |
 | `jwt-bcp/header-key-injection` | stable | pass | pass |
@@ -59,21 +59,21 @@ The 90% MUST target is **not met**. Eight MUST/MUST NOT requirements have no sta
 |---|---|---|---|
 | `RFC6749-4.1.3-wrong-redirect-uri` | MUST | `core.token.wrong-redirect-uri` | R-10: reference does not claim this under the profile; scenario is `draft`. |
 | `RFC8725-3.1-alg-allow-list` | MUST | `hardening.jwt-bcp.alg-allow-list` | R-10: discovery advertises HS256 as token/id-token/request-object signing alg (reference deviation). |
-| `RFC8725-3.1-key-algorithm-confusion` | MUST NOT | `hardening.jwt-bcp.key-confusion-hs-with-public-key` | R-10: draft awaiting claim-validation rules; Python additionally defers on 429 (Python epic finding). |
-| `RFC8725-3.5-hs-secret-entropy` | MUST | `hardening.jwt-bcp.hs-secret-entropy` | R-10: passes on both SUTs but remains draft until reference coverage is claimed; Python needs a no-429 confirmation run. |
+| `RFC8725-3.1-key-algorithm-confusion` | MUST NOT | `hardening.jwt-bcp.key-confusion-hs-with-public-key` | R-10: passes on Rust but remains draft until claim-validation rules and reference coverage are claimed; Python defers on 429 (Python epic finding). |
+| `RFC8725-3.5-hs-secret-entropy` | MUST | `hardening.jwt-bcp.hs-secret-entropy` | R-10: passes on both SUTs but remains draft until reference coverage is claimed. |
 | `RFC8725-3.8-issuer-subject-validated` | MUST | `hardening.jwt-bcp.issuer-subject-validated` | R-10: passes on both SUTs but remains draft until reference coverage is claimed. |
-| `RFC8725-3.9-audience-validated` | MUST | `hardening.jwt-bcp.audience-validated` | R-10: passes on Rust but remains draft; Python needs a no-429 confirmation run. |
+| `RFC8725-3.9-audience-validated` | MUST | `hardening.jwt-bcp.audience-validated` | R-10: passes on both SUTs but remains draft until reference coverage is claimed. |
 | `RFC8725-3.3-signature-before-claims` | MUST | `hardening.jwt-bcp.signature-before-claims` | R-10: passes on Rust but remains draft; Python defers on 429 (Python epic finding). |
 | `RFC9700-4.5-code-replay` | MUST | `rfc9700.code-replay` | R-10: passes on both SUTs but remains draft until reference coverage is claimed. |
 
 ## Reference deviations (RFC wins; port fixes tracked in R-10 / Python / T-10 / G-10)
 
-These scenarios are RFC-correct (or explicit local hardening policy) and fail on Rust; they stay `reference-deviation`, not `draft`.
+These scenarios are RFC-correct (or explicit local hardening policy) and do not qualify as `stable` on Rust — four fail their assertion and are reported as deferred, while the MAY-level `query-access-token-rejected` passes but cannot be promoted because rejection is optional. All stay `reference-deviation`, not `draft`.
 
 | Requirement | Scenario | Rust behaviour | Owner |
 |---|---|---|---|
 | `HARD-HOLE-no-third-party-content-on-auth-pages` (SHOULD NOT, local hardening policy) | `holes/no-third-party-content-on-auth-pages` | Third-party CDN URLs present on the authorization page | R-10 |
-| `HARD-HOLE-query-access-token-rejected` (MAY, local hardening policy) | `holes/query-access-token-rejected` | Access token accepted in a query parameter | R-10 |
+| `HARD-HOLE-query-access-token-rejected` (MAY, local hardening policy) | `holes/query-access-token-rejected` | Rejects the query-parameter token, but the MAY-level policy is not a stable MUST; the scenario stays `reference-deviation` by design | R-10 |
 | RFC 8725 §3.1/§2.6 (`alg-allow-list`) | `jwt-bcp/alg-allow-list` | Discovery advertises HS256 as a token/id-token/request-object signing alg | R-10 |
 | HARD-KEY local policy (SHOULD, NIST SP 800-57/800-131A, CNSA 2.0) | `key-strength/prefer-ec-eddsa` | JWKS has no EC/OKP signing key | R-10 |
 | HARD-KEY local policy (SHOULD; RSA-2048 → 3072 keygen deviation) | `key-strength/rsa-3072-default` | Generated RSA signing key is 2048 bits, below the local 3072-bit floor | R-10 |
@@ -85,13 +85,13 @@ The RFC 8725 §3.2 MUST NOT `< 2048` floor (`rsa-2048-floor`) passes on both SUT
 | Gap | Draft scenarios | Where the fix belongs |
 |---|---|---|
 | `key-rotation` (contract §7.14) absent on both SUTs | 4 `jwks/*` rotation drafts | R-10/Python/T-10/G-10 implement the capability and advertise it; promotion follows a passing reference run. |
-| RFC 8725 §3.1 algorithm allow-list, §2.6 key confusion and §3.x claims validation gaps | `jwt-bcp/{alg-allow-list,cross-jwt-confusion,key-confusion-hs-with-public-key,explicit-typ,audience-validated,issuer-subject-validated,hs-secret-entropy,signature-before-claims}` | R-10 claim-validation/promotion work; no level or assertion was weakened. Python 429 deferrals (`key-confusion-hs-with-public-key`, `signature-before-claims`, `audience-validated`) are tracked as Python port findings. |
+| RFC 8725 §3.1 algorithm allow-list, §2.6 key confusion and §3.x claims validation gaps | `jwt-bcp/{alg-allow-list,cross-jwt-confusion,key-confusion-hs-with-public-key,explicit-typ,audience-validated,issuer-subject-validated,hs-secret-entropy,signature-before-claims}` | R-10 claim-validation/promotion work; no level or assertion was weakened. Python 429 deferrals (`key-confusion-hs-with-public-key`, `signature-before-claims`) are tracked as Python port findings. |
 | RFC 6749 §4.1.3 / RFC 9700 §4.1.3 wrong-redirect and invalid-client behaviour | `RFC6749-4.1.3-wrong-redirect-uri` (draft `core.token.wrong-redirect-uri`), `holes/client-id-not-resource-identity` | R-10; `client-id-not-resource-identity` passes on both but stays draft until reference coverage is claimed under the profile. |
 | Code-replay and sender-constrained token-kind claims | `RFC9700-4.5-code-replay` (draft `rfc9700.code-replay`), `token-kind/refresh-and-id-token-not-bearer` requirement | R-10; already passing on both, pending reference claim. |
 
 ## Cross-SUT note
 
-Within `scenarios/hardening/`, Rust passes all 21 stable hardening scenarios; Python also passes all 21, plus `holes/query-access-token-rejected` (a MAY-level reference deviation that Rust defers), while deferring three scenarios Rust passes (`audience-validated`, `key-confusion-hs-with-public-key`, `signature-before-claims`, all 429-limited). Neither port claims `hardening` in `conformance.yaml` at the recorded SHAs; the milestone closes when the capability gaps are implemented and all four ports claim and pass the profile in CI. T-10 and G-10 are inactive cut tickets; no consumer ticket or release is created by this record.
+Within `scenarios/hardening/`, Rust passes all 21 stable hardening scenarios; Python passes those 21 as well as the reference-deviation `holes/no-third-party-content-on-auth-pages` (deferred on Rust) and `holes/query-access-token-rejected` (passing on both, but not promotable because rejection is MAY-level), while deferring two scenarios Rust passes (`key-confusion-hs-with-public-key`, `signature-before-claims`, both 429-limited). Neither port claims `hardening` in `conformance.yaml` at the recorded SHAs; the milestone closes when the capability gaps are implemented and all four ports claim and pass the profile in CI. T-10 and G-10 are inactive cut tickets; no consumer ticket or release is created by this record.
 
 ## Forward note
 
