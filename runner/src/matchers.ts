@@ -26,6 +26,10 @@
  *   - `{ "$schemeOfCapture": name }` the actual string is an absolute URL whose
  *                                 scheme equals the scheme of the URL held in
  *                                 capture `name` (case-insensitive).
+ *   - `{ "$rsaModulusBitsAtLeast": { bits, any? } }` on a JWKS body: every RSA
+ *                                 `n` decodes to at least `bits` bits, ignoring
+ *                                 EC/OKP keys; `any: true` requires at least one
+ *                                 RSA key that large. Malformed moduli fail.
  *
  * Only these forms are recognized. Any other object is treated as a
  * literal object, so a real JSON member named `$contains` is unreachable in
@@ -102,6 +106,124 @@ export function isRegexMatcher(value: unknown): boolean {
   const key = matcherKey(value);
   if (key !== '$regex') return false;
   return typeof (value as Record<string, unknown>).$regex === 'string';
+}
+
+/** True when `value` is a `{ "$hasKeyType": kty | [kty, ...] }` matcher. */
+export function isHasKeyTypeMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$hasKeyType') return false;
+  const kty = (value as Record<string, unknown>).$hasKeyType;
+  const values = Array.isArray(kty) ? kty : [kty];
+  return values.length > 0 && values.every((entry) => typeof entry === 'string' && ['RSA', 'EC', 'OKP'].includes(entry));
+}
+
+/** True when `value` is a `{ "$rsaModulusBitsAtLeast": { bits, any? } }` matcher. */
+export function isRsaModulusMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$rsaModulusBitsAtLeast') return false;
+  const opts = (value as Record<string, unknown>).$rsaModulusBitsAtLeast;
+  return opts !== null && typeof opts === 'object' && !Array.isArray(opts)
+    && typeof (opts as Record<string, unknown>).bits === 'number'
+    && Number.isInteger((opts as Record<string, unknown>).bits as number)
+    && ((opts as Record<string, unknown>).bits as number) > 0
+    && ((opts as Record<string, unknown>).any === undefined || typeof (opts as Record<string, unknown>).any === 'boolean');
+}
+
+/**
+ * Decode a base64url JWK modulus and return its exact bit length, or
+ * undefined when the modulus is malformed. A JWK modulus is an unsigned
+ * big-endian integer with no leading zero byte. Bit length is
+ * `8 * (bytes - 1) + bitLengthOf(firstByte)`, which handles non-byte-aligned
+ * moduli (e.g. 2049 bits) correctly and fails closed on malformed input.
+ */
+export function rsaModulusBits(n: unknown): number | undefined {
+  if (typeof n !== 'string' || !/^[A-Za-z0-9_-]+$/.test(n)) return undefined;
+  const bytes = Buffer.from(n, 'base64url');
+  // Reject non-canonical base64url (Buffer silently truncates invalid tails).
+  if (bytes.length === 0 || Buffer.from(bytes).toString('base64url') !== n) return undefined;
+  const first = bytes[0]!;
+  if (first === 0) return undefined;
+  // 32 - clz32(first) gives 1..8 significant bits in the leading byte.
+  return (bytes.length - 1) * 8 + 32 - Math.clz32(first);
+}
+
+/** Semantic, case-insensitive header checks used by hardening scenarios. */
+export type HeaderCheck =
+  | { check: 'oneOf'; values: string[] }
+  | { check: 'frameAncestors'; values: string[] }
+  | { check: 'noThirdPartyFetch' };
+
+/** True when `value` is a semantic header-check matcher. */
+export function isHeaderCheck(value: unknown): boolean {
+  if (matcherKey(value) !== '$headerCheck') return false;
+  const spec = (value as Record<string, unknown>).$headerCheck;
+  return headerCheckValid(spec);
+}
+
+function headerCheckValid(spec: unknown): boolean {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
+  const s = spec as Record<string, unknown>;
+  if (s.check === 'oneOf' || s.check === 'frameAncestors') {
+    return Array.isArray(s.values) && s.values.length > 0 && s.values.every((v) => typeof v === 'string' && v.length > 0);
+  }
+  return s.check === 'noThirdPartyFetch';
+}
+
+/** True when `value` is an `$anyHeader` spec: a nonempty list of header+check items. */
+export function isAnyHeaderCheckSpec(value: unknown): boolean {
+  const spec = value;
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
+  const s = spec as Record<string, unknown>;
+  return Array.isArray(s.checks) && s.checks.length > 0 && s.checks.every((c) => {
+    if (c === null || typeof c !== 'object' || Array.isArray(c)) return false;
+    const item = c as Record<string, unknown>;
+    return typeof item.header === 'string' && item.header.length > 0 && headerCheckValid(item);
+  });
+}
+
+/**
+ * Evaluate a semantic header check against a raw header value.
+ * Returns a one-line reason on failure, or undefined when the value satisfies
+ * the check. Missing values always fail.
+ */
+export function headerCheckFailure(check: HeaderCheck, value: string | undefined): string | undefined {
+  if (value === undefined) return 'header is missing';
+  const lower = value.toLowerCase();
+  if (check.check === 'oneOf') {
+    // An X-Frame-Options header with a comma-separated list is not a single
+    // DENY/SAMEORIGIN directive; RFC 7034 requires one value.
+    if (lower.includes(',')) return `expected exactly one of ${check.values.join(', ')}`;
+    return check.values.some((v) => v.toLowerCase() === lower) ? undefined : `expected one of ${check.values.join(', ')}`;
+  }
+  if (check.check === 'frameAncestors') {
+    // Parse every frame-ancestors directive. Sources are space-separated and
+    // quoted keywords ('none', 'self') or explicit origins. Only the allowed
+    // quoted keywords are accepted; wildcards and URLs open framing.
+    const directives = lower.split(';').map((d) => d.trim()).filter((d) => d !== '');
+    const sources: string[] = [];
+    for (const directive of directives) {
+      const parts = directive.split(/\s+/);
+      if (parts[0] !== 'frame-ancestors') continue;
+      sources.push(...parts.slice(1));
+    }
+    if (sources.length === 0) return "missing frame-ancestors directive with an allowed source";
+    const allowed = check.values.map((v) => `'${v.toLowerCase()}'`);
+    return sources.every((s) => allowed.includes(s)) ? undefined : `frame-ancestors sources must be only ${allowed.join(', ')}`;
+  }
+  // noThirdPartyFetch: every fetch-directive source must be 'self' (or the
+  // non-network keywords 'none', 'unsafe-inline', 'unsafe-eval', 'data:' for
+  // image/style contexts). Any URL or wildcard source is a third party.
+  const fetchDirectives = new Set(['default-src', 'script-src', 'style-src', 'img-src', 'font-src', 'connect-src', 'object-src', 'media-src', 'frame-src', 'child-src', 'worker-src', 'manifest-src']);
+  const benign = new Set(["'self'", "'none'", "'unsafe-inline'", "'unsafe-eval'", 'data:', 'blob:']);
+  const offenders: string[] = [];
+  for (const directive of lower.split(';')) {
+    const parts = directive.trim().split(/\s+/);
+    if (!fetchDirectives.has(parts[0]!)) continue;
+    for (const source of parts.slice(1)) {
+      if (!benign.has(source)) offenders.push(`${parts[0]} ${source}`);
+    }
+  }
+  return offenders.length === 0 ? undefined : `third-party sources in CSP: ${offenders.join(', ')}`;
 }
 
 /** True when `value` is a `{ "$schemeOfCapture": "<capture>" }` matcher with a non-empty capture name. */

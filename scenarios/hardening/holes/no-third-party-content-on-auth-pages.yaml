@@ -1,0 +1,15 @@
+id: hardening.holes.no-third-party-content-on-auth-pages
+title: "Authorization pages do not load third-party resources"
+requirements: [HARD-HOLE-no-third-party-content-on-auth-pages]
+profile: hardening
+status: reference-deviation
+note: "RFC 9700 section 4.2.4: \"The page rendered as a result of the OAuth authorization response and the authorization endpoint SHOULD NOT include third-party resources or links to external sites.\" The `$headerCheck: noThirdPartyFetch` matcher now fails closed on any external CSP source (e.g. `script-src 'self' https://cdn.evil.example`). The Rust reference login page loads Tailwind/jsdelivr/fonts from a CDN, so this check reports a real reference deviation; the RFC/policy wins."
+steps:
+  - id: login-page-csp
+    request:
+      method: GET
+      path: /auth/login
+    expect:
+      status: 200
+      headers:
+        content-security-policy: { $headerCheck: { check: noThirdPartyFetch } }

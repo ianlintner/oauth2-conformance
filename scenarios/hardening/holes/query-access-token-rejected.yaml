@@ -1,0 +1,42 @@
+id: hardening.holes.query-access-token-rejected
+title: "A protected endpoint rejects an access token passed in the query string"
+requirements: [HARD-HOLE-query-access-token-rejected]
+profile: hardening
+status: reference-deviation
+note: "Local server-side policy at MAY: RFC 9700 section 4.3.2 and OAuth 2.1 section 5.1.1 say \"Clients MUST NOT pass access tokens in a URI query parameter.\" No server-side MUST to reject exists; rejecting is a MAY-level hardening choice. A non-rejecting server is not a conformance failure, so the rejection assertion is recorded as a reference deviation rather than a stable MUST."
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-hole-query
+        scope: openid read
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture: { code: redirect.query.code }
+  - id: exchange
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA==" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { access_token: "x" } }
+    capture: { at: body.access_token }
+  - id: query-token-userinfo
+    request:
+      method: GET
+      path: /oauth/userinfo
+      query: { access_token: "{{at}}" }
+    expect: { status: 401 }

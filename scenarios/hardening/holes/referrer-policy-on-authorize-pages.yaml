@@ -1,0 +1,15 @@
+id: hardening.holes.referrer-policy-on-authorize-pages
+title: "Authorization pages suppress Referer leakage with no-referrer"
+requirements: [HARD-HOLE-referrer-policy-on-auth-pages]
+profile: hardening
+status: stable
+note: "RFC 9700 section 4.2.4: \"Suppress the Referer header by applying an appropriate Referrer Policy [W3C.webappsec-referrer-policy] to the document (either as part of the \"referrer\" meta attribute or by setting a Referrer-Policy header).\" SHOULD-level local check on the login page that carries the authorization request."
+steps:
+  - id: login-page
+    request:
+      method: GET
+      path: /auth/login
+    expect:
+      status: 200
+      headers:
+        referrer-policy: "no-referrer"
