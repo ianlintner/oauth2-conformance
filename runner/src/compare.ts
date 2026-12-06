@@ -20,7 +20,7 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, type HeaderCheck } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, type HeaderCheck } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
 
 /** Minimal view of the run's captured-value scope (`Map<string, string>`). */
@@ -123,6 +123,23 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const needle = (expected as { $contains: unknown }).$contains;
     if (!Array.isArray(actual) || !actual.includes(needle)) {
       diffs.push({ path, expected: `$contains ${JSON.stringify(needle)}`, actual, reason: 'array does not contain the expected value' });
+    }
+    return;
+  }
+  if (isNotContainsMatcher(expected)) {
+    const forbidden = (expected as { $notContains: string[] }).$notContains;
+    if (Array.isArray(actual)) {
+      const offenders = forbidden.filter((v) => actual.includes(v));
+      if (offenders.length > 0) {
+        diffs.push({ path, expected: `$notContains ${JSON.stringify(forbidden)}`, actual, reason: `forbidden value present: ${offenders.join(', ')}` });
+      }
+    } else if (typeof actual === 'string') {
+      const offenders = forbidden.filter((v) => actual.includes(v));
+      if (offenders.length > 0) {
+        diffs.push({ path, expected: `$notContains ${JSON.stringify(forbidden)}`, actual, reason: `forbidden value present: ${offenders.join(', ')}` });
+      }
+    } else {
+      diffs.push({ path, expected: `$notContains ${JSON.stringify(forbidden)}`, actual, reason: 'expected a string or array for $notContains' });
     }
     return;
   }
@@ -257,6 +274,10 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
         if (!has) {
           diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: '$present', actual: undefined, reason: 'required field absent' });
         }
+        continue;
+      }
+      if (!has && isNotContainsMatcher(value)) {
+        // An absent optional field cannot advertise a forbidden value.
         continue;
       }
       if (!has) {

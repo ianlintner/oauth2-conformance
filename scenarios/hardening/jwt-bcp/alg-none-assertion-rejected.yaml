@@ -1,0 +1,46 @@
+id: hardening.jwt-bcp.alg-none-assertion-rejected
+title: "An alg:none client assertion is rejected at the token endpoint"
+requirements: [RFC8725-3.1-alg-none-rejected-everywhere]
+profile: hardening
+status: stable
+note: |
+  RFC 8725 section 3.2: "JWT libraries SHOULD NOT consume JWTs using 'none'
+  unless explicitly requested by the caller." At an OAuth client-auth endpoint
+  RFC 6749 requires authentication, so an unsigned assertion must fail. Verified
+  against Rust origin/main ba50d265: 401 invalid_client, "Malformed client_assertion JWT".
+  Caveat: the base assertion is signed by a throwaway key the SUT does not trust,
+  so the rejection cannot be attributed solely to alg:none handling; it does
+  still prove that accepting alg:none with an untrusted base does not let the
+  forged token through.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture: { token_endpoint: body.token_endpoint, issuer: body.issuer }
+  - id: base-assertion
+    use: client-assertion
+    with:
+      iss: client-jwt
+      sub: client-jwt
+      aud: '{{token_endpoint}}'
+      exp: 300
+      kid: jwt-bcp-none
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture: { base_assertion: body.assertion }
+  - id: none-assertion
+    use: forge-jwt
+    with: { token: "{{base_assertion}}", mode: alg_none }
+    expect: { status: 200, json: { jwt: { $nonempty: true } } }
+    capture: { forged_none: body.jwt }
+  - id: token-rejects-none
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: "{{forged_none}}"
+    expect: { status: 401, json: { error: invalid_client } }

@@ -1,0 +1,33 @@
+id: hardening.jwt-bcp.explicit-typ
+title: "Nonstandard typ header on a correctly signed client assertion"
+requirements: [RFC8725-3.11-explicit-typ]
+profile: hardening
+status: draft
+note: "RFC 8725 section 3.11: 'Explicit typing is RECOMMENDED for new uses of JWTs' (SHOULD-level). Draft: the runner's client-assertion helper signs with an ephemeral EC key, but the Rust reference verifies private_key_jwt against the client's seeded JWKS, so a typ-header change cannot be isolated from key trust. A signed assertion with typ=IDENTITY therefore gets 401 for key mismatch, not typ policy. Needs a SUT capability to register the runner's ephemeral public key (ticket 4); DPoP's typ handling remains the only observable explicit-typ case."
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture: { token_endpoint: body.token_endpoint, issuer: body.issuer }
+  - id: base-assertion
+    use: client-assertion
+    with: { iss: client-jwt, sub: client-jwt, aud: '{{token_endpoint}}', exp: 300, kid: jwt-bcp-typ, typ: JWT }
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture: { base_assertion: body.assertion }
+  - id: changed-typ
+    use: forge-jwt
+    with: { token: '{{base_assertion}}', mode: typ, typ: IDENTITY }
+    expect: { status: 200, json: { jwt: { $nonempty: true } } }
+    capture: { typed: body.jwt }
+  - id: token-with-typ
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: '{{typed}}'
+    expect: { status: 401, json: { error: invalid_client } }
