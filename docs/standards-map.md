@@ -105,9 +105,6 @@ two can both pass is a policy decision for the claiming implementation.
 5. RFC 9700 4.16 clickjacking — same requirement ids as item 2.
 6. RFC 9700 4.15 client impersonation — `HARD-HOLE-client-id-not-resource-identity` (SHOULD NOT / conditional MUST). Draft scenario only: it cannot exercise 4.15.1 with the current seed interface, so 4.15 remains partial.
 
-These are listed rather than added now to keep this slice bounded; they are the first
-candidates for the next catalog slice.
-
 RSA signing-key strength: `RFC8725-3.2-no-weak-algorithms` keeps the 2048-bit MUST NOT floor; `HARD-KEY-rsa-3072-default` and `HARD-KEY-prefer-ec-eddsa` are SHOULD-level local policy (NIST SP 800-57 Pt.1 / SP 800-131A, CNSA 2.0), never attributed to RFC 8725.
 
 C-PQ forward note: TLS 1.3 deployments should be ready to negotiate the hybrid `X25519MLKEM768` key share as part of post-quantum readiness. This contract does not test TLS, so no requirement or scenario is defined for it.
