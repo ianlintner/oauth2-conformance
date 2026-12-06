@@ -14,6 +14,9 @@
  *                                 as a substring / member; on a string this is a
  *                                 substring check; on an array this is the same
  *                                 as `$contains`.
+ *   - `{ "$notContains": [v, ...] }` the actual array or string must not include
+ *                                 any of the forbidden values (exact membership
+ *                                 for arrays, substring for strings).
  *   - `{ "$gt": value }`          the actual numeric value must be strictly
  *                                 greater than `value`.
  *   - `{ "$lt": value }`          the actual numeric value must be strictly
@@ -69,6 +72,14 @@ export function isContainsMatcher(value: unknown): boolean {
 /** True when `value` is a `{ "$includes": X }` matcher, for any X. */
 export function isIncludesMatcher(value: unknown): boolean {
   return matcherKey(value) === '$includes';
+}
+
+/** True when `value` is a `{ "$notContains": [X, ...] }` matcher. */
+export function isNotContainsMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$notContains') return false;
+  const forbidden = (value as Record<string, unknown>).$notContains;
+  return Array.isArray(forbidden) && forbidden.length > 0 && forbidden.every((v) => typeof v === 'string');
 }
 
 /** True when `value` is a `{ "$gt": X }` matcher, for any numeric X. */
