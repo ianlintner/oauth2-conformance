@@ -17,6 +17,7 @@ import { loadProfiles, loadRequirements, loadScenarios } from './loader.js';
 import { buildCoverage, renderCoverage } from './coverage.js';
 import { runScenarios, type RunReport } from './runner.js';
 import { dpopProof } from './dpop.js';
+import { forgeJwt } from './forge-jwt.js';
 import { clientAssertion } from './client-assertion.js';
 import { requestObject } from './request-object.js';
 import { prometheusSample } from './prometheus.js';
@@ -232,6 +233,7 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
         'device-verify': deviceVerify,
         'dpop-proof': dpopProof,
         'client-assertion': clientAssertion,
+        'forge-jwt': forgeJwt,
         'request-object': requestObject,
         'advance-clock': advanceClock,
         'dpop-nonce-mode': dpopNonceMode,

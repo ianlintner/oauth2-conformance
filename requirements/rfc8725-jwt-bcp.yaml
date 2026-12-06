@@ -10,11 +10,12 @@
   link: https://www.rfc-editor.org/rfc/rfc8725#section-3.1
 - id: RFC8725-3.1-alg-none-rejected-everywhere
   spec: RFC 8725
-  clause: "3.1"
-  level: MUST NOT
+  clause: "3.2"
+  level: SHOULD NOT
   profile: hardening
-  summary: "No endpoint accepts a JWT with alg none or an unsigned JWT where a signature is required."
-  link: https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+  summary: "No endpoint consumes a JWT with alg none where a signature is required; JWT libraries SHOULD NOT consume 'none' unless explicitly requested."
+  link: https://www.rfc-editor.org/rfc/rfc8725#section-3.2
+  notes: "Corrected from MUST NOT / section 3.1. RFC 8725 section 3.2: \"Similarly, JWT libraries SHOULD NOT consume JWTs using \"none\" unless explicitly requested by the caller.\" Section 3.1 is about algorithm verification (allow-lists and key/algorithm binding), not a blanket ban on 'none'. OAuth client authentication independently makes unsigned assertions invalid."
 - id: RFC8725-3.1-key-algorithm-confusion
   spec: RFC 8725
   clause: "3.1"
@@ -22,6 +23,7 @@
   profile: hardening
   summary: "A token signed with HS256 using the server's public key bytes as the HMAC secret is rejected (RS/ES-to-HS confusion)."
   link: https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+  notes: "RFC 8725 section 3.1: \"Moreover, each key MUST be used with exactly one algorithm, and this MUST be checked when the cryptographic operation is performed.\" The MUST NOT concerns reusing one key across algorithms, not a ban on HMAC for symmetric clients."
 - id: RFC8725-3.2-no-weak-algorithms
   spec: RFC 8725
   clause: "3.2"
@@ -74,8 +76,9 @@
   link: https://www.rfc-editor.org/rfc/rfc8725#section-3.3
 - id: RFC8725-2.6-header-key-injection
   spec: RFC 8725
-  clause: "3.4"
-  level: MUST NOT
+  clause: "3.10"
+  level: SHOULD NOT
   profile: hardening
-  summary: "Header jku, x5u and jwk values from untrusted JWTs are not used to override trusted issuer or client keys. Exception: a DPoP proof carries its own jwk, which RFC9449-4-proof-signature-verified requires for proof verification."
-  link: https://www.rfc-editor.org/rfc/rfc8725#section-3.4
+  summary: "Untrusted key material injected through jwk, jku and x5u headers is not used to validate tokens; DPoP's RFC 9449 jwk is the explicit exception."
+  link: https://www.rfc-editor.org/rfc/rfc8725#section-3.10
+  notes: "Corrected from section 3.4. RFC 8725 section 3.10: \"Applications SHOULD protect against such attacks, e.g., by matching the URL to a whitelist of allowed locations and ensuring no cookies are sent in requests to other locations.\" Section 2.6 only describes the threat. A compliant server may ignore these headers without an error, so scenarios assert that an attacker-signed token using the injected key is rejected, not that header presence alone is an error."

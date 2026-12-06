@@ -1,0 +1,35 @@
+id: hardening.jwt-bcp.audience-validated
+title: "Client assertion with a foreign audience is rejected"
+requirements: [RFC8725-3.9-audience-validated]
+profile: hardening
+status: draft
+note: |
+  RFC 8725 section 3.9 requires aud validation. Draft: forge-jwt changes
+  aud on an assertion signed by the runner's ephemeral EC key, while the
+  Rust reference verifies private_key_jwt against the client's seeded JWKS;
+  the 401 is therefore a key mismatch, not an isolated InvalidAudience
+  result. An earlier direct probe with the seeded RSA private key did
+  produce a 401 InvalidAudience error at ba50d265, but the portable
+  scenario cannot reproduce that without a SUT key-registration hook
+  (ticket 4).
+steps:
+  - id: base-assertion
+    use: client-assertion
+    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-aud }
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture: { base_assertion: body.assertion }
+  - id: forged-audience
+    use: forge-jwt
+    with: { token: '{{base_assertion}}', mode: claims, claims: { aud: 'https://attacker.example/token' } }
+    expect: { status: 200, json: { jwt: { $nonempty: true } } }
+    capture: { forged_aud: body.jwt }
+  - id: token-rejects-audience
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: '{{forged_aud}}'
+    expect: { status: 401, json: { error: invalid_client } }

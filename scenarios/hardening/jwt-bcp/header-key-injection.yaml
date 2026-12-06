@@ -1,0 +1,27 @@
+id: hardening.jwt-bcp.header-key-injection
+title: "An injected jwk header cannot authenticate a client assertion"
+requirements: [RFC8725-2.6-header-key-injection]
+profile: hardening
+status: stable
+note: "RFC 8725 section 3.10 (corrected clause): applications SHOULD protect against untrusted key material in jku/x5u/jwk headers. The attacker key is ephemeral and generated inside forge-jwt; DPoP proof jwk is the explicit exception and is covered by RFC9449-4-proof-signature-verified, not this scenario. Rust ba50d265: 401 invalid_client."
+steps:
+  - id: base-assertion
+    use: client-assertion
+    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-jwk }
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture: { base_assertion: body.assertion }
+  - id: injected-jwk
+    use: forge-jwt
+    with: { token: '{{base_assertion}}', mode: inject_jwk }
+    expect: { status: 200, json: { jwt: { $nonempty: true } } }
+    capture: { injected: body.jwt }
+  - id: token-rejects-injected-jwk
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: '{{injected}}'
+    expect: { status: 401, json: { error: invalid_client } }

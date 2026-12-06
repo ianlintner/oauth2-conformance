@@ -1,0 +1,27 @@
+id: hardening.jwt-bcp.signature-before-claims
+title: "Tampered assertion claims are rejected even with a structurally valid JWS"
+requirements: [RFC8725-3.3-signature-before-claims]
+profile: hardening
+status: stable
+note: "RFC 8725 section 3.3 requires signature verification before claims are trusted. Rust ba50d265: 401 invalid_client, 'InvalidSignature'."
+steps:
+  - id: base-assertion
+    use: client-assertion
+    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-sig }
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture: { base_assertion: body.assertion }
+  - id: tampered-claims
+    use: forge-jwt
+    with: { token: '{{base_assertion}}', mode: claims, claims: { sub: attacker } }
+    expect: { status: 200, json: { jwt: { $nonempty: true } } }
+    capture: { tampered: body.jwt }
+  - id: token-rejects-tampered
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: '{{tampered}}'
+    expect: { status: 401, json: { error: invalid_client } }

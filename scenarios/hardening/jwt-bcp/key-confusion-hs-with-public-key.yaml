@@ -1,0 +1,27 @@
+id: hardening.jwt-bcp.key-confusion-hs-with-public-key
+title: "HS256 assertion signed with the published RSA modulus is rejected"
+requirements: [RFC8725-3.1-key-algorithm-confusion]
+profile: hardening
+status: stable
+note: "RFC 8725 section 3.1: each key MUST be used with exactly one algorithm. Verified against Rust ba50d265: 401 invalid_client, 'private_key_jwt requires RS256 algorithm'. The secret is derived from /.well-known/jwks.json, never from a YAML-embedded key."
+steps:
+  - id: base-assertion
+    use: client-assertion
+    with: { iss: client-jwt, sub: client-jwt, aud: 'http://127.0.0.1:18085/oauth/token', exp: 300, kid: jwt-bcp-confusion }
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture: { base_assertion: body.assertion }
+  - id: confused-assertion
+    use: forge-jwt
+    with: { token: '{{base_assertion}}', mode: hs_with_public_key, jwks_uri: /.well-known/jwks.json }
+    expect: { status: 200, json: { jwt: { $nonempty: true } } }
+    capture: { confused: body.jwt }
+  - id: token-rejects-confusion
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: '{{confused}}'
+    expect: { status: 401, json: { error: invalid_client } }

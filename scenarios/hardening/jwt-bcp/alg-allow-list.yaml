@@ -1,0 +1,28 @@
+id: hardening.jwt-bcp.alg-allow-list
+title: "Discovery does not advertise none or HMAC for asymmetric signing"
+requirements: [RFC8725-3.1-alg-allow-list]
+profile: hardening
+status: reference-deviation
+note: |
+  RFC 8725 section 3.1: "To mitigate this, it is important to have an
+  algorithm allow-list and verify that the algorithm of the JWT matches
+  the expected value." An issuer that signs asymmetrically must not
+  advertise none or HMAC in its signing-alg metadata. Assertion fails
+  against Rust origin/main ba50d265: discovery advertises HS256 in
+  id_token_signing_alg_values_supported and
+  request_object_signing_alg_values_supported; recorded as a
+  conformance deviation for epic R-10, not weakened.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        id_token_signing_alg_values_supported:
+          $notContains: ["none", "HS256", "HS384", "HS512"]
+        request_object_signing_alg_values_supported:
+          $notContains: ["none", "HS256", "HS384", "HS512"]
+        dpop_signing_alg_values_supported:
+          $notContains: ["none", "HS256", "HS384", "HS512"]

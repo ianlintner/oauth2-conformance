@@ -92,6 +92,16 @@ test('$contains matcher passes when the array contains the value, fails otherwis
   assert.match(diffs[0]!.reason, /array does not contain/);
 });
 
+test('$notContains matcher fails when a forbidden value is present in an array or string', () => {
+  const expect = { status: 200, json: { id_token_signing_alg_values_supported: { $notContains: ['none', 'HS256'] } } } as never;
+  assert.deepEqual(compareResponse(expect, response(200, { id_token_signing_alg_values_supported: ['RS256', 'ES256'] })), []);
+  const diffs = compareResponse(expect, response(200, { id_token_signing_alg_values_supported: ['RS256', 'HS256'] }));
+  assert.equal(diffs.length, 1);
+  assert.match(diffs[0]!.reason, /forbidden value/);
+  const textDiffs = compareResponse({ status: 200, json: { alg: { $notContains: ['none'] } } } as never, response(200, { alg: 'none' }));
+  assert.equal(textDiffs.length, 1);
+});
+
 test('$contains matcher fails when the member is not an array', () => {
   const expect = { status: 200, json: { grant_types_supported: { $contains: 'client_credentials' } } } as never;
   const diffs = compareResponse(expect, response(200, { grant_types_supported: 'client_credentials' }));

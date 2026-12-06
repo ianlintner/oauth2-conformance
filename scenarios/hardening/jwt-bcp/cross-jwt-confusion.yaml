@@ -1,0 +1,25 @@
+id: hardening.jwt-bcp.cross-jwt-confusion
+title: "A server-issued access token is rejected as a client assertion"
+requirements: [RFC8725-3.12-cross-jwt-confusion]
+profile: hardening
+status: draft
+note: "RFC 8725 section 3.12 requires mutually exclusive validation rules for different JWT kinds. Draft: the Rust reference has no black-box way to capture a private_key_jwt assertion signed with a registered RSA key (the generic helper generates ephemeral EC keys), so a captured access token substituted as an assertion is rejected by key/type mismatch rather than isolating cross-JWT rules. Needs SUT key-injection capability from ticket 4."
+steps:
+  - id: token-request
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA==" }
+      form: { grant_type: client_credentials, scope: read }
+    expect: { status: 200, json: { access_token: { $nonempty: true } } }
+    capture: { access_token: body.access_token }
+  - id: access-token-as-assertion
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: '{{access_token}}'
+    expect: { status: 401, json: { error: invalid_client } }
