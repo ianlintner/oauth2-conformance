@@ -106,10 +106,7 @@ two can both pass is a policy decision for the claiming implementation.
 6. RFC 9700 4.15 client impersonation — `HARD-HOLE-client-id-not-resource-identity` (SHOULD NOT / conditional MUST). Draft scenario only: it cannot exercise 4.15.1 with the current seed interface, so 4.15 remains partial.
 
 These are listed rather than added now to keep this slice bounded; they are the first
-candidates for the next catalog slice. The fourth hole — no requirement that
-authorization servers set `Referrer-Policy: no-referrer` (or equivalent) on
-authorization/login responses — is the RFC 9700 §4.2 counterpart of the clickjacking
-gap and belongs to the same future slice.
+candidates for the next catalog slice.
 
 RSA signing-key strength: `RFC8725-3.2-no-weak-algorithms` keeps the 2048-bit MUST NOT floor; `HARD-KEY-rsa-3072-default` and `HARD-KEY-prefer-ec-eddsa` are SHOULD-level local policy (NIST SP 800-57 Pt.1 / SP 800-131A, CNSA 2.0), never attributed to RFC 8725.
 
