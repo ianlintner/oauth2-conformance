@@ -1,0 +1,36 @@
+id: hardening.mixup.iss-request-parameter-ignored
+title: "An iss request parameter is ignored; the response carries the server's own issuer"
+requirements: [RFC9207-2-no-iss-from-request]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2: "The iss parameter value is the issuer identifier of
+  the authorization server that created the authorization response, as
+  defined in [RFC8414]." The scenario sends a forged iss request parameter;
+  it may not change the iss in the redirect.
+  RFC 9700 section 4.4.2.1's "client MUST NOT ... use the iss value in the
+  authorization request" is a client duty, so it is not the basis here.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-iss-req
+        iss: https://attacker.example
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect:
+        query: { iss: "http://localhost:8080" }

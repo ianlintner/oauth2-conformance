@@ -1,0 +1,39 @@
+id: hardening.jwks.token-header-kid-present
+title: "Issued JWT access tokens carry a kid that names a key in the published JWKS"
+requirements: [RFC7517-4.5-token-header-kid-present]
+profile: hardening
+status: stable
+note: |
+  LOCAL HARDENING POLICY at SHOULD. RFC 7517 section 4.5: "Use of this
+  member is OPTIONAL." The profile requires kid to make key selection
+  deterministic during rotation. The runner captures the decoded header
+  and asserts kid is nonempty; `verify-jws` then checks that the token
+  verifies against a key in the served JWKS. The Rust reference only adds
+  kid to JWKs when oidc.id_token_kid is configured, so the seeded conformance
+  configuration decides whether this scenario is stable or a documented
+  reference-deviation.
+steps:
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=" }
+      form: { grant_type: client_credentials }
+    expect:
+      status: 200
+      json: { access_token: "x" }
+    capture:
+      at: body.access_token
+      kid: jwt.at.header.kid
+  - id: assert-kid
+    assert:
+      json: { kid: { $nonempty: true } }
+  - id: verify
+    use: verify-jws
+    with:
+      token: "{{at}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: at+jwt
+    expect:
+      status: 200
+      json: { verified: true }

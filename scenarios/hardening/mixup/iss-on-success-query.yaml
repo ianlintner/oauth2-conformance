@@ -1,0 +1,35 @@
+id: hardening.mixup.iss-on-success-query
+title: "Authorization success in query response mode carries the server's issuer identifier"
+requirements: [RFC9207-2-iss-on-every-response-mode]
+profile: hardening
+status: stable
+note: |
+  INV-MIXUP-ISS-ALL-MODES. RFC 9207 section 2: "In authorization responses
+  to the client, including error responses, an authorization server
+  supporting this specification MUST indicate its identity by including
+  the iss parameter in the response." Query-mode success is the baseline
+  case; the hardening requirement covers all response modes. Status set
+  after a run against the pinned Rust reference.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-query-ok
+        response_mode: query
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect: { query: { iss: "http://localhost:8080" } }

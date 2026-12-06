@@ -1,0 +1,32 @@
+id: hardening.mixup.iss-on-error-query
+title: "Authorization error in query response mode carries the server's issuer identifier"
+requirements: [RFC9207-2-iss-on-every-response-mode]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2 explicitly includes error responses. An
+  unsupported_response_type error after redirect_uri validation is reported
+  to the client by redirect and must carry iss. Pinned to Rust origin/main
+  after the run; this is a distinct path from the success redirect.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: unsupported-hardening
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-query-err
+        response_mode: query
+    expect:
+      status: 302
+      redirect:
+        query: { error: unsupported_response_type, iss: "http://localhost:8080" }

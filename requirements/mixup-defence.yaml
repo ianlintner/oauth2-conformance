@@ -1,45 +1,104 @@
-# Authorization-server mix-up defence beyond iss (RFC 9700 4.4, OAuth 2.1
-# 7.14, RFC 9207 section 3). The iss response parameter itself is RFC9207-* in
-# rfc9207-core.yaml.
+# Mix-up defence requirements for the hardening profile.
+#
+# RFC 9207 section 2 places the server-side MUSTs for the `iss` authorization
+# response parameter; RFC 9700 section 4.4.2 and 4.4.2.2 are CLIENT duties
+# (they tell clients to compare `iss` and to use exact redirect matching). The
+# server-side duties are RFC 9207 sections 2/2.3 and RFC 9700 section 4.1
+# (redirect URI validation, RFC 6749 section 4.1.3). The RFC 9207 core-profile
+# requirements (`rfc9207-core.yaml`) cover the query-redirect case; this file
+# adds the hardening-specific server-side checks: every response mode, error
+# responses, own-issuer value, ID-token consistency, exact redirect matching
+# and origin policy.
+- id: RFC9207-2-iss-on-every-response-mode
+  spec: RFC 9207 / RFC 9700
+  clause: "2"
+  level: MUST
+  profile: hardening
+  summary: An authorization server supporting RFC 9207 includes its own issuer identifier as iss in every authorization response, including error responses and every response mode it supports.
+  link: https://www.rfc-editor.org/rfc/rfc9207#section-2
+  notes: |
+    RFC 9207 section 2: "In authorization responses to the client, including
+    error responses, an authorization server supporting this specification
+    MUST indicate its identity by including the iss parameter in the
+    response." RFC 9700 section 4.4.2.1 places the comparison duty on the
+    client ("The client MUST ... ensure that the iss parameter is present"),
+    not the server; the server-side MUST is RFC 9207 section 2. Core-profile
+    scenarios cover the query redirect; this requirement extends the check to
+    fragment and form_post response modes (RFC 9207 does not restrict the
+    response mode).
+- id: RFC9207-2-no-iss-from-request
+  spec: RFC 9207
+  clause: "2"
+  level: MUST
+  profile: hardening
+  summary: The iss response parameter is the server's own issuer identifier and is never copied from an iss request parameter or a Host header.
+  link: https://www.rfc-editor.org/rfc/rfc9207#section-2
+  notes: |
+    RFC 9207 section 2: "The iss parameter value is the issuer identifier of
+    the authorization server that created the authorization response, as
+    defined in [RFC8414]." The client-side "MUST NOT ... use the iss value
+    in the authorization request" language in RFC 9700 section 4.4.2.1 is a
+    client duty; the server-side obligation is to emit its own configured
+    issuer. This scenario verifies the request parameter and Host header are
+    ignored, not that a client refuses a reflected value.
+- id: RFC9207-2.3-issuer-matches-metadata-and-tokens
+  spec: RFC 9207
+  clause: "2.3"
+  level: MUST
+  profile: hardening
+  summary: The iss authorization response parameter, the metadata issuer identifier and the iss claim of an ID token issued in the same flow are the same string.
+  link: https://www.rfc-editor.org/rfc/rfc9207#section-2.3
+  notes: |
+    RFC 9207 section 2.3: "The issuer identifier included in the server's
+    metadata value issuer MUST be identical to the iss parameter's value."
+    Section 2.4 adds: "In OpenID Connect flows where an ID Token is returned
+    from the authorization endpoint, the value in the iss parameter MUST
+    always be identical to the iss claim in the ID Token." The RFC 9700
+    section 4.4.2.1 phrase about consistency across responses and tokens is
+    a client comparison requirement; the server-side MUSTs are cited here.
+- id: RFC9700-4.1.3-per-client-redirect-exact
+  spec: RFC 9700 / RFC 6749
+  clause: "4.1.3"
+  level: MUST
+  profile: hardening
+  summary: The authorization server matches the registered redirect URI exactly per client and does not accept prefix, path, port or case variants.
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.1.3
+  notes: |
+    RFC 9700 section 4.1.3: "This means the authorization server MUST ensure
+    that the two URIs are equal; see Section 6.2.1 of [RFC3986], Simple
+    String Comparison, for details. The only exception is native apps using
+    a localhost URI: In this case, the authorization server MUST allow
+    variable port numbers as described in Section 7.3 of [RFC8252]."
+    Exact matching prevents a code from being delivered to a different
+    AS-specific endpoint; the native loopback port exception is handled by
+    the existing core scenarios.
 - id: RFC9207-3-metadata-iss-parameter-supported
   spec: RFC 9207
-  clause: "3"
+  clause: "2.3, 3"
+  level: MUST
+  profile: hardening
+  summary: A server that emits iss in authorization responses publishes authorization_response_iss_parameter_supported set to true in its metadata.
+  link: https://www.rfc-editor.org/rfc/rfc9207#section-2.3
+  notes: |
+    RFC 9207 section 2.3: "The server MUST indicate its support for the iss
+    parameter by setting the metadata parameter
+    authorization_response_iss_parameter_supported, defined in Section 3,
+    to true." Section 3 defines the parameter and says "If omitted, the
+    default value is false." The server-side signal is a MUST for a server
+    supporting RFC 9207; the core profile already asserts the value in its
+    metadata scenario but this requirement is specific to the hardening check
+    that the signal and the emitted parameter agree.
+- id: HARD-4.4-metadata-endpoints-same-origin-policy
+  spec: Local hardening policy
+  clause: "4.4"
   level: SHOULD
   profile: hardening
-  summary: "AS metadata publishes authorization_response_iss_parameter_supported=true when the server returns iss in authorization responses."
-  link: https://www.rfc-editor.org/rfc/rfc9207#section-3
-- id: RFC9700-4.4.2-iss-on-every-response-mode
-  spec: RFC 9700
-  clause: "4.4.2.1"
-  level: MUST
-  profile: hardening
-  summary: "iss is returned in every authorization response mode the server supports for redirect-delivered responses, including error responses."
-  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1
-- id: RFC9700-4.4.2-no-iss-from-request
-  spec: RFC 9700
-  clause: "4.4.2.1"
-  level: MUST NOT
-  profile: hardening
-  summary: "The iss value is always the server's own issuer identifier and is never derived from a request parameter or Host header."
-  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1
-- id: RFC9700-4.4.2-issuer-matches-metadata-and-tokens
-  spec: RFC 9700
-  clause: "4.4.2.1"
-  level: MUST
-  profile: hardening
-  summary: "The issuer in authorization responses, metadata, ID tokens and JWT access tokens is the same exact string."
-  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.1
-- id: RFC9700-4.4.2.2-per-client-redirect-exact
-  spec: RFC 9700
-  clause: "4.4.2.2"
-  level: MUST
-  profile: hardening
-  summary: "Redirect URIs are matched exactly per client so a code issued for one redirect URI cannot be delivered to another AS-specific endpoint of the same client."
-  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2.2
-- id: RFC9700-4.4-metadata-endpoints-same-origin-policy
-  spec: RFC 9700
-  clause: "4.4.2"
-  level: SHOULD
-  profile: hardening
-  summary: "Authorization, token and other endpoints in metadata are under the issuer's own origin unless documented otherwise."
-  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.4.2
+  summary: Authorization endpoints and metadata documents for one issuer are hosted under that issuer's own origin unless the deployment documents an exception.
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.4
+  notes: |
+    LOCAL HARDENING POLICY, not an RFC 9700 requirement. RFC 9700 section
+    4.4 (Mix-Up Attacks) describes the attack and gives client-side
+    countermeasures in 4.4.2; it contains no server-side same-origin
+    SHOULD. Keeping this as a SHOULD policy because hosting authorization
+    endpoints under the issuer origin simplifies mix-up detection, but it
+    is not attributed to RFC 9700.

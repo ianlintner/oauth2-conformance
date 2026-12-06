@@ -1,0 +1,33 @@
+id: hardening.mixup.iss-on-success-fragment
+title: "Authorization success in fragment response mode carries the server's issuer identifier"
+requirements: [RFC9207-2-iss-on-every-response-mode]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2 applies to every authorization response, regardless of
+  response mode. The fragment case is asserted against the decoded fragment
+  component of the redirect Location. Status set after a run against the
+  pinned Rust reference.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-frag-ok
+        response_mode: fragment
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect: { fragment: { iss: "http://localhost:8080" } }

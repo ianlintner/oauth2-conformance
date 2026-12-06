@@ -1,0 +1,41 @@
+id: hardening.mixup.iss-on-error-form-post
+title: "Authorization error in form_post response mode carries the server's issuer identifier"
+requirements: [RFC9207-2-iss-on-every-response-mode]
+profile: hardening
+status: stable
+note: |
+  RFC 9207 section 2 explicitly includes error responses; in form_post mode
+  the error parameters are carried in an auto-submitted HTML form. The
+  runner asserts that both the error code and the iss input appear in the
+  form body. Status set after a run against the pinned Rust reference.
+steps:
+  - id: discovery
+    request: { method: GET, path: /.well-known/openid-configuration }
+    expect: { status: 200 }
+    capture: { issuer: body.issuer }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: unsupported-hardening
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        state: s-hard-mixup-post-err
+        response_mode: form_post
+    expect:
+      status: 200
+      headers: { content-type: { $regex: "text/html" } }
+    capture:
+      form_body: text.body
+      form_body_error: text.body
+  - id: assert-form-iss
+    assert:
+      json:
+        form_body:
+          $includes: "name=\"iss\" value=\"{{issuer}}\""
+        form_body_error:
+          $includes: "name=\"error\" value=\"unsupported_response_type\""
