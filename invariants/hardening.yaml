@@ -1,0 +1,46 @@
+# Cross-scenario invariants for the hardening profile: coverage holes and
+# key-strength policy (C-09 ticket 1). Same conventions as invariants/resource.yaml.
+- id: INV-HARD-HOLE-QUERY-TOKEN
+  profile: hardening
+  summary: A protected endpoint may reject query-string access_token transport; clients MUST NOT use it, servers MAY reject it.
+  requirement: HARD-HOLE-query-access-token-rejected
+
+- id: INV-HARD-HOLE-REFERRER-POLICY
+  profile: hardening
+  summary: Authorization pages set a restrictive Referrer-Policy so codes and state do not leak via Referer.
+  requirement: HARD-HOLE-referrer-policy-on-auth-pages
+
+- id: INV-HARD-HOLE-NO-THIRD-PARTY
+  profile: hardening
+  summary: Authorization pages do not include third-party resources or outbound links that can leak credentials.
+  requirement: HARD-HOLE-no-third-party-content-on-auth-pages
+
+- id: INV-HARD-HOLE-FRAMING-PROTECTION
+  profile: hardening
+  summary: Login and consent pages prevent framing with X-Frame-Options DENY/SAMEORIGIN or CSP frame-ancestors.
+  requirement: HARD-HOLE-clickjacking-framing-protection
+
+- id: INV-HARD-HOLE-CSP-ALSO
+  profile: hardening
+  summary: Authorization pages also publish a CSP frame-ancestors directive (SHOULD).
+  requirement: HARD-HOLE-clickjacking-csp-also
+
+- id: INV-HARD-HOLE-CLIENT-ID-NAMESPACE
+  profile: hardening
+  summary: A client cannot register a client_id that impersonates a resource owner identity in a shared namespace.
+  requirement: HARD-HOLE-client-id-not-resource-identity
+
+- id: INV-HARD-KEY-RSA-2048-FLOOR
+  profile: hardening
+  summary: Published RSA signing keys use at least 2048-bit moduli (RFC 7518 section 3.3 / RFC 8725 section 3.2 floor).
+  requirement: RFC8725-3.2-no-weak-algorithms
+
+- id: INV-HARD-KEY-RSA-3072
+  profile: hardening
+  summary: Newly generated RSA signing keys use at least 3072-bit moduli (local SHOULD policy).
+  requirement: HARD-KEY-rsa-3072-default
+
+- id: INV-HARD-KEY-PREFER-EC-EDDSA
+  profile: hardening
+  summary: New signing keys prefer ES256/ES384 or EdDSA over RSA-2048 (local SHOULD policy).
+  requirement: HARD-KEY-prefer-ec-eddsa

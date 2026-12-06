@@ -71,8 +71,28 @@
         { "$ref": "#/$defs/nameValuePairList" }
       ]
     },
+    "headerSemanticCheck": {
+      "description": "A named, case-insensitive semantic check on a response-header value.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check", "values"],
+          "properties": {
+            "check": { "enum": ["oneOf", "frameAncestors"] },
+            "values": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check"],
+          "properties": { "check": { "const": "noThirdPartyFetch" } }
+        }
+      ]
+    },
     "headerMatcher": {
-      "description": "A response-header assertion: an exact value, or `$nonempty` / `$regex`.",
+      "description": "A response-header assertion: an exact value, `$nonempty`, `$regex`, or a named semantic check.",
       "oneOf": [
         { "$ref": "#/$defs/variable" },
         {
@@ -82,7 +102,8 @@
           "maxProperties": 1,
           "properties": {
             "$nonempty": { "const": true },
-            "$regex": { "type": "string", "minLength": 1 }
+            "$regex": { "type": "string", "minLength": 1 },
+            "$headerCheck": { "$ref": "#/$defs/headerSemanticCheck" }
           }
         }
       ]
@@ -90,7 +111,37 @@
     "headerExpectationRecord": {
       "type": "object",
       "propertyNames": { "type": "string", "minLength": 1 },
-      "additionalProperties": { "$ref": "#/$defs/headerMatcher" }
+      "additionalProperties": { "$ref": "#/$defs/headerMatcher" },
+      "properties": {
+        "$anyHeader": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["checks"],
+          "properties": {
+            "checks": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["header", "check"],
+                "properties": {
+                  "header": { "type": "string", "minLength": 1 },
+                  "check": { "enum": ["oneOf", "frameAncestors", "noThirdPartyFetch"] },
+                  "values": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+                },
+                "allOf": [
+                  {
+                    "if": { "properties": { "check": { "enum": ["oneOf", "frameAncestors"] } }, "required": ["check"] },
+                    "then": { "required": ["values"] }
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Pseudo-header: at least one listed header must satisfy its named semantic check (e.g. X-Frame-Options oneOf DENY/SAMEORIGIN OR CSP frame-ancestors 'none'/'self')."
+        }
+      }
     },
     "step": {
       "type": "object",

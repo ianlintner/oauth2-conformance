@@ -1,0 +1,14 @@
+id: hardening.key-strength.rsa-3072-default
+title: "Newly generated RSA signing keys use at least 3072-bit moduli"
+requirements: [HARD-KEY-rsa-3072-default]
+profile: hardening
+status: reference-deviation
+note: "Local hardening policy at SHOULD, not RFC 8725: \"Newly generated RSA signing keys use at least 3072 bits.\" NIST SP 800-57 Pt.1 / SP 800-131A and CNSA 2.0 motivate the policy; RFC 8725 keeps only the 2048-bit floor. Rust (generate_signing_key) and Python (src/oauth2_server/keys.py) still generate RSA-2048 today; the policy wins over the reference, so this stays reference-deviation until R-10 / the Python port updates key generation."
+steps:
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $rsaModulusBitsAtLeast: { bits: 3072 } }

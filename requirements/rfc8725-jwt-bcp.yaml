@@ -27,8 +27,9 @@
   clause: "3.2"
   level: MUST NOT
   profile: hardening
-  summary: "Advertised signing algorithms exclude none and weak choices (e.g. RSA below 2048 bits, HMAC with a short secret)."
+  summary: "Advertised signing algorithms exclude none and weak choices (e.g. RSA below 2048 bits, HMAC with a short secret); this is the floor, not the >=3072-bit local policy."
   link: https://www.rfc-editor.org/rfc/rfc8725#section-3.2
+  notes: "RFC 7518 section 3.3: \"A key of size 2048 bits or larger MUST be used with these algorithms.\" RFC 8725 section 3.2: \"Use algorithms with strong cryptographic properties.\" The >=3072-bit default is local hardening policy (HARD-KEY-rsa-3072-default), never an RFC 8725 MUST."
 - id: RFC8725-3.5-hs-secret-entropy
   spec: RFC 8725
   clause: "3.5"

@@ -1,0 +1,19 @@
+id: hardening.key-strength.rsa-2048-floor
+title: "Published RSA signing keys meet the 2048-bit RFC floor"
+requirements: [RFC8725-3.2-no-weak-algorithms]
+profile: hardening
+status: stable
+note: "RFC 7518 section 3.3: \"A key of size 2048 bits or larger MUST be used with these algorithms.\" RFC 8725 section 3.2: \"Use algorithms with strong cryptographic properties.\" The generic $rsaModulusBitsAtLeast matcher decodes each advertised RSA modulus and ignores EC/OKP keys."
+steps:
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $rsaModulusBitsAtLeast: { bits: 2048 } }
+      jsonSchema:
+        type: object
+        required: [keys]
+        properties:
+          keys: { type: array, minItems: 1 }

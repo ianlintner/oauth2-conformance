@@ -20,7 +20,7 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, uriScheme } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, type HeaderCheck } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
 
 /** Minimal view of the run's captured-value scope (`Map<string, string>`). */
@@ -79,6 +79,41 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
   if (isNormalized(expected)) {
     if (actual === undefined) {
       diffs.push({ path, expected: '<nondeterministic value>', actual, reason: 'missing required field' });
+    }
+    return;
+  }
+  if (isHasKeyTypeMatcher(expected)) {
+    const requested = (expected as { $hasKeyType: string | string[] }).$hasKeyType;
+    const accepted = Array.isArray(requested) ? requested : [requested];
+    const keys = Array.isArray(actual) ? actual : (actual && typeof actual === 'object' ? (actual as { keys?: unknown }).keys : undefined);
+    if (!Array.isArray(keys) || keys.length === 0) {
+      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual, reason: 'missing JWK set' });
+      return;
+    }
+    if (!keys.some((key) => key !== null && typeof key === 'object' && accepted.includes((key as { kty?: unknown }).kty as string))) {
+      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual: keys, reason: `no JWK with kty ${accepted.join(' or ')}` });
+    }
+    return;
+  }
+  if (isRsaModulusMatcher(expected)) {
+    const { bits, any } = (expected as { $rsaModulusBitsAtLeast: { bits: number; any?: boolean } }).$rsaModulusBitsAtLeast;
+    const keys = Array.isArray(actual) ? actual : (actual && typeof actual === 'object' ? (actual as { keys?: unknown }).keys : undefined);
+    if (!Array.isArray(keys) || keys.length === 0) {
+      diffs.push({ path, expected: `<RSA keys >= ${bits} bits>`, actual, reason: 'missing JWK set' });
+      return;
+    }
+    const rsa = keys.filter((key) => key !== null && typeof key === 'object' && (key as { kty?: unknown }).kty === 'RSA');
+    const sizes = rsa.map((key) => rsaModulusBits((key as { n?: unknown }).n));
+    const invalid = sizes.some((size) => size === undefined);
+    const meets = sizes.filter((size): size is number => size !== undefined).map((size) => size >= bits);
+    const ok = !invalid && (any === true ? meets.some(Boolean) : meets.every(Boolean));
+    if (!ok) {
+      diffs.push({
+        path,
+        expected: any === true ? `<any RSA key >= ${bits} bits>` : `<all RSA keys >= ${bits} bits>`,
+        actual: rsa.length === 0 ? '<no RSA keys>' : sizes.map((size) => size === undefined ? '<invalid RSA modulus>' : `${size} bits`).join(', '),
+        reason: invalid ? 'invalid RSA modulus' : 'RSA modulus below required size',
+      });
     }
     return;
   }
@@ -343,15 +378,44 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
     }
   }
   for (const [name, value] of Object.entries(expect.headers ?? {})) {
+    if (name === '$anyHeader' && isAnyHeaderCheckSpec(value)) {
+      const { checks } = value as { checks: Array<{ header: string } & HeaderCheck> };
+      const failures = checks.map((item) => {
+        const { header, ...check } = item;
+        return `${header}: ${headerCheckFailure(check as HeaderCheck, headerValue(actual.headers, header)) ?? 'ok'}`;
+      });
+      const ok = checks.some((item) => {
+        const { header, ...check } = item;
+        return headerCheckFailure(check as HeaderCheck, headerValue(actual.headers, header)) === undefined;
+      });
+      if (!ok) {
+        diffs.push({
+          path: 'headers.$anyHeader',
+          expected: checks.map((item) => `${item.header} ${item.check}`).join(' OR '),
+          actual: failures.join(' | '),
+          reason: 'no listed header satisfies its semantic check',
+        });
+      }
+      continue;
+    }
     const found = headerValue(actual.headers, name);
     // A matcher object relaxes the exact-value assertion: `$nonempty` requires a
-    // non-empty value; `$regex` requires a regex match. Literal values still
-    // compare exactly (post-interpolation).
+    // non-empty value, `$regex` requires a regex match, and `$headerCheck`
+    // applies a named semantic check (e.g. CSP frame-ancestors allowlist).
+    // Literal values still compare exactly (post-interpolation).
     if (isNonemptyMatcher(value)) {
       if (found === undefined) {
         diffs.push({ path: `headers.${name}`, expected: '<nonempty>', actual: undefined, reason: 'missing header' });
       } else if (found.trim() === '') {
         diffs.push({ path: `headers.${name}`, expected: '<nonempty>', actual: found, reason: 'header value is empty' });
+      }
+      continue;
+    }
+    if (isHeaderCheck(value)) {
+      const check = (value as { $headerCheck: HeaderCheck }).$headerCheck;
+      const failure = headerCheckFailure(check, found);
+      if (failure !== undefined) {
+        diffs.push({ path: `headers.${name}`, expected: `$headerCheck ${check.check}`, actual: found, reason: failure });
       }
       continue;
     }

@@ -1,0 +1,14 @@
+id: hardening.key-strength.prefer-ec-eddsa
+title: "The published signing-key set includes an EC or EdDSA key"
+requirements: [HARD-KEY-prefer-ec-eddsa]
+profile: hardening
+status: reference-deviation
+note: "Local hardening policy at SHOULD, not RFC 8725: \"Prefer EC or EdDSA signing algorithms over RSA-2048 for newly generated keys.\" NIST SP 800-57 Pt.1 / SP 800-131A and CNSA 2.0 motivate the preference. Rust currently advertises RSA-2048 only; the policy wins over the reference, so this stays reference-deviation until a new EC/EdDSA key is published."
+steps:
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $hasKeyType: [EC, OKP] }

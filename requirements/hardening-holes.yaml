@@ -1,0 +1,54 @@
+# Coverage holes found while mapping the standards (C-09 ticket 1).
+#
+# Levels follow the cited RFC 2119 keyword exactly. Where the quoted clause is
+# client-side only, the requirement is recorded as a server-side local policy
+# at MAY/SHOULD with the client-side clause quoted in `notes`, never upgraded
+# to a server MUST. Browser-history leakage has no server-checkable statement.
+- id: HARD-HOLE-query-access-token-rejected
+  spec: Local hardening policy (OAuth 2.1 draft / RFC 9700)
+  clause: "5.1.1/5.1.2"
+  level: MAY
+  profile: hardening
+  summary: "A protected endpoint may reject an access_token supplied in the URI query and require Authorization header or form-body bearer transport; the RFC MUST NOT is on clients, not servers."
+  link: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-14#section-5.1.1
+  notes: "OAuth 2.1 draft-ietf-oauth-v2-1-14 section 5.1.1: \"Clients SHOULD make authenticated requests with a bearer token using the Authorization request header field with the Bearer HTTP authorization scheme. Resource servers MUST support this method.\" Section 5.1.2: \"The form-encoded content parameter method SHOULD NOT be used except in application contexts where participating clients do not have access to the Authorization request header field. Resource servers MAY support this method.\" RFC 9700 section 4.3.2: \"Clients MUST NOT pass access tokens in a URI query parameter in the way described in Section 2.3 of [RFC6750].\" No server-side MUST to reject a query token exists; this entry is a local server hardening policy at MAY, not an RFC-imposed server MUST NOT."
+- id: HARD-HOLE-referrer-policy-on-auth-pages
+  spec: RFC 9700
+  clause: "4.2.4"
+  level: SHOULD
+  profile: hardening
+  summary: "Authorization and authorization-response pages set a restrictive Referrer-Policy (for example no-referrer) so codes and state cannot leak through the Referer header."
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.2.4
+  notes: "RFC 9700 section 4.2.4: \"The page rendered as a result of the OAuth authorization response and the authorization endpoint SHOULD NOT include third-party resources or links to external sites.\" Its countermeasure list adds: \"Suppress the Referer header by applying an appropriate Referrer Policy [W3C.webappsec-referrer-policy] to the document (either as part of the \"referrer\" meta attribute or by setting a Referrer-Policy header).\" The suppression bullet is a further-risk-reduction measure, not an unconditional MUST; the server-checkable header assertion is SHOULD-level hardening."
+- id: HARD-HOLE-no-third-party-content-on-auth-pages
+  spec: RFC 9700
+  clause: "4.2.4"
+  level: SHOULD NOT
+  profile: hardening
+  summary: "Authorization endpoint and authorization-response pages do not embed third-party resources or links to external sites that could carry codes, state or tokens in a Referer."
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.2.4
+  notes: "RFC 9700 section 4.2.4: \"The page rendered as a result of the OAuth authorization response and the authorization endpoint SHOULD NOT include third-party resources or links to external sites.\""
+- id: HARD-HOLE-clickjacking-framing-protection
+  spec: RFC 9700
+  clause: "4.16"
+  level: MUST
+  profile: hardening
+  summary: "The authorization endpoint and the pages used to authenticate or consent set X-Frame-Options (DENY or SAMEORIGIN) or a CSP frame-ancestors directive; either mechanism prevents framing."
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.16
+  notes: "RFC 9700 section 4.16: \"Authorization servers MUST prevent clickjacking attacks. Multiple countermeasures are described in [RFC6819], including the use of the X-Frame-Options HTTP response header field and frame-busting JavaScript. In addition to those, authorization servers SHOULD also use Content Security Policy (CSP) level 2 [W3C.CSP-2] or greater.\" It adds: \"To be effective, CSP must be used on the authorization endpoint and, if applicable, other endpoints used to authenticate the user and authorize the client (e.g., the device authorization endpoint, login pages, error pages, etc.).\" X-Frame-Options and CSP frame-ancestors are alternative accepted mechanisms."
+- id: HARD-HOLE-clickjacking-csp-also
+  spec: RFC 9700
+  clause: "4.16"
+  level: SHOULD
+  profile: hardening
+  summary: "In addition to framing protection, authorization pages publish a Content Security Policy with frame-ancestors; CSP alone or together with X-Frame-Options satisfies this recommendation."
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.16
+  notes: "RFC 9700 section 4.16: \"In addition to those, authorization servers SHOULD also use Content Security Policy (CSP) level 2 [W3C.CSP-2] or greater.\""
+- id: HARD-HOLE-client-id-not-resource-identity
+  spec: RFC 9700
+  clause: "4.15.1"
+  level: SHOULD NOT
+  profile: hardening
+  summary: "Client registration does not let a client choose a client_id (or other claim) that can be confused with a genuine resource owner identity in a shared namespace; where unavoidable, tokens carry a distinguishable client-vs-user signal."
+  link: https://www.rfc-editor.org/rfc/rfc9700#section-4.15.1
+  notes: "RFC 9700 section 4.15.1: \"Authorization servers SHOULD NOT allow clients to influence their client_id or any other claim that could cause confusion with a genuine resource owner if a common namespace for client IDs and user identifiers exists, such as in the sub claim example from [RFC9068] shown in Section 4.15 above. Where this cannot be avoided, authorization servers MUST provide other means for the resource server to distinguish between the two types of access tokens.\" Server-checkable aspects only: registration rejects a client_id colliding with a known user identifier and tokens identify client-vs-user origin."

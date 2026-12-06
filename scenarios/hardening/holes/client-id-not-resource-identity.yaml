@@ -1,0 +1,20 @@
+id: hardening.holes.client-id-not-resource-identity
+title: "A user identifier cannot be used as a client_id to borrow a resource owner identity"
+requirements: [HARD-HOLE-client-id-not-resource-identity]
+profile: hardening
+status: draft
+note: "DRAFT — does not yet exercise RFC 9700 section 4.15.1: alice is a seeded user, not a registered client, so rejection only proves unknown-client handling. A real check needs a conformance seed hook for a client_id that collides with a user identifier plus a token audience/type distinction (not available in the current SUT interface). RFC 9700 section 4.15.1: \"Authorization servers SHOULD NOT allow clients to influence their client_id or any other claim that could cause confusion with a genuine resource owner ... Where this cannot be avoided, authorization servers MUST provide other means for the resource server to distinguish between the two types of access tokens.\""
+steps:
+  - id: authorize-as-user-name
+    request:
+      method: GET
+      path: /oauth/authorize
+      query:
+        response_type: code
+        client_id: alice
+        redirect_uri: https://client.example/callback
+        state: s-hard-hole-impersonation
+        scope: openid read
+    expect:
+      statusNot: [200]
+      redirectNot: { location: "https://client.example/callback?code=" }
