@@ -6,13 +6,14 @@ status: draft
 note: |
   Draft: needs the `key-rotation` capability (C-09 ticket 4). Helper
   `rotate-signing-key` (body `{alg, grace_seconds}`, captures `new_kid` and
-  `previous_kid`) is specified by ticket 4; ticket 5 flips the status. LOCAL
+  `previous_kid`) is specified in contract section 7.14; ticket 5 flips the
+  status. LOCAL
   HARDENING POLICY at SHOULD, not an RFC 7517 MUST.
 steps:
   - id: rotate
     use: rotate-signing-key
     with: { alg: RS256, grace_seconds: 3600 }
-    expect: { status: 200, json: { rotated: true } }
+    expect: { status: 200, json: { new_kid: { $nonempty: true }, previous_kid: { $nonempty: true } } }
     capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }
   - id: token
     request:

@@ -6,14 +6,15 @@ status: draft
 note: |
   Draft: needs the `key-rotation` capability (C-09 ticket 4), including a
   way to advance the grace-period clock (the helper `rotate-signing-key`
-  takes `{alg, grace_seconds}` and captures `new_kid`/`previous_kid`).
+  takes `{alg, grace_seconds}` and captures `new_kid`/`previous_kid`,
+  specified in contract section 7.14).
   Ticket 5 flips the status. LOCAL HARDENING POLICY at SHOULD, not an RFC
   7517 MUST; previously issued tokens are not asserted to be revoked.
 steps:
   - id: rotate
     use: rotate-signing-key
     with: { alg: RS256, grace_seconds: 1 }
-    expect: { status: 200, json: { rotated: true } }
+    expect: { status: 200, json: { new_kid: { $nonempty: true }, previous_kid: { $nonempty: true } } }
     capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }
   - id: wait-grace
     use: sleep

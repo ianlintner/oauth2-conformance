@@ -24,7 +24,7 @@ import { prometheusSample } from './prometheus.js';
 import { deviceVerify, loginAndAuthorize, logout } from './helpers.js';
 import { verifyJws } from './verify-jws.js';
 import { sleep } from './sleep.js';
-import { advanceClock, dpopNonceMode, mockIdpAuthorize, mtlsRequest, requestOnInstance, stepUpProtectedResource, storageFault, sutRestart, x5tThumbprint } from './sut-helpers.js';
+import { advanceClock, dpopNonceMode, mockIdpAuthorize, mtlsRequest, requestOnInstance, rotateSigningKey, stepUpProtectedResource, storageFault, sutRestart, x5tThumbprint } from './sut-helpers.js';
 import { parseSutConfig } from './sut-runtime.js';
 import { startLogoutReceiver } from './logout-receiver.js';
 import { startMockIdp, type MockIdp } from './mock-idp.js';
@@ -244,6 +244,7 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
         'mtls-request': mtlsRequest,
         'x5t-s256': x5tThumbprint,
         'step-up-protected-resource': stepUpProtectedResource,
+        'rotate-signing-key': rotateSigningKey,
         'read-logout-token': readLogoutToken,
         'frontchannel-capture': frontchannelCapture,
         'prometheus-sample': prometheusSample,

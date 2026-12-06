@@ -342,6 +342,52 @@ export async function x5tThumbprint(context: HelperContext): Promise<ActualRespo
 const TCHAR = /[!#$%&'*+\-.^_`|~0-9A-Za-z]/;
 
 /**
+ * `use: rotate-signing-key` (contract section 7.14): POST {alg, grace_seconds}
+ * to the harness-configured conformance control endpoint and return its
+ * `new_kid` / `previous_kid` evidence. Unconfigured throws so drafts defer;
+ * non-2xx throws so a SUT without the capability cannot pass vacuously. The
+ * response is checked to carry exactly the public kid pair — private key
+ * material must never be returned or exposed as evidence.
+ */
+const MAX_GRACE_SECONDS = 365 * 86_400;
+
+export async function rotateSigningKey(context: HelperContext): Promise<ActualResponse> {
+  const config = context.sut?.rotateSigningKey;
+  if (config === undefined) {
+    throw new Error('rotate-signing-key: no endpoint configured (set sutConfig.rotateSigningKey.path)');
+  }
+  const rawAlg = context.with.alg;
+  const alg = typeof rawAlg === 'string' ? sub(context, rawAlg) : '';
+  if (alg === '') throw new Error('rotate-signing-key: with.alg must be a nonempty string');
+  const rawGrace = context.with.grace_seconds;
+  const graceText = typeof rawGrace === 'string' ? sub(context, rawGrace) : rawGrace;
+  const grace = typeof graceText === 'string' && /^[0-9]+$/.test(graceText) ? Number(graceText) : graceText;
+  if (typeof grace !== 'number' || !Number.isSafeInteger(grace) || grace < 0 || grace > MAX_GRACE_SECONDS) {
+    throw new Error(`rotate-signing-key: with.grace_seconds must be an integer between 0 and ${MAX_GRACE_SECONDS}`);
+  }
+  const path = context.with.path === undefined ? config.path : localPath('rotate-signing-key', sub(context, String(context.with.path)));
+  const response = await context.send({
+    method: 'POST',
+    url: path,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ alg, grace_seconds: grace }),
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`rotate-signing-key: SUT answered ${response.status} to ${path}; the key-rotation capability is unavailable or conformance mode is off`);
+  }
+  const body = response.body;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)
+      || Object.keys(body).length !== 2
+      || typeof (body as Record<string, unknown>).new_kid !== 'string'
+      || (body as Record<string, unknown>).new_kid === ''
+      || typeof (body as Record<string, unknown>).previous_kid !== 'string'
+      || (body as Record<string, unknown>).previous_kid === '') {
+    throw new Error('rotate-signing-key: response must be {new_kid, previous_kid} with two nonempty strings and no other members');
+  }
+  return response;
+}
+
+/**
  * Parse a `WWW-Authenticate` header (RFC 9110 section 11.6.1) and return the
  * auth-params of its `Bearer` challenge. Tolerates multiple challenges, a
  * case-insensitive scheme, quoted strings (with commas and `\"` escapes),
