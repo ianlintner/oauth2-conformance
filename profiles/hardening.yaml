@@ -1,6 +1,6 @@
 id: hardening
 title: Authorization and token hardening
-description: Coverage-hole, JWT BCP, mix-up, JWKS and key-strength hardening requirements. Scenarios need a seeded client, a live authorization code or a published JWKS; draft status marks checks that need a SUT capability ticket 4 has not added yet.
+description: 'Contract v0.9: authorization and token hardening - RFC 8725 JWT BCP, RFC 9207 mix-up defence, JWKS publication/rotation, coverage holes and local RSA key-strength policy. CI gates stable MUST coverage at 45% (10/18) because RFC-correct reference deviations and key-rotation drafts need port fixes (R-10/Python/T-10/G-10); no requirement level was weakened.'
 requirements:
   - HARD-HOLE-query-access-token-rejected
   - HARD-HOLE-referrer-policy-on-auth-pages
