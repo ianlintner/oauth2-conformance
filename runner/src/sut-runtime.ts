@@ -90,6 +90,8 @@ export interface SutRuntime {
   stepUpAcrLogin?: { acrField: string };
   /** Harness-supplied `step-up-protected-resource` endpoint (contract section 7.13). */
   stepUpProtectedResource?: { path: string };
+  /** Harness-supplied `key-rotation` control endpoint (contract section 7.14). */
+  rotateSigningKey?: { path: string };
 }
 
 /** RFC 8705 `x5t#S256`: base64url SHA-256 of the DER certificate, no padding. */
@@ -103,7 +105,7 @@ export function x5tS256(pem: string): string {
   return createHash('sha256').update(der).digest('base64url');
 }
 
-const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource'];
+const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey'];
 
 /** Prometheus exposition identifier grammars (metric family vs label name). */
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -269,6 +271,16 @@ export async function parseSutConfig(text: string, baseDir: string): Promise<Sut
       throw new TypeError('stepUpProtectedResource.path must start with a single /');
     }
     out.stepUpProtectedResource = { path: resourcePath };
+  }
+
+  if (root.rotateSigningKey !== undefined) {
+    const raw = obj(root.rotateSigningKey, 'rotateSigningKey');
+    exactKeys(raw, ['path'], 'rotateSigningKey');
+    const keyPath = nonEmpty(raw.path, 'rotateSigningKey.path');
+    if (!keyPath.startsWith('/') || keyPath.startsWith('//')) {
+      throw new TypeError('rotateSigningKey.path must start with a single /');
+    }
+    out.rotateSigningKey = { path: keyPath };
   }
   return out;
 }

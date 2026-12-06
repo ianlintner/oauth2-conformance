@@ -11,7 +11,7 @@
     "capabilities": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "enum": ["test-clock", "dpop-nonce-mode", "restart", "multi-instance", "mtls", "storage-fault", "provider-base-url-configurable", "protected-resource-registry", "step-up-acr-login", "step-up-protected-resource"] }
+      "items": { "enum": ["test-clock", "dpop-nonce-mode", "restart", "multi-instance", "mtls", "storage-fault", "provider-base-url-configurable", "protected-resource-registry", "step-up-acr-login", "step-up-protected-resource", "key-rotation"] }
     },
     "mtls": {
       "type": "object",
