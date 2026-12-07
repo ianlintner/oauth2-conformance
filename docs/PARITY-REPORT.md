@@ -122,11 +122,11 @@ non-stable failure is reported by the runner as `deferred`.
 | `resource` (35) | 22 | 24 | 7 | 6 |
 | `hardening` (41) | 32 | 28 | 29 | 29 |
 | `pkce` (2) | 0 | 0 | 0 | 0 |
-| **Total (291)** | **180 (62%)** | **175 (60%)** | **178 (61%)** | **175 (60%)** |
+| **Total (291)** | **180 (62%)** | **175 (60%)** | **178 (61%)** | **168 (58%)** |
 
-The near-equal totals hide the split: Rust/Python gain on `resource`; TypeScript/Go gain on draft
-`extended-grants` and (TypeScript) `operations`. With 111 drafts mostly *deferred* rather than failed, the
-all-status number measures the contract's immaturity more than the ports'.
+The totals sit within 12 scenarios of each other (168–180) and hide the split: Rust/Python gain on `resource`;
+TypeScript/Go gain on draft `extended-grants` and TypeScript on `operations`, while Go scores 0 on
+`operations`. With 111 drafts mostly *deferred* rather than failed, the all-status number measures the contract's immaturity more than the ports'.
 
 ### 3.3 How to read the failures (harness vs implementation)
 
@@ -174,17 +174,19 @@ Go's manifest and CI pin disagree; the manifest is not what CI runs.
 
 ## 4. Feature-depth matrix versus the Rust reference
 
-Static presence (Y implemented · P partial · N absent) across 89 capability rows in six groups. Presence is
-not conformance; §3 is the behavioural evidence.
+Static presence (Y implemented · P partial · N absent · D descriptive) across 89 capability rows in six groups.
+D rows carry a descriptive cell instead of a presence mark (for example the accepted algorithm list, or
+"accepted" for JAR `alg=none`); they are not tallied as Y/P/N, so each cell sums to the group's row count.
+Presence is not conformance; §3 is the behavioural evidence.
 
 | Group (rows) | Rust | Python | TypeScript | Go |
 |---|---|---|---|---|
-| Core OAuth / BCP (16) | 16/0/0 | 16/0/0 | 15/1/0 | 15/1/0 |
-| OIDC core, discovery, logout (16) | 13/1/1 | 14/0/1 | 9/2/4 | 7/1/7 |
-| Extended grants, PAR/JAR/RAR, DCR (12) | 11/0/1 | 11/0/1 | 10/0/2 | 10/0/2 |
-| Client auth and sender-constrained (14) | 12/1/0 | 13/0/0 | 8/1/4 | 10/1/2 |
-| Resource and hardening (16) | 12/0/1 | 10/1/2 | 4/2/6 | 5/1/7 |
-| Operations, persistence, admin (15) | 14/1/0 | 15/0/0 | 9/2/4 | 6/1/8 |
+| Core OAuth / BCP (16) | 16/0/0/0 | 16/0/0/0 | 15/1/0/0 | 15/1/0/0 |
+| OIDC core, discovery, logout (16) | 13/1/1/1 | 14/0/1/1 | 9/2/4/1 | 7/1/7/1 |
+| Extended grants, PAR/JAR/RAR, DCR (12) | 11/0/1/0 | 11/0/1/0 | 10/0/2/0 | 10/0/2/0 |
+| Client auth and sender-constrained (14) | 12/1/0/1 | 13/0/0/1 | 8/1/4/1 | 10/1/2/1 |
+| Resource and hardening (16) | 12/0/1/3 | 10/1/2/3 | 4/2/6/4 | 5/1/7/3 |
+| Operations, persistence, admin (15) | 14/1/0/0 | 15/0/0/0 | 9/2/4/0 | 6/1/8/0 |
 | **Total Y (89)** | **78** | **79** | **55** | **53** |
 
 Largest per-port holes:

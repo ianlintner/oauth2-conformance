@@ -11,7 +11,8 @@ plan or any tag.
 
 **Recommendation:** v1.0 is "a modern, RFC 9700-aligned OAuth 2.0 / OIDC authorization server with
 sender-constrained and audience-restricted tokens, verified identically in four languages". It contains the eight
-profiles that all four implementations already target or partly implement, and nothing that would need new
+profiles that the reference implements and every port at least partly implements (all four ports claim five
+of them today, TypeScript six; none yet claims `resource` or `hardening`), and nothing that would need new
 runner families or new cryptography.
 
 Rationale: every REQUIRED profile below is already authored (requirements + scenarios), already implemented by
@@ -142,7 +143,7 @@ runner capabilities → promote per profile, validated on Rust and Python → po
 |---|---|---|---|---|---|
 | T1 | **T-10** — mTLS + hardening | M | Adopt or redo orphaned PRs #45 (RFC 8705) and #46 (hardening); RFC 9207 `iss` on fragment/form_post + metadata flag; JWKS cache headers; `Referrer-Policy`; signing-key rotation with grace; canonical SUT config and seed tolerance; required check covers all claimed profiles | T-06, C1 | `sender-constrained` and `hardening` stable scenarios green |
 | T2 | **T-11** — resource profile | M | RFC 8707 audience, RFC 9728 metadata (`/` and `/{id}`), RFC 9701 JWT introspection, RFC 9470 step-up (`acr` enforcement) | T-10 | `resource` stable scenarios green; claim `resource` + `hardening` |
-| T3 | **T-REL** — release readiness | S–M | LICENSE, SECURITY.md, CHANGELOG, **versioned migrations** (only port without them), Dockerfile + GHCR image, release workflow | T-11 | §4.4 checklist ticked |
+| T3 | **T-REL** — release readiness | M | LICENSE, SECURITY.md, CHANGELOG, **versioned migrations** (only port without them), Dockerfile + GHCR image, release workflow | T-11 | §4.4 checklist ticked |
 
 The critical `cross-spawn` advisory is maintenance and should be fixed now, not in T-REL.
 
