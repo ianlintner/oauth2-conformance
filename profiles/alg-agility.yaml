@@ -1,0 +1,24 @@
+id: alg-agility
+title: Signing-algorithm agility
+description: >-
+  OPTIONAL contract profile for the v1.1 track: multi-algorithm issuer JWKS,
+  advertised signing algorithms that the server can actually issue, per-client
+  signing-algorithm selection, key-type-bound verification, per-algorithm
+  rotation independence, and the classical-fallback / RSA-3072 local policies.
+  This profile is NOT required for v1.0 claims; the v1.0 `hardening` profile is
+  frozen by docs/V1-RELEASE-PLAN.md and is unchanged by this epic. Local-policy
+  entries in this profile are attributed to "Local alg-agility policy" only and
+  are never attributed to an RFC. Scenario coverage is added by later C-ALG
+  tickets; until then the profile has zero stable scenarios and no CI `--min`.
+requirements:
+  - ALG-JWKS-key-per-advertised-alg
+  - ALG-METADATA-advertised-algs-issuable
+  - ALG-JWKS-alg-matches-kty
+  - ALG-VERIFY-alg-kty-mismatch-rejected
+  - ALG-CLIENT-id-token-signed-response-alg
+  - ALG-CLIENT-introspection-signed-response-alg
+  - ALG-REG-unsupported-alg-rejected
+  - ALG-REG-existing-client-alg-stable
+  - ALG-ROTATION-per-alg-independent
+  - ALG-JWKS-classical-fallback-published
+  - ALG-KEY-rsa-3072-new-keys

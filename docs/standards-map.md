@@ -108,3 +108,26 @@ two can both pass is a policy decision for the claiming implementation.
 RSA signing-key strength: `RFC8725-3.2-no-weak-algorithms` keeps the 2048-bit MUST NOT floor; `HARD-KEY-rsa-3072-default` and `HARD-KEY-prefer-ec-eddsa` are SHOULD-level local policy (NIST SP 800-57 Pt.1 / SP 800-131A, CNSA 2.0), never attributed to RFC 8725.
 
 C-PQ forward note: TLS 1.3 deployments should be ready to negotiate the hybrid `X25519MLKEM768` key share as part of post-quantum readiness. This contract does not test TLS, so no requirement or scenario is defined for it.
+
+## Signing-algorithm agility (optional `alg-agility` profile, C-ALG)
+
+The `alg-agility` profile is an OPTIONAL contract v1.1 track. It does not change the frozen v1.0 `hardening` profile or any v1.0 requirement. The classical algorithm set is `RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA`; ML-DSA / `kty: "AKP"` belongs to C-PQ and must ship in the same contract release.
+
+| Clause | Requirement | Level | Note |
+|---|---|---|---|
+| RFC 7517 4.4 / 4.2 / 4.5; OIDC Discovery 3 | `ALG-JWKS-key-per-advertised-alg` | SHOULD | One current key per advertised asymmetric alg; `kid`/`alg`/`use: sig`. Correlation is local policy at SHOULD. |
+| OIDC Discovery 3; RFC 9701 7 | `ALG-METADATA-advertised-algs-issuable` | MUST | Advertise only issuable algs; RS256 must be included per Discovery; no `none`/HS* alongside asymmetric keys (local interpretation). |
+| RFC 7518 3.1 table; RFC 8725 3.1 | `ALG-JWKS-alg-matches-kty` | MUST | RSA for RS*/PS*, EC P-256/P-384/P-521 for ES256/384/512, OKP Ed25519/Ed448 for EdDSA. |
+| RFC 8725 3.1 | `ALG-VERIFY-alg-kty-mismatch-rejected` | MUST | Cross-asymmetric mismatch (e.g. ES256 header with RSA JWK); distinct from `RFC8725-3.1-key-algorithm-confusion` (HS-with-public-key). |
+| OIDC Registration 2; OIDC Core 2 | `ALG-CLIENT-id-token-signed-response-alg` | MUST | ID token uses the client's registered `id_token_signed_response_alg`; `kid` resolves in JWKS. |
+| RFC 9701 6 | `ALG-CLIENT-introspection-signed-response-alg` | MUST | JWT introspection response uses the registered `introspection_signed_response_alg`. |
+| RFC 7591 3.2.2; OIDC Registration 3.3 | `ALG-REG-unsupported-alg-rejected` | SHOULD | Unsupported alg gets `invalid_client_metadata` (RFC permits substitution, hence SHOULD). Error *shape* stays `RFC7591-3.2.2-reg-error-format`. |
+| Local alg-agility policy | `ALG-REG-existing-client-alg-stable` | MUST | No silent alg switch for existing clients across rotation/default changes. |
+| Local alg-agility policy | `ALG-ROTATION-per-alg-independent` | SHOULD | Rotating one alg's key leaves other algs' current `kid` unchanged; reuses section 7.14 `rotate-signing-key`. |
+| Local alg-agility policy | `ALG-JWKS-classical-fallback-published` | SHOULD | Classical fallback (ES384 or RSA ≥3072) always published alongside any non-classical key; C-PQ input. |
+| Local alg-agility policy | `ALG-KEY-rsa-3072-new-keys` | MUST | ≥3072 bits for newly generated RSA keys, inside this optional profile only (V1-RELEASE-PLAN D6). Distinct from `HARD-KEY-rsa-3072-default` (hardening SHOULD, unchanged). |
+
+Spec tensions recorded, not resolved:
+
+1. OIDC Discovery 3 says "The algorithm RS256 MUST be included" in `id_token_signing_alg_values_supported`. OIDC Registration 2 says the `id_token_signed_response_alg` default, when omitted, is RS256. The owner's PQ-default policy therefore applies to server-created clients/keysets, not to DCR clients that omit the parameter; RFC default RS256 stays. Input for C-PQ.
+2. RFC 7591 3.2.2 says the server "MAY choose to substitute a valid value for any requested parameter of a client's metadata". Rejecting an unsupported alg with `invalid_client_metadata` is therefore a local SHOULD in this profile, not an RFC MUST; silent substitution remains RFC-conformant outside this profile.
