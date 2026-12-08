@@ -1,0 +1,220 @@
+id: alg-agility.rotation.per-alg-independent
+title: "Rotating ES384 leaves PS256's current key and kid unchanged, while both ES384 keys stay published during grace"
+requirements: [ALG-ROTATION-per-alg-independent]
+profile: alg-agility
+status: draft
+note: |
+  Local alg-agility policy (ALG-ROTATION-per-alg-independent, SHOULD only in
+  this optional profile, never attributed to an RFC): rotating one algorithm's
+  signing key does not change the current kid of any other algorithm. Reuses
+  C-09's rotation mechanics: `rotate-signing-key` (contract section 7.14,
+  --sut-config rotateSigningKey.path) rotates ES384 only and captures
+  new_kid/previous_kid. Algorithm A is ES384 (client-es384) and B is PS256
+  (client-ps256) from examples/seed-alg-agility.yaml; each ID token's header
+  kid is the current key for its pinned alg. After the rotation A must sign
+  with new_kid, B's kid must be byte-for-byte the same, B's key must still be
+  published, and A's previous_kid must remain published inside grace.
+  Draft: no SUT loads the alg-agility seed, advertises `alg-agility` and
+  `key-rotation`, or configures the rotation helper yet.
+steps:
+  - id: auth-a-before
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-rot-a-before
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_a_before: redirect.query.code
+  - id: token-a-before
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0OnRlc3Qtb25seS1lczM4NC1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_a_before}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_a_before: body.id_token
+      kid_a_before: jwt.idt_a_before.header.kid
+  - id: verify-a-before
+    use: verify-jws
+    with:
+      token: "{{idt_a_before}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_a_before}}" } }
+  - id: auth-b-before
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-ps256
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-rot-b-before
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_b_before: redirect.query.code
+  - id: token-b-before
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LXBzMjU2OnRlc3Qtb25seS1wczI1Ni1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_b_before}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_b_before: body.id_token
+      kid_b_before: jwt.idt_b_before.header.kid
+  - id: verify-b-before
+    use: verify-jws
+    with:
+      token: "{{idt_b_before}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [PS256]
+    expect: { status: 200, json: { verified: true, alg: PS256, kid: "{{kid_b_before}}" } }
+  - id: rotate-es384-only
+    use: rotate-signing-key
+    with: { alg: ES384, grace_seconds: 3600 }
+    expect: { status: 200, json: { new_kid: { $nonempty: true }, previous_kid: { $nonempty: true } } }
+    capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }
+  - id: new-kid-differs
+    assert:
+      json:
+        new_kid: { $nonempty: true, $notContains: ["{{previous_kid}}"] }
+        previous_kid: { $nonempty: true }
+        kid_a_before: "{{previous_kid}}"
+  - id: auth-a-after
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-rot-a-after
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_a_after: redirect.query.code
+  - id: token-a-after
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0OnRlc3Qtb25seS1lczM4NC1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_a_after}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_a_after: body.id_token
+      kid_a_after: jwt.idt_a_after.header.kid
+  - id: assert-a-uses-new-kid
+    assert:
+      json:
+        kid_a_after: "{{new_kid}}"
+  - id: verify-a-after
+    use: verify-jws
+    with:
+      token: "{{idt_a_after}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{new_kid}}" } }
+  - id: auth-b-after
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-ps256
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-rot-b-after
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_b_after: redirect.query.code
+  - id: token-b-after
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LXBzMjU2OnRlc3Qtb25seS1wczI1Ni1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_b_after}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_b_after: body.id_token
+      kid_b_after: jwt.idt_b_after.header.kid
+  - id: assert-b-kid-unchanged
+    assert:
+      json:
+        kid_b_before: { $nonempty: true }
+        kid_b_after: "{{kid_b_before}}"
+  - id: verify-b-after
+    use: verify-jws
+    with:
+      token: "{{idt_b_after}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [PS256]
+    expect: { status: 200, json: { verified: true, alg: PS256, kid: "{{kid_b_before}}" } }
+  - id: jwks-during-grace
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { keys: { $nonempty: true } }
+    capture:
+      jwks_text: text.body
+  - id: assert-new-es384-kid-published
+    assert:
+      json:
+        jwks_text: { $includes: "{{new_kid}}" }
+  - id: assert-previous-es384-kid-published-during-grace
+    assert:
+      json:
+        jwks_text: { $includes: "{{previous_kid}}" }
+  - id: assert-ps256-kid-still-published
+    assert:
+      json:
+        jwks_text: { $includes: "{{kid_b_before}}" }
