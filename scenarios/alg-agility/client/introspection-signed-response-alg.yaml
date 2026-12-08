@@ -9,7 +9,8 @@ note: |
   Algorithms (JWA)', for signing introspection responses. If this is
   specified, the response will be signed using JWS and the configured
   algorithm. The default, if omitted, is RS256." The seeded client-ps256
-  (examples/seed-alg-agility.yaml) pins PS256, so the response's header alg
+  (examples/seed-alg-agility.yaml) pins PS256 for both introspection and ID
+  tokens, so the response's header alg
   must be PS256, verify-jws restricted to PS256 must verify the signature and
   resolve the kid against the published JWKS. Mechanics (token exchange,
   RFC 9701 accept header, content-type assertion, verify-jws) are copied from

@@ -5,7 +5,9 @@ profile: alg-agility
 status: draft
 note: |
   Companion to alg-agility.client.id-token-signed-response-alg using the
-  client-ps256 seeded client (examples/seed-alg-agility.yaml). A server that
+  client-ps256 seeded client (examples/seed-alg-agility.yaml), which pins
+  PS256 for both id_token_signed_response_alg and
+  introspection_signed_response_alg. A server that
   ignores id_token_signed_response_alg and always signs with one algorithm
   cannot pass both scenarios. verify-jws with algs: [PS256] rejects an ES384
   (or RS256) token; the returned kid must resolve in the published JWKS.

@@ -38,6 +38,7 @@ clients:
     grant_types: [authorization_code]
     scopes: [openid, read]
     introspection_signed_response_alg: PS256
+    id_token_signed_response_alg: PS256
 users:
   - username: alice
     password: test-only-password

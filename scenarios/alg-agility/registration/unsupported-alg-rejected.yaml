@@ -15,12 +15,14 @@ note: |
   modified here. ES512 is in the D-ALG-3 algorithm set but is deliberately
   absent from the advertised list in examples/seed-alg-agility.yaml, so the
   server must not accept it: a 201 response that silently signs with RS256
-  (or any other alg) is a failure. The second step covers `none`: OIDC
-  Registration 1.0 section 2 says "The value none MUST NOT be used as the ID
-  Token alg value unless the Client uses only Response Types that return no ID
-  Token from the Authorization Endpoint", and this request declares
-  response_types: [code], which returns an ID token, so rejecting it follows
-  that MUST. Draft: no SUT exposes dynamic registration with the alg-agility
+  (or any other alg) is a failure. The second step covers `none` as the same
+  local SHOULD-level rejection: OIDC Registration 1.0 section 2 says "The value
+  none MUST NOT be used as the ID Token alg value unless the Client uses only
+  Response Types that return no ID Token from the Authorization Endpoint
+  (such as when only using the Authorization Code Flow)". Because this request
+  uses the Authorization Code Flow, the spec exception applies, so rejecting
+  `none` here is NOT an RFC MUST — it is the same optional-profile policy that
+  rejects unadvertised algs. Draft: no SUT exposes dynamic registration with the alg-agility
   seed yet; needs the registration endpoint in conformance mode.
 steps:
   - id: discovery
@@ -32,8 +34,6 @@ steps:
       json:
         id_token_signing_alg_values_supported:
           $notContains: [ES512]
-    capture:
-      metadata: text.body
   - id: unsupported-es512
     request:
       method: POST

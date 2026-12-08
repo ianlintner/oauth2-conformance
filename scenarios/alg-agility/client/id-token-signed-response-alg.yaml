@@ -13,8 +13,10 @@ note: |
   signature against the published JWKS, and the returned kid is checked
   against the JWKS by the same helper. A second scenario
   (alg-agility.client.id-token-ps256-signed-response-alg) does the same for
-  the PS256-pinned client, so a server that ignores the parameter cannot pass
-  both. Draft: no SUT loads examples/seed-alg-agility.yaml or advertises
+  the client-ps256 seeded client, which pins PS256 for both its ID token and
+  introspection responses (examples/seed-alg-agility.yaml). A server that
+  ignores id_token_signed_response_alg and always signs with one algorithm
+  cannot pass both. Draft: no SUT loads examples/seed-alg-agility.yaml or advertises
   `alg-agility` yet (R-ALG/T-ALG/G-ALG port work, harness
   --sut-config algAgility: {}).
 steps:
