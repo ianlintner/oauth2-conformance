@@ -1,0 +1,112 @@
+id: alg-agility.registration.existing-client-alg-stable
+title: "A client pinned to ES384 keeps its alg and current kid when the RS256 (default) key is rotated"
+requirements: [ALG-REG-existing-client-alg-stable]
+profile: alg-agility
+status: draft
+note: |
+  Local alg-agility policy (owner decision 2026-12-07), MUST only inside this
+  optional profile and never attributed to an RFC: "Existing registered
+  clients keep their registered signing alg across key rotation and changes
+  to server defaults; no silent switch." This is testable with current
+  helpers: rotate-signing-key (contract section 7.14, --sut-config
+  rotateSigningKey.path) rotates the server's RS256 key, while two ordinary
+  authorization-code + PKCE exchanges for the seeded client client-es384
+  (examples/seed-alg-agility.yaml) show its alg and kid are unchanged.
+  OIDC Registration 1.0 section 2 defines the parameter but does not itself
+  require stability across rotation. Draft: no SUT loads the alg-agility seed,
+  advertises `alg-agility`/`key-rotation`, or configures the rotation helper
+  yet.
+steps:
+  - id: auth-before
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-stable-before
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_before: redirect.query.code
+  - id: token-before
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0OnRlc3Qtb25seS1lczM4NC1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_before}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_before: body.id_token
+      alg_before: jwt.idt_before.header.alg
+      kid_before: jwt.idt_before.header.kid
+  - id: verify-before
+    use: verify-jws
+    with:
+      token: "{{idt_before}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_before}}" } }
+  - id: rotate-default-rs256
+    use: rotate-signing-key
+    with: { alg: RS256, grace_seconds: 3600 }
+    expect: { status: 200, json: { new_kid: { $nonempty: true }, previous_kid: { $nonempty: true } } }
+    capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }
+  - id: auth-after
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-stable-after
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_after: redirect.query.code
+  - id: token-after
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0OnRlc3Qtb25seS1lczM4NC1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_after}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_after: body.id_token
+      alg_after: jwt.idt_after.header.alg
+      kid_after: jwt.idt_after.header.kid
+  - id: verify-after
+    use: verify-jws
+    with:
+      token: "{{idt_after}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_after}}" } }
+  - id: alg-and-kid-unchanged
+    assert:
+      json:
+        alg_before: ES384
+        alg_after: "{{alg_before}}"
+        kid_after: "{{kid_before}}"

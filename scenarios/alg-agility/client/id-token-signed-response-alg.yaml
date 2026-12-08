@@ -1,0 +1,73 @@
+id: alg-agility.client.id-token-signed-response-alg
+title: "An ID token for an ES384-pinned client has alg ES384, verifies under ES384 only, and resolves its kid in the JWKS"
+requirements: [ALG-CLIENT-id-token-signed-response-alg]
+profile: alg-agility
+status: draft
+note: |
+  OIDC Registration 1.0 section 2: "id_token_signed_response_alg — OPTIONAL.
+  JWS alg algorithm REQUIRED for signing the ID Token issued to this Client."
+  The client client-es384 in examples/seed-alg-agility.yaml pins ES384; this
+  scenario reuses the oidc-basic login-and-authorize + PKCE token exchange
+  pattern. The header assertion is not sufficient on its own: verify-jws with
+  algs: [ES384] rejects any token whose header alg differs while verifying the
+  signature against the published JWKS, and the returned kid is checked
+  against the JWKS by the same helper. A second scenario
+  (alg-agility.client.id-token-ps256-signed-response-alg) does the same for
+  the client-ps256 seeded client, which pins PS256 for both its ID token and
+  introspection responses (examples/seed-alg-agility.yaml). A server that
+  ignores id_token_signed_response_alg and always signs with one algorithm
+  cannot pass both. Draft: no SUT loads examples/seed-alg-agility.yaml or advertises
+  `alg-agility` yet (R-ALG/T-ALG/G-ALG port work, harness
+  --sut-config algAgility: {}).
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-client-es384
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0OnRlc3Qtb25seS1lczM4NC1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt: body.id_token
+      id_alg: jwt.idt.header.alg
+      id_kid: jwt.idt.header.kid
+  - id: alg-is-es384
+    assert:
+      json:
+        id_alg: ES384
+        id_kid: { $nonempty: true }
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{id_kid}}" } }

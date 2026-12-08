@@ -1,0 +1,79 @@
+id: alg-agility.client.introspection-signed-response-alg
+title: "A JWT introspection response for a client pinned with introspection_signed_response_alg is signed with PS256"
+requirements: [ALG-CLIENT-introspection-signed-response-alg]
+profile: alg-agility
+status: draft
+note: |
+  RFC 9701 section 6: "introspection_signed_response_alg — OPTIONAL. 'JSON
+  Web Signature (JWS)' algorithm (alg value), as defined in 'JSON Web
+  Algorithms (JWA)', for signing introspection responses. If this is
+  specified, the response will be signed using JWS and the configured
+  algorithm. The default, if omitted, is RS256." The seeded client-ps256
+  (examples/seed-alg-agility.yaml) pins PS256 for both introspection and ID
+  tokens, so the response's header alg
+  must be PS256, verify-jws restricted to PS256 must verify the signature and
+  resolve the kid against the published JWKS. Mechanics (token exchange,
+  RFC 9701 accept header, content-type assertion, verify-jws) are copied from
+  scenarios/resource/introspection/signed-verifiable.yaml, which is not
+  modified here. Draft: no SUT loads the alg-agility seed or advertises
+  `alg-agility` yet.
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-ps256
+        redirect_uri: https://client.example/callback
+        scope: openid read
+        state: s-alg-intro
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LXBzMjU2OnRlc3Qtb25seS1wczI1Ni1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { access_token: "x" } }
+    capture:
+      at: body.access_token
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LXBzMjU2OnRlc3Qtb25seS1wczI1Ni1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\\+jwt' } }
+    capture:
+      jws: text.body
+      intro_alg: jwt.jws.header.alg
+      intro_kid: jwt.jws.header.kid
+  - id: alg-is-ps256
+    assert:
+      json:
+        intro_alg: PS256
+        intro_kid: { $nonempty: true }
+  - id: verify-introspection
+    use: verify-jws
+    with:
+      token: "{{jws}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: token-introspection+jwt
+      algs: [PS256]
+    expect: { status: 200, json: { verified: true, alg: PS256, kid: "{{intro_kid}}" } }
