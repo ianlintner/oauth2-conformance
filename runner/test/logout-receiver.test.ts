@@ -167,12 +167,16 @@ test('parseSutConfig accepts a loopback logoutReceiver and rejects non-loopback,
   await assert.rejects(parseSutConfig('logoutReceiver:\n  origin: http://127.0.0.1:8099\n  extra: 1\n', '/tmp'), /unknown key "extra"/);
 });
 
-test('capture text.body returns the raw non-JSON response text and is accepted by the scenario parser', async () => {
+test('capture text.body returns raw non-JSON text or a serialized JSON body, and is accepted by the scenario parser', async () => {
   const { captureValue } = await import('../src/compare.js');
   const { parseScenario } = await import('../src/scenario.js');
   const page = '<iframe src="https://rp.example/fc"></iframe>';
   assert.equal(captureValue('text.body', { status: 200, headers: {}, body: undefined, text: page }), page);
-  assert.equal(captureValue('text.body', { status: 200, headers: {}, body: {} }), undefined);
+  // Parsed JSON bodies have no raw text; serialize them so check-alg-jwks can
+  // consume a captured discovery/JWKS document as a JSON string.
+  assert.equal(captureValue('text.body', { status: 200, headers: {}, body: {} }), '{}');
+  assert.equal(captureValue('text.body', { status: 200, headers: {}, body: { keys: [{ kid: 'k' }] } }), '{"keys":[{"kid":"k"}]}');
+  assert.equal(captureValue('text.body', { status: 200, headers: {}, body: undefined }), undefined);
   const scenario = parseScenario({
     id: 'x.y.z', title: 't', requirements: ['R-1'], profile: 'oidc-basic', status: 'draft',
     steps: [{ id: 's', request: { method: 'GET', path: '/p' }, expect: { status: 200 }, capture: { page: 'text.body' } }],

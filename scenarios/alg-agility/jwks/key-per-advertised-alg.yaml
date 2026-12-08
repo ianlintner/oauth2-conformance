@@ -1,0 +1,35 @@
+id: alg-agility.jwks.key-per-advertised-alg
+title: "Every advertised signing alg has a current keyed JWK in the published set"
+requirements: [ALG-JWKS-key-per-advertised-alg]
+profile: alg-agility
+status: draft
+note: |
+  RFC 7517 sections 4.2/4.4/4.5 require no one-key-per-alg correlation; the
+  correlation with kid/alg/use is local profile policy at SHOULD. Draft: no
+  SUT advertises the `alg-agility` capability or loads
+  examples/seed-alg-agility.yaml yet (R-ALG/T-ALG/G-ALG port work is a
+  follow-up). Needs a SUT advertising `alg-agility` and the harness
+  `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks`.
+  The helper checks the ID-token list and, when advertised, the RFC 9701
+  introspection list; each asymmetric alg must have a compatible keyed JWK.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      metadata: text.body
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { keys: { $nonempty: true } } }
+    capture:
+      jwks: text.body
+  - id: cross-check
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks}}"
+    expect: { status: 200, json: { checked: true } }
