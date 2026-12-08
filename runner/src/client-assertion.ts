@@ -16,13 +16,17 @@
  *   `omit`/missing-exp negative case is expressible). `iat` is always present.
  * - `jti`: literal override; otherwise a fresh random UUID each call.
  * - `alg`: header alg override (default `ES256`).
+ * - `key_kty`: `EC` (default) or `RSA`: the actual key type used to sign.
+ *   With `alg: ES256, key_kty: RSA` the header deliberately disagrees with
+ *   the JWK's key type, for the `ALG-VERIFY-alg-kty-mismatch-rejected` negative.
+ *   The returned `jwk` always carries the public side of the signing key.
  * - `tamper`: `bad_sig` (flip the signature), or `alg_none` (alg:none, empty sig).
  * - `omit`: claims to drop, from `iss`, `sub`, `aud`, `exp`, `jti`, `iat`.
  */
 
 import { randomUUID } from 'node:crypto';
 import { interpolate } from './scenario.js';
-import { b64url, loadSigningKey, signEs256 } from './signing-key.js';
+import { b64url, loadRsaSigningKey, loadSigningKey, signEs256, signRs256 } from './signing-key.js';
 import type { HelperContext } from './runner.js';
 
 const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'jti', 'iat'] as const;
@@ -47,7 +51,11 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
   }
 
   const kid = str(context, 'kid') ?? 'client-assertion';
-  const { privateKey, publicJwk } = loadSigningKey(context.scope, kid);
+  const keyKty = with_.key_kty ?? 'EC';
+  if (keyKty !== 'EC' && keyKty !== 'RSA') throw new Error('client-assertion: with.key_kty must be EC or RSA');
+  const { privateKey, publicJwk } = keyKty === 'RSA'
+    ? loadRsaSigningKey(context.scope, kid)
+    : loadSigningKey(context.scope, kid);
 
   const exp = with_.exp;
   if (exp !== undefined && (typeof exp !== 'number' || !Number.isFinite(exp))) {
@@ -66,7 +74,7 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
   for (const name of omit as string[]) delete claims[name];
 
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(claims))}`;
-  let signature = signEs256(privateKey, signingInput);
+  let signature = keyKty === 'RSA' ? signRs256(privateKey, signingInput) : signEs256(privateKey, signingInput);
   if (tamper === 'alg_none') {
     header.alg = 'none';
     delete header.jwk;

@@ -45,3 +45,30 @@ export function b64url(value: string | Buffer): string {
 export function signEs256(privateKey: KeyObject, signingInput: string): string {
   return b64url(sign('sha256', Buffer.from(signingInput), { key: privateKey, dsaEncoding: 'ieee-p1363' }));
 }
+
+/**
+ * Load (or create) an RSA test key for a named slot. Key material is ephemeral
+ * and runner-side only; the public JWK subset is returned for the helper body.
+ * 2048 bits is sufficient for a runner-side fixture — the SUT's own signing
+ * keys' 3072-bit policy (contract section 2d) does not apply to client keys.
+ */
+export function loadRsaSigningKey(scope: Map<string, string>, kid: string): SigningKey {
+  const slot = `__rsa_signing_key:${kid}`;
+  let stored = scope.get(slot);
+  if (stored === undefined) {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
+    scope.set(slot, stored);
+  }
+  const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey;
+  const { kty, n, e } = privateJwk;
+  return {
+    privateKey: createPrivateKey({ key: privateJwk, format: 'jwk' }),
+    publicJwk: { kty: kty ?? '', n: n ?? '', e: e ?? '' },
+  };
+}
+
+/** Sign a signing input with the given RSA private key (RS256). */
+export function signRs256(privateKey: KeyObject, signingInput: string): string {
+  return b64url(sign('sha256', Buffer.from(signingInput), { key: privateKey }));
+}
