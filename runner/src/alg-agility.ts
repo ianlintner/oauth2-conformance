@@ -10,7 +10,10 @@
  * with: metadata (object or JSON string, supports {{var}}), jwks (object or
  * JSON string, supports {{var}}), algs (optional list of metadata member
  * names to check; defaults to id_token_signing_alg_values_supported and
- * introspection_signing_alg_values_supported).
+ * introspection_signing_alg_values_supported). By default the introspection
+ * member is OPTIONAL (RFC 9701 7): when absent from metadata it is skipped,
+ * but if present it must be a nonempty string array. Use with.algs when a
+ * member is mandatory for the scenario.
  */
 import { interpolate } from './scenario.js';
 import type { HelperContext } from './runner.js';
@@ -28,7 +31,8 @@ const ALG_KEYS: Record<AlgName, KeySpec> = {
   RS256: { kty: 'RSA' }, RS384: { kty: 'RSA' }, RS512: { kty: 'RSA' },
   PS256: { kty: 'RSA' }, PS384: { kty: 'RSA' }, PS512: { kty: 'RSA' },
   ES256: { kty: 'EC', crv: 'P-256' }, ES384: { kty: 'EC', crv: 'P-384' }, ES512: { kty: 'EC', crv: 'P-521' },
-  EdDSA: { kty: 'OKP', crv: 'Ed25519' },
+  // RFC 8037: EdDSA may use either Ed25519 or Ed448; ED_CURVES decides below.
+  EdDSA: { kty: 'OKP' },
 };
 
 const DEFAULT_MEMBERS = ['id_token_signing_alg_values_supported', 'introspection_signing_alg_values_supported'];
@@ -38,40 +42,57 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** True when a JWK can sign with `alg`; `alg`/`use` when present must agree. */
-export function keyCompatibleWithAlg(jwk: unknown, alg: AlgName): boolean {
-  if (!isObject(jwk)) return false;
-  if (typeof jwk.kid !== 'string' || jwk.kid === '') return false;
+/** True when the key material (`kty`/`crv`/`alg`) can sign with `alg`. */
+function keyMaterialCompatibleWithAlg(jwk: Record<string, unknown>, alg: AlgName): boolean {
   const spec = ALG_KEYS[alg];
   if (jwk.kty !== spec.kty) return false;
   if (typeof jwk.alg === 'string' && jwk.alg !== alg) return false;
-  if (jwk.use !== undefined && jwk.use !== 'sig') return false;
   if (spec.crv !== undefined && jwk.crv !== spec.crv) return false;
   if (spec.kty === 'OKP' && (typeof jwk.crv !== 'string' || !ED_CURVES.includes(jwk.crv))) return false;
   return true;
 }
 
+/** True when a JWK can sign with `alg` and is published with a usable kid. */
+export function keyCompatibleWithAlg(jwk: unknown, alg: AlgName): boolean {
+  if (!isObject(jwk)) return false;
+  if (typeof jwk.kid !== 'string' || jwk.kid === '') return false;
+  if (jwk.use !== undefined && jwk.use !== 'sig') return false;
+  return keyMaterialCompatibleWithAlg(jwk, alg);
+}
+
 /**
- * Consistency of a JWK's own `alg` with `kty`/`crv`, independent of metadata.
- * A missing `alg` is allowed (RFC 7517 marks it OPTIONAL); a present `alg`
- * must be a D-ALG-3 asymmetric value compatible with the key material.
+ * Consistency of a key material's own `alg` with `kty`/`crv` (RFC 7517 4.4,
+ * RFC 7518 3.1 table, RFC 8037). Only JWS signing algs are in scope: an
+ * encryption key (e.g. `alg: RSA-OAEP`, `use: enc`) or a symmetric key is not
+ * a signing-alg claim and is left alone. `use`/`kid` are OPTIONAL and are not
+ * required here; the advertised-alg loop below checks keyed JWKs separately.
+ * A missing `alg` is allowed (RFC 7517 marks it OPTIONAL); a present JWS
+ * signing `alg` must be a D-ALG-3 value compatible with the key material.
  */
 export function jwkAlgConsistent(jwk: unknown): boolean {
   if (!isObject(jwk)) return false;
   if (typeof jwk.kty !== 'string' || jwk.kty === '') return false;
   if (jwk.alg === undefined) return true;
   if (typeof jwk.alg !== 'string') return false;
-  if (!ASYMMETRIC_ALGS.includes(jwk.alg as AlgName)) return false;
-  return keyCompatibleWithAlg(jwk, jwk.alg as AlgName);
+  if (!ASYMMETRIC_ALGS.includes(jwk.alg as AlgName)) return true;
+  return keyMaterialCompatibleWithAlg(jwk, jwk.alg as AlgName);
 }
 
 /**
  * Return every reason the metadata/JWKS pair fails the profile checks.
  * Empty output means the pair passes. Missing metadata, an empty JWKS, an
- * empty set of advertised asymmetric algs, or a required member that is not
- * an array of strings are all failures (no vacuous pass).
+ * empty set of advertised asymmetric algs, a required member that is not a
+ * nonempty array of strings, or a member passed as optional that is present
+ * but empty are all failures (no vacuous pass). Optional members (by default
+ * the RFC 9701 7 introspection member) that are absent are skipped; pass an
+ * explicit empty fourth argument when every member must be present.
  */
-export function algJwksProblems(metadata: unknown, jwks: unknown, members: string[] = DEFAULT_MEMBERS): string[] {
+export function algJwksProblems(
+  metadata: unknown,
+  jwks: unknown,
+  members: string[] = DEFAULT_MEMBERS,
+  optionalMembers: string[] = DEFAULT_MEMBERS.slice(1),
+): string[] {
   const problems: string[] = [];
   if (!isObject(metadata)) return ['metadata is missing or not a JSON object'];
   if (!isObject(jwks) || !Array.isArray(jwks.keys)) return ['JWKS is missing or has no keys array'];
@@ -84,16 +105,20 @@ export function algJwksProblems(metadata: unknown, jwks: unknown, members: strin
   }
 
   const advertised = new Set<string>();
+  let presentMembers = 0;
   for (const member of members) {
     const value = metadata[member];
+    if (value === undefined && optionalMembers.includes(member)) continue;
     if (!Array.isArray(value) || value.length === 0 || !value.every((v) => typeof v === 'string' && v !== '')) {
       problems.push(`metadata member ${member} is missing or not a nonempty string array`);
       continue;
     }
+    presentMembers += 1;
     for (const alg of value as string[]) {
       if (ASYMMETRIC_ALGS.includes(alg as AlgName)) advertised.add(alg);
     }
   }
+  if (presentMembers === 0) problems.push('no advertised signing alg members were present');
   if (advertised.size === 0) problems.push('no asymmetric signing algs were advertised');
   for (const alg of [...advertised].sort()) {
     if (!keys.some((key) => keyCompatibleWithAlg(key, alg as AlgName))) {
@@ -128,8 +153,14 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
   if (rawMembers !== undefined && (!Array.isArray(rawMembers) || rawMembers.length === 0 || !rawMembers.every((v) => typeof v === 'string' && v !== ''))) {
     throw new Error('check-alg-jwks: with.algs must be a nonempty string array of metadata member names');
   }
-  const members = rawMembers === undefined ? DEFAULT_MEMBERS : rawMembers as string[];
-  const problems = algJwksProblems(metadata, jwks, members);
+  const explicit = rawMembers !== undefined;
+  const members = explicit ? rawMembers as string[] : DEFAULT_MEMBERS;
+  // RFC 9701 7 marks introspection_signing_alg_values_supported OPTIONAL;
+  // an OP without JWT introspection is not a failure by default. Explicit
+  // with.algs requests are all mandatory.
+  const problems = explicit
+    ? algJwksProblems(metadata, jwks, members, [])
+    : algJwksProblems(metadata, jwks, members);
   if (problems.length > 0) throw new Error(`check-alg-jwks: ${problems.join('; ')}`);
   return {
     status: 200,

@@ -73,7 +73,8 @@ test('a JWK alg inconsistent with kty/crv is rejected', () => {
   assert.equal(jwkAlgConsistent(bad.keys[0]), false);
   assert.ok(algJwksProblems(metadata, bad).some((p) => p.includes('inconsistent')));
   assert.equal(jwkAlgConsistent({ kty: 'EC', crv: 'P-256' }), true, 'omitted alg stays allowed (RFC 7517 4.4)');
-  assert.equal(jwkAlgConsistent({ kty: 'RSA', alg: 'HS256' }), false);
+  assert.equal(jwkAlgConsistent({ kty: 'oct', alg: 'HS256' }), true, 'a symmetric alg is not a JWS signing-alg claim');
+  assert.equal(jwkAlgConsistent({ kty: 'EC', crv: 'P-256', alg: 'PS256' }), false, 'EC/PS mismatch is rejected');
 });
 
 test('the matcher cannot pass vacuously: empty/missing JWKS, missing metadata, empty algs', async () => {
@@ -125,6 +126,42 @@ test('seed schema accepts the alg-agility fixture and existing seeds', async () 
     const seed = parseYaml(await readFile(path.join(repoRoot, 'examples', name), 'utf8'));
     assert.equal(valid(seed), true, `${name} stays schema-valid: ${ajv.errorsText(valid.errors)}`);
   }
+});
+
+test('Ed448 OKP keys satisfy advertised EdDSA (RFC 8037 3.1)', () => {
+  const { publicKey } = generateKeyPairSync('ed448');
+  const ed448 = { ...publicKey.export({ format: 'jwk' }), kid: 'k-ed448', alg: 'EdDSA', use: 'sig' } as Record<string, unknown>;
+  assert.equal(ed448.crv, 'Ed448');
+  assert.equal(keyCompatibleWithAlg(ed448, 'EdDSA'), true);
+  assert.equal(jwkAlgConsistent(ed448), true);
+  const eddsaJwks = { keys: jwks.keys.filter((key) => key.alg !== 'EdDSA').concat(ed448) };
+  assert.deepEqual(algJwksProblems(metadata, eddsaJwks), []);
+});
+
+test('encryption keys and kid-less JWKs do not fail the kty/crv consistency check', () => {
+  const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const enc = { ...publicKey.export({ format: 'jwk' }), kid: 'k-enc', alg: 'RSA-OAEP-256', use: 'enc' };
+  assert.equal(jwkAlgConsistent(enc), true, 'an encryption alg is not a signing-alg claim');
+  assert.equal(jwkAlgConsistent({ kty: 'oct', alg: 'A128GCM' }), true, 'symmetric keys are out of scope');
+  const noKid = { kty: 'RSA', n: 'abc', alg: 'PS256' };
+  assert.equal(jwkAlgConsistent(noKid), true, 'kid/use are OPTIONAL in RFC 7517');
+  assert.equal(keyCompatibleWithAlg(noKid, 'PS256'), false, 'but it cannot satisfy an advertised alg');
+  const withEnc = { keys: [...jwks.keys, enc, noKid] };
+  assert.deepEqual(algJwksProblems(metadata, withEnc), []);
+});
+
+test('an OP without JWT introspection passes by default, but explicit requests stay mandatory', async () => {
+  const noIntrospection = { id_token_signing_alg_values_supported: metadata.id_token_signing_alg_values_supported };
+  assert.deepEqual(algJwksProblems(noIntrospection, jwks), []);
+  const result = await checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks }));
+  assert.equal(result.status, 200);
+  assert.ok(algJwksProblems(noIntrospection, jwks, ['introspection_signing_alg_values_supported'], []).length > 0);
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks, algs: ['introspection_signing_alg_values_supported'] })),
+    /introspection_signing_alg_values_supported/,
+  );
+  const emptyIntrospection = { ...noIntrospection, introspection_signing_alg_values_supported: [] };
+  assert.ok(algJwksProblems(emptyIntrospection, jwks).length > 0, 'advertised-but-empty still fails by default');
 });
 
 test('seed schema rejects none/HS* per-client algs and unsupported signingKeys algs', async () => {
