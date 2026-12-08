@@ -117,9 +117,9 @@ The `alg-agility` profile is an OPTIONAL contract v1.1 track. It does not change
 |---|---|---|---|
 | RFC 7517 4.4 / 4.2 / 4.5; OIDC Discovery 3 | `ALG-JWKS-key-per-advertised-alg` | SHOULD | One current key per advertised asymmetric alg; `kid`/`alg`/`use: sig`. Correlation is local policy at SHOULD. |
 | OIDC Discovery 3; RFC 9701 7 | `ALG-METADATA-advertised-algs-issuable` | MUST | Advertise only issuable algs; RS256 must be included per Discovery; no `none`/HS* alongside asymmetric keys (local interpretation). |
-| RFC 7518 3.1 table; RFC 8725 3.1 | `ALG-JWKS-alg-matches-kty` | MUST | RSA for RS*/PS*, EC P-256/P-384/P-521 for ES256/384/512, OKP Ed25519/Ed448 for EdDSA. |
+| RFC 7518 3.1 table, 3.3/3.4/3.5; RFC 8037 2/3.1; RFC 8725 3.1 | `ALG-JWKS-alg-matches-kty` | MUST | Alg-to-kty/crv mapping is paraphrased from RFC 7518 §3.3/§3.4/§3.5 (RSA, EC P-256/P-384/P-521) and RFC 8037 §2/§3.1 (OKP Ed25519/Ed448 for EdDSA), not a quote from RFC 7518 §3.1 Table 1. |
 | RFC 8725 3.1 | `ALG-VERIFY-alg-kty-mismatch-rejected` | MUST | Cross-asymmetric mismatch (e.g. ES256 header with RSA JWK); distinct from `RFC8725-3.1-key-algorithm-confusion` (HS-with-public-key). |
-| OIDC Registration 2; OIDC Core 2 | `ALG-CLIENT-id-token-signed-response-alg` | MUST | ID token uses the client's registered `id_token_signed_response_alg`; `kid` resolves in JWKS. |
+| OIDC Registration 2; OIDC Core 3.1.3.7 | `ALG-CLIENT-id-token-signed-response-alg` | MUST | ID token uses the client's registered `id_token_signed_response_alg`; `kid` (RFC 7517 §4.5) resolves in JWKS. |
 | RFC 9701 6 | `ALG-CLIENT-introspection-signed-response-alg` | MUST | JWT introspection response uses the registered `introspection_signed_response_alg`. |
 | RFC 7591 3.2.2; OIDC Registration 3.3 | `ALG-REG-unsupported-alg-rejected` | SHOULD | Unsupported alg gets `invalid_client_metadata` (RFC permits substitution, hence SHOULD). Error *shape* stays `RFC7591-3.2.2-reg-error-format`. |
 | Local alg-agility policy | `ALG-REG-existing-client-alg-stable` | MUST | No silent alg switch for existing clients across rotation/default changes. |
