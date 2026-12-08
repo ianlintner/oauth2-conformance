@@ -18,6 +18,7 @@ Each milestone is one contract profile. The same milestone names exist on GitHub
 | v0.8 resource | `resource` | RFC 8707 resource indicators, RFC 9728 protected resource metadata, RFC 9701 JWT introspection responses, RFC 9470 step-up authentication; protected-resource registry and step-up SUT capabilities (contract §7.11–7.13) | resource-server compliance tests |
 | v0.9 hardening | `hardening` | RFC 8725 JWT BCP, RFC 9207 mix-up defence (RFC 9700 §4.4), JWKS key publication/rotation, coverage holes and RSA key-strength policy; optional `key-rotation` capability (§7.14) | security/JWT and mix-up compliance tests |
 | v1.0 parity | all | All profiles stable; all four implementations pass with only reviewed deviations; behavioral gates adopted from the research spike (model-based, concurrency, differential) | — |
+| v1.1 signing agility | optional `alg-agility` | C-ALG: one key per advertised asymmetric alg, advertised algs issuable, per-client signing alg (`id_token_signed_response_alg`, RFC 9701 §6), key-type-bound verification, per-alg rotation, classical fallback and RSA-3072 local policy; C-PQ ships in the same contract release | — |
 
 Out of contract scope (implementation choices, not wire behavior): storage engine choice (Postgres/Mongo/SQLite), tracing backend, UI look and feel. Ports may differ there freely.
 
