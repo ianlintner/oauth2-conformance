@@ -1,0 +1,60 @@
+id: alg-agility.registration.unsupported-alg-rejected
+title: "Dynamic registration with an unadvertised signing alg returns 400 invalid_client_metadata instead of substituting a default"
+requirements: [ALG-REG-unsupported-alg-rejected]
+profile: alg-agility
+status: draft
+note: |
+  RFC 7591 section 3.2.2: "invalid_client_metadata — The value of one of the
+  client metadata fields is invalid and the server has rejected this request.
+  Note that an authorization server MAY choose to substitute a valid value for
+  any requested parameter of a client's metadata." Because substitution is
+  explicitly permitted, rejecting an unsupported alg is a SHOULD-level local
+  choice inside this optional profile (not an RFC MUST). The registration
+  request shape is copied from the extended-grants DCR scenarios
+  (scenarios/extended-grants/registration/json-post.yaml), which are not
+  modified here. ES512 is in the D-ALG-3 algorithm set but is deliberately
+  absent from the advertised list in examples/seed-alg-agility.yaml, so the
+  server must not accept it: a 201 response that silently signs with RS256
+  (or any other alg) is a failure. The second step covers `none`: OIDC
+  Registration 1.0 section 2 says "The value none MUST NOT be used as the ID
+  Token alg value unless the Client uses only Response Types that return no ID
+  Token from the Authorization Endpoint", and this request declares
+  response_types: [code], which returns an ID token, so rejecting it follows
+  that MUST. Draft: no SUT exposes dynamic registration with the alg-agility
+  seed yet; needs the registration endpoint in conformance mode.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        id_token_signing_alg_values_supported:
+          $notContains: [ES512]
+    capture:
+      metadata: text.body
+  - id: unsupported-es512
+    request:
+      method: POST
+      path: /connect/register
+      json:
+        redirect_uris: ["https://client.example/dyn-alg"]
+        client_name: conformance-alg-unsupported
+        token_endpoint_auth_method: client_secret_basic
+        grant_types: [authorization_code]
+        response_types: [code]
+        id_token_signed_response_alg: ES512
+    expect: { status: 400, json: { error: invalid_client_metadata } }
+  - id: none-with-code-response-type
+    request:
+      method: POST
+      path: /connect/register
+      json:
+        redirect_uris: ["https://client.example/dyn-none"]
+        client_name: conformance-alg-none
+        token_endpoint_auth_method: client_secret_basic
+        grant_types: [authorization_code]
+        response_types: [code]
+        id_token_signed_response_alg: none
+    expect: { status: 400, json: { error: invalid_client_metadata } }
