@@ -1,0 +1,35 @@
+id: alg-agility.jwks.classical-fallback-published
+title: "A classical ES384 (or RSA-3072) fallback key is published in the JWKS"
+requirements: [ALG-JWKS-classical-fallback-published]
+profile: alg-agility
+status: draft
+note: |
+  Local alg-agility policy (owner decision 2026-12-07), SHOULD inside this
+  optional profile and never attributed to an RFC: "A classical fallback key
+  -- ES384, or RSA at least 3072 bits -- is always published alongside any
+  non-classical key." Draft: no SUT loads examples/seed-alg-agility.yaml or
+  advertises `alg-agility` yet; needs that capability and harness
+  `algAgility: {}` for check-alg-jwks. This scenario exercises the ES384 arm
+  with the runner's existing $hasKeyType matcher (an EC key) and checks the
+  exact crv/alg consistency through check-alg-jwks against a synthetic
+  metadata object advertising ES384. The alternative RSA-3072 arm is
+  exercised with $rsaModulusBitsAtLeast by
+  alg-agility.key.rsa-3072-new-keys; the runner has no disjunctive body
+  matcher, so a single scenario cannot express the OR.
+steps:
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $hasKeyType: [EC] }
+    capture:
+      jwks: text.body
+  - id: es384-fallback
+    use: check-alg-jwks
+    with:
+      metadata: { id_token_signing_alg_values_supported: [ES384] }
+      jwks: "{{jwks}}"
+      algs: [id_token_signing_alg_values_supported]
+    expect: { status: 200, json: { checked: true } }
