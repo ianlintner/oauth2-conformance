@@ -1,0 +1,122 @@
+id: alg-agility.metadata.advertised-algs-issuable
+title: "Issued ID token, JWT access token and introspection JWT use advertised signing algs"
+requirements: [ALG-METADATA-advertised-algs-issuable]
+profile: alg-agility
+status: draft
+note: |
+  OIDC Discovery section 3 requires id_token_signing_alg_values_supported to
+  list the algs the OP supports (including RS256); RFC 9701 section 7 defines
+  the optional introspection_signing_alg_values_supported member. This checks
+  three things: each issued header alg is in the advertised set, and the
+  signature verifies against the published JWKS with verify-jws restricted to
+  that set. The D-ALG-3 set advertised by examples/seed-alg-agility.yaml is
+  RS256/PS256/ES256/ES384/EdDSA, so the with.algs allow-list below is exactly
+  that advertised list; the ID-token list is asserted directly from the live
+  metadata capture. The JWT access token and introspection JWT are compared
+  with the same advertised set (there is no separate metadata member for
+  access-token algs; per-client selection is ticket 4 and out of scope).
+  Introspection steps copy scenarios/resource/introspection/signed-verifiable.yaml
+  (which is not modified here) and apply when the SUT advertises JWT
+  introspection, as the seed client client-ps256 does. Draft: no SUT loads the
+  alg-agility seed or advertises the capability yet; needs R-ALG/T-ALG/G-ALG
+  port work and harness --sut-config algAgility: {}.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      metadata: text.body
+      metadata_at: text.body
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-alg-metadata
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0OnRlc3Qtb25seS1lczM4NC1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json:
+        id_token: "x"
+        access_token: "x"
+    capture:
+      idt: body.id_token
+      at: body.access_token
+      id_alg: jwt.idt.header.alg
+      at_alg: jwt.at.header.alg
+  - id: algs-advertised
+    assert:
+      json:
+        metadata:
+          id_token_signing_alg_values_supported: { $contains: "{{id_alg}}" }
+  - id: at-alg-advertised
+    assert:
+      json:
+        metadata_at:
+          id_token_signing_alg_values_supported: { $contains: "{{at_alg}}" }
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [RS256, PS256, ES256, ES384, EdDSA]
+    expect: { status: 200, json: { verified: true } }
+  - id: verify-access-token
+    use: verify-jws
+    with:
+      token: "{{at}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: at+jwt
+      algs: [RS256, PS256, ES256, ES384, EdDSA]
+    expect: { status: 200, json: { verified: true } }
+  - id: introspect
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers:
+        authorization: "Basic Y2xpZW50LXBzMjU2OnRlc3Qtb25seS1wczI1Ni1zZWNyZXQ="
+        accept: application/token-introspection+jwt
+      form: { token: "{{at}}" }
+    expect:
+      status: 200
+      headers: { content-type: { $regex: '^application/token-introspection\+jwt' } }
+    capture:
+      intro: text.body
+      intro_alg: jwt.intro.header.alg
+  - id: intro-alg-advertised
+    assert:
+      json:
+        metadata:
+          introspection_signing_alg_values_supported: { $contains: "{{intro_alg}}" }
+  - id: verify-introspection
+    use: verify-jws
+    with:
+      token: "{{intro}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: token-introspection+jwt
+      algs: [RS256, PS256, ES256, ES384, EdDSA]
+    expect: { status: 200, json: { verified: true } }

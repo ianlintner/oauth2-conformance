@@ -92,6 +92,8 @@ export interface SutRuntime {
   stepUpProtectedResource?: { path: string };
   /** Harness-supplied `key-rotation` control endpoint (contract section 7.14). */
   rotateSigningKey?: { path: string };
+  /** Presence enables the `check-alg-jwks` helper (contract section 7.15); no companion fields. */
+  algAgility?: Record<string, never>;
 }
 
 /** RFC 8705 `x5t#S256`: base64url SHA-256 of the DER certificate, no padding. */
@@ -105,7 +107,7 @@ export function x5tS256(pem: string): string {
   return createHash('sha256').update(der).digest('base64url');
 }
 
-const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey'];
+const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility'];
 
 /** Prometheus exposition identifier grammars (metric family vs label name). */
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -281,6 +283,11 @@ export async function parseSutConfig(text: string, baseDir: string): Promise<Sut
       throw new TypeError('rotateSigningKey.path must start with a single /');
     }
     out.rotateSigningKey = { path: keyPath };
+  }
+
+  if (root.algAgility !== undefined) {
+    exactKeys(obj(root.algAgility, 'algAgility'), [], 'algAgility');
+    out.algAgility = {};
   }
   return out;
 }

@@ -23,6 +23,7 @@ import { requestObject } from './request-object.js';
 import { prometheusSample } from './prometheus.js';
 import { deviceVerify, loginAndAuthorize, logout } from './helpers.js';
 import { verifyJws } from './verify-jws.js';
+import { checkAlgJwks } from './alg-agility.js';
 import { sleep } from './sleep.js';
 import { advanceClock, dpopNonceMode, mockIdpAuthorize, mtlsRequest, requestOnInstance, rotateSigningKey, stepUpProtectedResource, storageFault, sutRestart, x5tThumbprint } from './sut-helpers.js';
 import { parseSutConfig } from './sut-runtime.js';
@@ -249,6 +250,7 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
         'frontchannel-capture': frontchannelCapture,
         'prometheus-sample': prometheusSample,
         'verify-jws': verifyJws,
+        'check-alg-jwks': checkAlgJwks,
         'sleep': sleep,
       },
       ...(sut !== undefined ? { sut } : {}),
