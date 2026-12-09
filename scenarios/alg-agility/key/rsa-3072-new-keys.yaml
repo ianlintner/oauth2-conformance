@@ -2,7 +2,7 @@ id: alg-agility.key.rsa-3072-new-keys
 title: "Newly generated RSA signing keys use at least 3072-bit moduli"
 requirements: [ALG-KEY-rsa-3072-new-keys]
 profile: alg-agility
-status: draft
+status: reference-deviation
 note: |
   Local alg-agility policy at MUST inside this OPTIONAL profile (owner
   decision 2026-12-07; V1-RELEASE-PLAN D6), never attributed to an RFC:
@@ -13,6 +13,9 @@ note: |
   needs a SUT that provisions the seed's signing keys at >= 3072 bits.
   $rsaModulusBitsAtLeast decodes each published RSA modulus and ignores
   EC/OKP keys.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: generated RSA signing
+  key is 2048 bits, below this optional profile's local 3072-bit MUST (V1-RELEASE-PLAN
+  D6). Real key-generation gap owned by R-ALG; the RFC 8725 2048-bit floor is unchanged.
 steps:
   - id: jwks
     request:

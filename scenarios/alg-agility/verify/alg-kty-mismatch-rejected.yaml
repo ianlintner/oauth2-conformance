@@ -17,8 +17,18 @@ note: |
   alg disagree with the signing key. Draft: needs a SUT that applies the
   alg-agility seed and validates client-assertion alg against JWK kty/crv;
   no port advertises `alg-agility` yet. A 401 with an untrusted-key cause
-  alone would not isolate alg/kty validation, so promotion needs a real run
-  showing the mismatch is the rejection reason.
+  alone would not isolate alg/kty validation. On Rust reference
+  024a2f959547f7a223c1b2c4ea15ff8d6389778c this scenario returns 401
+  invalid_client, but the runner generates a fresh RSA signing key that the
+  server has never seen: every server that verifies signatures rejects the
+  assertion regardless of whether it checks alg against kty. The control
+  hardening.jwt-bcp.header-key-injection also expects 401 from a throwaway
+  key, so it is not a positive control. Promotion to stable was withdrawn:
+  no scenario in this repository authenticates client-jwt successfully, and
+  a real run showing the mismatch is the rejection reason (a registered RSA
+  JWK with an ES256 header, or a seeded key whose private half the runner
+  holds, plus a 200 assertion control) is required first. No requirement
+  level or assertion was weakened.
 steps:
   - id: discovery
     request:

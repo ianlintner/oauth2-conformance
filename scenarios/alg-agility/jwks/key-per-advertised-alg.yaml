@@ -2,7 +2,7 @@ id: alg-agility.jwks.key-per-advertised-alg
 title: "Every advertised signing alg has a current keyed JWK in the published set"
 requirements: [ALG-JWKS-key-per-advertised-alg]
 profile: alg-agility
-status: draft
+status: reference-deviation
 note: |
   RFC 7517 sections 4.2/4.4/4.5 require no one-key-per-alg correlation; the
   correlation with kid/alg/use is local profile policy at SHOULD. Draft: no
@@ -12,6 +12,10 @@ note: |
   `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks`.
   The helper checks the ID-token list and, when advertised, the RFC 9701
   introspection list; each asymmetric alg must have a compatible keyed JWK.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: check-alg-jwks
+  reports 'no asymmetric signing algs were advertised' because Discovery lists only HS256
+  while the published JWKS contains one RSA 2048 key. Real metadata/JWKS gap owned by
+  R-ALG.
 steps:
   - id: discovery
     request:
