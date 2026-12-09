@@ -1,6 +1,6 @@
 # Signing-algorithm agility coverage (optional `alg-agility` profile, C-ALG)
 
-Scenarios validated in this record live in `scenarios/alg-agility/{client,jwks,key,metadata,registration,rotation,verify}/` (12 scenarios: 1 `stable`, 4 `reference-deviation`, 7 `draft`). Requirements live in `requirements/signing-alg-agility.yaml`; the profile manifest is `profiles/alg-agility.yaml`; the harness seed fixture is `examples/seed-alg-agility.yaml`. This is the contract-side validation record; it does not claim that any port implements or claims the profile. Profile-wide totals come from the generated [`docs/STATUS.md`](STATUS.md).
+Scenarios validated in this record live in `scenarios/alg-agility/{client,jwks,key,metadata,registration,rotation,verify}/` (12 scenarios: 0 `stable`, 4 `reference-deviation`, 8 `draft`). Requirements live in `requirements/signing-alg-agility.yaml`; the profile manifest is `profiles/alg-agility.yaml`; the harness seed fixture is `examples/seed-alg-agility.yaml`. This is the contract-side validation record; it does not claim that any port implements or claims the profile. Profile-wide totals come from the generated [`docs/STATUS.md`](STATUS.md).
 
 ## Pinned references and commands
 
@@ -16,21 +16,23 @@ The checked-in `examples/seed.yaml` carries fields introduced after this Rust SH
 
 | Command (from `runner/`) | Exit code | Result |
 |---|---|---|
-| `pnpm conformance run --base-url http://127.0.0.1:18083 --scenarios ../scenarios/alg-agility --profile alg-agility --implementation rust-oauth2-server --sut-config "$D/sut-alg.yaml" --report "$D/alg-rust.json"` (`sut-alg.yaml`: `algAgility: {}`) | **1** | 12 executed, **1 pass, 0 fail, 11 deferred** (`verdict=fail`; the runner exits 1 when any scenario defers) |
-| Same command without `--sut-config` (`--report "$D/alg-rust-no-config.json"`) | **1** | 12 executed, 1 pass, 0 fail, 11 deferred — identical outcomes; the `algAgility: {}` config alone cannot pass a scenario |
-| Same command after the status promotion (`--report "$D/alg-rust-final.json"`) | **0** | 12 executed, 1 pass, 0 fail, 11 deferred, `verdict=pass` — the four `reference-deviation` scenarios are expected deferrals, so only the seven drafts keep the profile below a full pass |
+| `pnpm conformance run --base-url http://127.0.0.1:18083 --scenarios ../scenarios/alg-agility --profile alg-agility --implementation rust-oauth2-server --sut-config "$D/sut-alg.yaml" --report "$D/alg-rust.json"` (`sut-alg.yaml`: `algAgility: {}`) | **1** | 12 executed, **0 pass, 0 fail, 12 deferred** (`verdict=fail`; the runner exits 1 when any scenario defers) |
+| Same command without `--sut-config` (`--report "$D/alg-rust-no-config.json"`) | **1** | 12 executed, 0 pass, 0 fail, 12 deferred — identical outcomes; the `algAgility: {}` config alone cannot pass a scenario |
 | Rust started with `OAUTH2_CONFORMANCE_SEED=examples/seed-alg-agility.yaml` | **1** | Refuses to start: `seed schema violation: unknown field \`id_token_signed_response_alg\`, expected one of \`client_id\`, \`name\`, \`client_secret\`, \`token_endpoint_auth_method\`, \`public\`, \`redirect_uris\`, \`scopes\`, \`grant_types\`, \`jwks\`` |
-| Control: `pnpm conformance run --base-url http://127.0.0.1:18083 --scenarios <scratch>/control-scenarios --implementation rust-oauth2-server --report "$D/control.json"` (one copied `hardening.jwt-bcp.header-key-injection.yaml`) | **0** | 1 executed, 1 pass, 0 deferred — same `client-jwt` fixture accepts a well-formed assertion, so the promoted PASS is not a blanket 401 |
 
 The first seed refusal is a parser-level rejection: Rust's `SeedClient` is `deny_unknown_fields` and `signingKeys[].alg` accepts only `HS256`/`RS256` (`KeyAlgorithm`). Consequently no scenario that depends on `client-es384`, `client-ps256` or a multi-alg JWKS can execute against this reference.
 
+### Why no scenario was promoted to `stable`
+
+`verify.alg-kty-mismatch-rejected` returned 401 `invalid_client` on the pinned Rust server, but that result does **not** demonstrate alg/kty validation. The runner's `client-assertion` helper calls `loadRsaSigningKey`, which creates a fresh RSA key pair via `generateKeyPairSync` for each run; the only key the server registered for `client-jwt` is the fixed EC P-256 key in `examples/seed.yaml`, and the runner never holds its private half. Any server that verifies the assertion signature rejects this token regardless of whether it checks `alg` against the JWK `kty`. The previously cited control, `hardening.jwt-bcp.header-key-injection`, is not a positive control: it also expects 401 from a throwaway key, and its own note records the same ambiguity. No scenario in this repository authenticates `client-jwt` successfully (all such scenarios expect 401). The scenario therefore stays `draft`; promotion requires a run where the server's registered key is actually used (for example an RSA JWK registered for the client with an `ES256` header, or a seeded key whose private half the runner holds) together with a 200 assertion positive control showing the alg/kty mismatch is the rejection reason. An earlier promotion to `stable` in this branch was withdrawn for this reason; no requirement level or assertion was weakened.
+
 ## Scenario inventory
 
-Observations are from the pinned Rust run above. A scenario is promoted to `stable` only on a Rust pass; a real behaviour contradiction becomes `reference-deviation`; a scenario blocked by an unimplemented seed/capability stays `draft`. No requirement level or assertion was weakened to obtain a pass.
+Observations are from the pinned Rust run above. A scenario is promoted to `stable` only on a Rust pass that isolates the asserted behaviour; a real behaviour contradiction becomes `reference-deviation`; a scenario blocked by an unimplemented seed/capability stays `draft`. No requirement level or assertion was weakened to obtain a pass.
 
 | Requirement (level) | Scenario | Rust | Status now |
 |---|---|---|---|
-| `ALG-VERIFY-alg-kty-mismatch-rejected` (MUST) | `verify.alg-kty-mismatch-rejected` | PASS | **stable** |
+| `ALG-VERIFY-alg-kty-mismatch-rejected` (MUST) | `verify.alg-kty-mismatch-rejected` | 401, but caused by an untrusted throwaway key — not isolatable (see above) | draft |
 | `ALG-JWKS-alg-matches-kty` (MUST) | `jwks.alg-matches-kty` | DEFER — `no asymmetric signing algs were advertised` (Discovery lists only HS256; no RS256) | **reference-deviation** |
 | `ALG-JWKS-key-per-advertised-alg` (SHOULD) | `jwks.key-per-advertised-alg` | DEFER — same advertisement gap; only one RSA 2048 JWK published | **reference-deviation** |
 | `ALG-JWKS-classical-fallback-published` (SHOULD) | `jwks.classical-fallback-published` | DEFER — no EC/OKP key; no keyed JWK can sign with ES384 | **reference-deviation** |
@@ -45,7 +47,7 @@ Observations are from the pinned Rust run above. A scenario is promoted to `stab
 
 ## Deviations owned by R-ALG / T-ALG / G-ALG
 
-These four scenarios are contract-correct and fail on the reference for observable, capability-independent reasons, so they are recorded as deviations, not drafts. Each has the pinned SHA and the exact gap in its `note:`.
+These four scenarios are contract-correct and fail on the reference for observable, capability-independent reasons, so they are recorded as deviations. Each has the pinned SHA and the exact gap in its `note:`. All four are helper-level deferrals (the scenario's own precondition check cannot be satisfied on the reference), not assertion failures; `reference-deviation` is used because the gap is a real port behaviour contradiction visible in Discovery/JWKS/key generation, not an unimplemented harness seed or capability.
 
 | Requirement | Rust behaviour at `024a2f9` | Owner |
 |---|---|---|
@@ -54,21 +56,15 @@ These four scenarios are contract-correct and fail on the reference for observab
 | `ALG-JWKS-classical-fallback-published` | No EC/OKP key is published; the local classical fallback (ES384 or RSA ≥3072) is absent. | **R-ALG** |
 | `ALG-KEY-rsa-3072-new-keys` | Newly generated RSA signing key is 2048 bits, below this optional profile's local MUST of 3072 bits. The RFC 8725 §3.2 2048-bit floor is unchanged and untouched. | **R-ALG** |
 
-The seven drafts are capability/seed gaps, not deviations: Rust rejects `examples/seed-alg-agility.yaml` at seed parse time, does not advertise `alg-agility` or `key-rotation`, and disables DCR in conformance mode. They become promotable when R-ALG implements the seed fields and capabilities and a new reference run passes them; T-ALG and G-ALG are not references but must implement the same surface before claiming the optional profile.
+The eight drafts are capability/seed gaps, not deviations: Rust rejects `examples/seed-alg-agility.yaml` at seed parse time, does not advertise `alg-agility` or `key-rotation`, and disables DCR in conformance mode. The `verify.alg-kty-mismatch-rejected` draft additionally needs a runner key that the SUT actually trusts so the mismatch, not an untrusted signature, is the rejection reason. They become promotable when R-ALG implements the seed fields and capabilities, the harness can hold a registered private key, and a new reference run passes them; T-ALG and G-ALG are not references but must implement the same surface before claiming the optional profile.
 
 ## Coverage gate
 
-`pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile alg-agility` reports **1/11 requirements covered (9.1%)**; MUST/MUST NOT coverage is **1/7 (14%)** in [`docs/STATUS.md`](STATUS.md). The scenario split is **1 stable / 4 `reference-deviation` / 7 draft**.
-
-The only passing scenario (`verify.alg-kty-mismatch-rejected`) does not depend on the unimplemented seed: the core seed already registers `client-jwt`, and the control run of `hardening.jwt-bcp.header-key-injection` on the same server accepts a well-formed assertion from the same client. A `--min 1` CI floor would therefore be honest and at or below the measured value, and the command would be:
-
-    pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile alg-agility --min 1
-
-No CI floor was added in this change: `.github/workflows/` is outside this lane's writable scope (no `IKITCLAW_WORKFLOWS_WRITE=1` on this run). The next lane that has workflow write access should add the line above to the `validate-data` job in `.github/workflows/runner.yml` next to the existing `hardening --min 45` line and verify it is green. The 90% MUST target is not attainable without the R-ALG port work recorded above; no level was weakened to inflate coverage.
+`pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile alg-agility` reports **0/11 requirements covered (0%)**; MUST/MUST NOT coverage is **0/7 (0%)** in [`docs/STATUS.md`](STATUS.md). The scenario split is **0 stable / 4 `reference-deviation` / 8 draft**. No requirement level was weakened to inflate coverage; no CI floor is added, because the measured stable coverage is 0 and an honest floor at or below it would be vacuous (`--min 0`). The 90% MUST target is not attainable without the R-ALG port work recorded above. This lane also has no `.github/` write scope (`IKITCLAW_WORKFLOWS_WRITE=1` is not set), so no workflow file was touched.
 
 ## Spec tensions (recorded, not resolved)
 
-1. OIDC Discovery §3: "The algorithm RS256 MUST be included" in `id_token_signing_alg_values_supported`. OIDC Registration §2: the `id_token_signed_response_alg` default when omitted is RS256. RFC 9701 §6 says the same for `introspection_signed_response_alg`. The owner's PQ-default policy (ML-DSA-65 for new clients) therefore applies only to server-created clients/keysets, not to DCR clients that omit the parameter; the RFC default stays RS256. This is the direct cause of the J-ALG deviations above and is input for C-PQ.
+1. OIDC Discovery §3: "The algorithm RS256 MUST be included" in `id_token_signing_alg_values_supported`. OIDC Registration §2: the `id_token_signed_response_alg` default when omitted is RS256. RFC 9701 §6 says the same for `introspection_signed_response_alg`. The owner's PQ-default policy (ML-DSA-65 for new clients) therefore applies only to server-created clients/keysets, not to DCR clients that omit the parameter; the RFC default stays RS256. This is input for C-PQ.
 2. RFC 7591 §3.2.2 permits a server to "substitute a valid value for any requested parameter of a client's metadata". Rejecting an unsupported alg with `invalid_client_metadata` is therefore this profile's local SHOULD, not an RFC MUST; silent substitution remains RFC-conformant outside the profile. Rust's 403 disabled-DCR response does not exercise this decision at all, hence the scenario stays draft rather than deviation.
 
 Both tensions are also recorded in [`docs/standards-map.md`](standards-map.md); no scenario tests the omitted-parameter default.
