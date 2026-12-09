@@ -24,6 +24,10 @@ note: |
   `none` here is NOT an RFC MUST — it is the same optional-profile policy that
   rejects unadvertised algs. Draft: no SUT exposes dynamic registration with the alg-agility
   seed yet; needs the registration endpoint in conformance mode.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: POST
+  /connect/register answers 403 'Dynamic client registration is disabled' (access_denied),
+  so the unsupported-alg decision cannot be exercised. Needs the DCR capability in
+  conformance mode (R-ALG); not a Rust behaviour deviation.
 steps:
   - id: discovery
     request:

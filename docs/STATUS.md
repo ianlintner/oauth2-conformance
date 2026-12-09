@@ -8,7 +8,7 @@
 | Profile | Stable | Reference-deviation | Draft | Scenarios | MUST / MUST NOT with a stable scenario | Requirements |
 |---|---|---|---|---|---|---|
 | `admin-api` | 0 | 0 | 0 | 0 | 0 / 46 (0%) | 52 |
-| `alg-agility` | 0 | 0 | 12 | 12 | 0 / 7 (0%) | 11 |
+| `alg-agility` | 0 | 4 | 8 | 12 | 0 / 7 (0%) | 11 |
 | `core` | 40 | 2 | 2 | 44 | 41 / 45 (91%) | 55 |
 | `extended-grants` | 8 | 1 | 42 | 51 | 6 / 61 (10%) | 70 |
 | `fapi2` | 0 | 0 | 0 | 0 | 0 / 26 (0%) | 32 |
@@ -19,7 +19,7 @@
 | `resource` | 18 | 8 | 9 | 35 | 10 / 15 (67%) | 36 |
 | `sender-constrained` | 12 | 0 | 23 | 35 | 9 / 22 (41%) | 35 |
 | `token-lifecycle` | 30 | 6 | 1 | 37 | 34 / 41 (83%) | 69 |
-| **Total** | **158** | **22** | **123** | **303** | **134 / 331 (40%)** | **463** |
+| **Total** | **158** | **26** | **119** | **303** | **134 / 331 (40%)** | **463** |
 
 ## Ports
 

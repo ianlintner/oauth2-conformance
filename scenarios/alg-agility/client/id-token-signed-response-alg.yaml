@@ -19,6 +19,10 @@ note: |
   cannot pass both. Draft: no SUT loads examples/seed-alg-agility.yaml or advertises
   `alg-agility` yet (R-ALG/T-ALG/G-ALG port work, harness
   --sut-config algAgility: {}).
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: authorization returns
+  401 because client-es384 from examples/seed-alg-agility.yaml is not loaded. Needs the
+  unimplemented per-client signing-alg seed/capability (R-ALG); not a Rust behaviour
+  deviation.
 steps:
   - id: discovery
     request:

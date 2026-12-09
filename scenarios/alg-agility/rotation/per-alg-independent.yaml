@@ -16,6 +16,10 @@ note: |
   published, and A's previous_kid must remain published inside grace.
   Draft: no SUT loads the alg-agility seed, advertises `alg-agility` and
   `key-rotation`, or configures the rotation helper yet.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: authorization returns
+  401 because client-es384/client-ps256 from examples/seed-alg-agility.yaml are not
+  loaded, and Rust does not advertise key-rotation. Needs unimplemented seed/capability
+  (R-ALG); not a Rust behaviour deviation.
 steps:
   - id: auth-a-before
     use: login-and-authorize

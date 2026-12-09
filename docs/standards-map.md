@@ -113,19 +113,19 @@ C-PQ forward note: TLS 1.3 deployments should be ready to negotiate the hybrid `
 
 The `alg-agility` profile is an OPTIONAL contract v1.1 track. It does not change the frozen v1.0 `hardening` profile or any v1.0 requirement. The classical algorithm set is `RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA`; ML-DSA / `kty: "AKP"` belongs to C-PQ and must ship in the same contract release.
 
-| Clause | Requirement | Level | Note |
-|---|---|---|---|
-| RFC 7517 4.4 / 4.2 / 4.5; OIDC Discovery 3 | `ALG-JWKS-key-per-advertised-alg` | SHOULD | One current key per advertised asymmetric alg; `kid`/`alg`/`use: sig`. Correlation is local policy at SHOULD. |
-| OIDC Discovery 3; RFC 9701 7 | `ALG-METADATA-advertised-algs-issuable` | MUST | Advertise only issuable algs; RS256 must be included per Discovery; no `none`/HS* alongside asymmetric keys (local interpretation). |
-| RFC 7518 3.1 table, 3.3/3.4/3.5; RFC 8037 2/3.1; RFC 8725 3.1 | `ALG-JWKS-alg-matches-kty` | MUST | Alg-to-kty/crv mapping is paraphrased from RFC 7518 §3.3/§3.4/§3.5 (RSA, EC P-256/P-384/P-521) and RFC 8037 §2/§3.1 (OKP Ed25519/Ed448 for EdDSA), not a quote from RFC 7518 §3.1 Table 1. |
-| RFC 8725 3.1 | `ALG-VERIFY-alg-kty-mismatch-rejected` | MUST | Cross-asymmetric mismatch (e.g. ES256 header with RSA JWK); distinct from `RFC8725-3.1-key-algorithm-confusion` (HS-with-public-key). |
-| OIDC Registration 2; OIDC Core 3.1.3.7 | `ALG-CLIENT-id-token-signed-response-alg` | MUST | ID token uses the client's registered `id_token_signed_response_alg`; `kid` (RFC 7517 §4.5) resolves in JWKS. |
-| RFC 9701 6 | `ALG-CLIENT-introspection-signed-response-alg` | MUST | JWT introspection response uses the registered `introspection_signed_response_alg`. |
-| RFC 7591 3.2.2; OIDC Registration 3.3 | `ALG-REG-unsupported-alg-rejected` | SHOULD | Unsupported alg gets `invalid_client_metadata` (RFC permits substitution, hence SHOULD). Error *shape* stays `RFC7591-3.2.2-reg-error-format`. |
-| Local alg-agility policy | `ALG-REG-existing-client-alg-stable` | MUST | No silent alg switch for existing clients across rotation/default changes. |
-| Local alg-agility policy | `ALG-ROTATION-per-alg-independent` | SHOULD | Rotating one alg's key leaves other algs' current `kid` unchanged; reuses section 7.14 `rotate-signing-key`. |
-| Local alg-agility policy | `ALG-JWKS-classical-fallback-published` | SHOULD | Classical fallback (ES384 or RSA ≥3072) always published alongside any non-classical key; C-PQ input. |
-| Local alg-agility policy | `ALG-KEY-rsa-3072-new-keys` | MUST | ≥3072 bits for newly generated RSA keys, inside this optional profile only (V1-RELEASE-PLAN D6). Distinct from `HARD-KEY-rsa-3072-default` (hardening SHOULD, unchanged). |
+| Clause | Requirement | Level | Status | Note |
+|---|---|---|---|---|
+| RFC 7517 4.4 / 4.2 / 4.5; OIDC Discovery 3 | `ALG-JWKS-key-per-advertised-alg` | SHOULD | `reference-deviation` (R-ALG) | One current key per advertised asymmetric alg; `kid`/`alg`/`use: sig`. Correlation is local policy at SHOULD. |
+| OIDC Discovery 3; RFC 9701 7 | `ALG-METADATA-advertised-algs-issuable` | MUST | draft (seed/capability) | Advertise only issuable algs; RS256 must be included per Discovery; no `none`/HS* alongside asymmetric keys (local interpretation). |
+| RFC 7518 3.1 table, 3.3/3.4/3.5; RFC 8037 2/3.1; RFC 8725 3.1 | `ALG-JWKS-alg-matches-kty` | MUST | `reference-deviation` (R-ALG) | Alg-to-kty/crv mapping is paraphrased from RFC 7518 §3.3/§3.4/§3.5 (RSA, EC P-256/P-384/P-521) and RFC 8037 §2/§3.1 (OKP Ed25519/Ed448 for EdDSA), not a quote from RFC 7518 §3.1 Table 1. |
+| RFC 8725 3.1 | `ALG-VERIFY-alg-kty-mismatch-rejected` | MUST | draft (needs trusted runner key) | Cross-asymmetric mismatch (e.g. ES256 header with RSA JWK); distinct from `RFC8725-3.1-key-algorithm-confusion` (HS-with-public-key). Rust returns 401 but the runner signs with a throwaway key the SUT never registered, so the rejection does not isolate alg/kty validation; no positive control authenticates the seeded client. |
+| OIDC Registration 2; OIDC Core 3.1.3.7 | `ALG-CLIENT-id-token-signed-response-alg` | MUST | draft (seed/capability) | ID token uses the client's registered `id_token_signed_response_alg`; `kid` (RFC 7517 §4.5) resolves in JWKS. |
+| RFC 9701 6 | `ALG-CLIENT-introspection-signed-response-alg` | MUST | draft (seed/capability) | JWT introspection response uses the registered `introspection_signed_response_alg`. |
+| RFC 7591 3.2.2; OIDC Registration 3.3 | `ALG-REG-unsupported-alg-rejected` | SHOULD | draft (DCR disabled) | Unsupported alg gets `invalid_client_metadata` (RFC permits substitution, hence SHOULD). Error *shape* stays `RFC7591-3.2.2-reg-error-format`. |
+| Local alg-agility policy | `ALG-REG-existing-client-alg-stable` | MUST | draft (seed/rotation) | No silent alg switch for existing clients across rotation/default changes. |
+| Local alg-agility policy | `ALG-ROTATION-per-alg-independent` | SHOULD | draft (seed/rotation) | Rotating one alg's key leaves other algs' current `kid` unchanged; reuses section 7.14 `rotate-signing-key`. |
+| Local alg-agility policy | `ALG-JWKS-classical-fallback-published` | SHOULD | `reference-deviation` (R-ALG) | Classical fallback (ES384 or RSA ≥3072) always published alongside any non-classical key; C-PQ input. |
+| Local alg-agility policy | `ALG-KEY-rsa-3072-new-keys` | MUST | `reference-deviation` (R-ALG) | ≥3072 bits for newly generated RSA keys, inside this optional profile only (V1-RELEASE-PLAN D6). Distinct from `HARD-KEY-rsa-3072-default` (hardening SHOULD, unchanged). |
 
 Spec tensions recorded, not resolved:
 
