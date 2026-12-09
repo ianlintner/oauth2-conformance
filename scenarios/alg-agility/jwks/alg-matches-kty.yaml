@@ -2,7 +2,7 @@ id: alg-agility.jwks.alg-matches-kty
 title: "Every published JWK alg is consistent with its kty and crv"
 requirements: [ALG-JWKS-alg-matches-kty]
 profile: alg-agility
-status: draft
+status: reference-deviation
 note: |
   RFC 7518 sections 3.3/3.4/3.5 and RFC 8037 sections 2/3.1 map RS*/PS* to
   RSA, ES256/384/512 to EC P-256/P-384/P-521 and EdDSA to OKP Ed25519/Ed448;
@@ -12,6 +12,10 @@ note: |
   `--sut-config` `algAgility: {}` entry. `check-alg-jwks` inspects every JWK
   in the set (encryption/symmetric keys with non-JWS alg values are out of
   scope) and also verifies that the advertised ID-token algs have keyed JWKs.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: check-alg-jwks
+  reports 'no asymmetric signing algs were advertised'. Discovery advertises only HS256 in
+  id_token_signing_alg_values_supported (no RS256), contradicting OIDC Discovery section 3
+  and this profile's MUST. R-ALG gap: advertise the asymmetric algs the server can issue.
 steps:
   - id: discovery
     request:

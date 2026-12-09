@@ -2,7 +2,7 @@ id: alg-agility.verify.alg-kty-mismatch-rejected
 title: "A client assertion whose header alg disagrees with the registered JWK key type is rejected"
 requirements: [ALG-VERIFY-alg-kty-mismatch-rejected]
 profile: alg-agility
-status: draft
+status: stable
 note: |
   RFC 8725 section 3.1 requires the alg header to specify the same algorithm
   used for the operation and each key to be used with exactly one algorithm;
@@ -19,6 +19,11 @@ note: |
   no port advertises `alg-agility` yet. A 401 with an untrusted-key cause
   alone would not isolate alg/kty validation, so promotion needs a real run
   showing the mismatch is the rejection reason.
+  Promoted on a Rust reference pass at 024a2f959547f7a223c1b2c4ea15ff8d6389778c:
+  12-scenario profile run reports PASS with the ES256-header/RSA-key assertion rejected as
+  invalid_client. Non-vacuous: the control hardening.jwt-bcp.header-key-injection
+  scenario, which uses the same seeded client-jwt with a well-formed assertion, passes on
+  the same server in the same run session. No requirement level or assertion was weakened.
 steps:
   - id: discovery
     request:

@@ -17,6 +17,10 @@ note: |
   scenarios/resource/introspection/signed-verifiable.yaml, which is not
   modified here. Draft: no SUT loads the alg-agility seed or advertises
   `alg-agility` yet.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: authorization returns
+  401 because client-ps256 from examples/seed-alg-agility.yaml is not loaded. Needs the
+  unimplemented per-client signing-alg seed/capability (R-ALG); not a Rust behaviour
+  deviation.
 steps:
   - id: auth
     use: login-and-authorize

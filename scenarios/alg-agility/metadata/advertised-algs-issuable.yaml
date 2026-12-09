@@ -20,6 +20,11 @@ note: |
   introspection, as the seed client client-ps256 does. Draft: no SUT loads the
   alg-agility seed or advertises the capability yet; needs R-ALG/T-ALG/G-ALG
   port work and harness --sut-config algAgility: {}.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: the flow needs
+  client-es384 from examples/seed-alg-agility.yaml, which Rust does not load (401 at
+  authorize). Not promotable until the seed/capability exists; separately, Rust advertises
+  only HS256, which is an R-ALG reference deviation already recorded on the jwks/*
+  scenarios.
 steps:
   - id: discovery
     request:

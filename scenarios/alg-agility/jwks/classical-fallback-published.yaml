@@ -2,7 +2,7 @@ id: alg-agility.jwks.classical-fallback-published
 title: "A classical ES384 (or RSA-3072) fallback key is published in the JWKS"
 requirements: [ALG-JWKS-classical-fallback-published]
 profile: alg-agility
-status: draft
+status: reference-deviation
 note: |
   Local alg-agility policy (owner decision 2026-12-07), SHOULD inside this
   optional profile and never attributed to an RFC: "A classical fallback key
@@ -16,6 +16,9 @@ note: |
   exercised with $rsaModulusBitsAtLeast by
   alg-agility.key.rsa-3072-new-keys; the runner has no disjunctive body
   matcher, so a single scenario cannot express the OR.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: the JWKS has no
+  EC/OKP key and only one RSA 2048 key; check-alg-jwks reports no keyed JWK can sign with
+  the advertised fallback alg ES384. Real local-policy gap owned by R-ALG.
 steps:
   - id: jwks
     request:

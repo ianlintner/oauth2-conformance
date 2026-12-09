@@ -16,6 +16,10 @@ note: |
   require stability across rotation. Draft: no SUT loads the alg-agility seed,
   advertises `alg-agility`/`key-rotation`, or configures the rotation helper
   yet.
+  Rust reference at 024a2f959547f7a223c1b2c4ea15ff8d6389778c defers: authorization returns
+  401 because client-es384 from examples/seed-alg-agility.yaml is not loaded, and Rust
+  does not advertise the key-rotation capability. Needs unimplemented seed/capability
+  (R-ALG); not a Rust behaviour deviation.
 steps:
   - id: auth-before
     use: login-and-authorize
