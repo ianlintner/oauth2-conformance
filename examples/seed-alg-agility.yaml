@@ -1,0 +1,45 @@
+# Seed fixture for the optional alg-agility scenarios (C-ALG). Separate from
+# examples/seed.yaml so ports that do not yet accept signingKeys[].alg values
+# such as EdDSA, or the per-client signing-alg fields, keep loading the core
+# seed. All values are synthetic and test-only; no private key material appears
+# here. The SUT generates or loads its own keys and publishes only their public
+# side (contract/sut-interface.md sections 2d and 7.15).
+issuer: http://localhost:8080
+signingKeys:
+  - kid: test-rs256
+    alg: RS256
+    use: sig
+  - kid: test-ps256
+    alg: PS256
+    use: sig
+  - kid: test-es256
+    alg: ES256
+    use: sig
+  - kid: test-es384
+    alg: ES384
+    use: sig
+  - kid: test-eddsa
+    alg: EdDSA
+    use: sig
+clients:
+  # Basic header: base64("client-es384:test-only-es384-secret").
+  - client_id: client-es384
+    client_secret: test-only-es384-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid]
+    id_token_signed_response_alg: ES384
+  # Basic header: base64("client-ps256:test-only-ps256-secret").
+  - client_id: client-ps256
+    client_secret: test-only-ps256-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid, read]
+    introspection_signed_response_alg: PS256
+    id_token_signed_response_alg: PS256
+users:
+  - username: alice
+    password: test-only-password
+    auto_approve_clients: [client-es384, client-ps256]

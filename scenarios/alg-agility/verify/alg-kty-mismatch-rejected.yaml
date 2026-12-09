@@ -1,0 +1,52 @@
+id: alg-agility.verify.alg-kty-mismatch-rejected
+title: "A client assertion whose header alg disagrees with the registered JWK key type is rejected"
+requirements: [ALG-VERIFY-alg-kty-mismatch-rejected]
+profile: alg-agility
+status: draft
+note: |
+  RFC 8725 section 3.1 requires the alg header to specify the same algorithm
+  used for the operation and each key to be used with exactly one algorithm;
+  RFC 7523 section 3 / RFC 6749 section 5.2 define invalid_client for a
+  rejected client assertion. This is the cross-asymmetric case, distinct from
+  RFC8725-3.1-key-algorithm-confusion (HS with a public key). The seeded
+  client-jwt pattern from the extended-grants/hardening client-assertion
+  scenarios is reused: client-jwt is registered with token_endpoint_auth_method
+  private_key_jwt and an EC P-256 public JWK (examples/seed.yaml). The runner
+  helper signs with key_kty: RSA while the header claims ES256; the embedded
+  public JWK is therefore RSA, so both the registered-key type and the header
+  alg disagree with the signing key. Draft: needs a SUT that applies the
+  alg-agility seed and validates client-assertion alg against JWK kty/crv;
+  no port advertises `alg-agility` yet. A 401 with an untrusted-key cause
+  alone would not isolate alg/kty validation, so promotion needs a real run
+  showing the mismatch is the rejection reason.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      token_endpoint: body.token_endpoint
+  - id: mismatched-assertion
+    use: client-assertion
+    with:
+      iss: client-jwt
+      sub: client-jwt
+      aud: "{{token_endpoint}}"
+      exp: 300
+      kid: client-assertion
+      alg: ES256
+      key_kty: RSA
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture:
+      assertion: body.assertion
+  - id: token-rejects-mismatch
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: "{{assertion}}"
+    expect: { status: 401, json: { error: invalid_client } }

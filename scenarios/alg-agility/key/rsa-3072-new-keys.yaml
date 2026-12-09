@@ -1,0 +1,23 @@
+id: alg-agility.key.rsa-3072-new-keys
+title: "Newly generated RSA signing keys use at least 3072-bit moduli"
+requirements: [ALG-KEY-rsa-3072-new-keys]
+profile: alg-agility
+status: draft
+note: |
+  Local alg-agility policy at MUST inside this OPTIONAL profile (owner
+  decision 2026-12-07; V1-RELEASE-PLAN D6), never attributed to an RFC:
+  "Newly generated RSA signing keys use at least 3072 bits; 4096 permitted."
+  Same check as hardening.key-strength.rsa-3072-default, which stays a SHOULD
+  in the frozen v1.0 hardening profile and is not modified here. Draft: no
+  SUT loads examples/seed-alg-agility.yaml or advertises `alg-agility` yet;
+  needs a SUT that provisions the seed's signing keys at >= 3072 bits.
+  $rsaModulusBitsAtLeast decodes each published RSA modulus and ignores
+  EC/OKP keys.
+steps:
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $rsaModulusBitsAtLeast: { bits: 3072 } }

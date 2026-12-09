@@ -1,0 +1,99 @@
+# Signing-algorithm agility (contract v1.1 track), C-ALG ticket 1.
+#
+# This is an OPTIONAL profile. It does not change the v1.0 `hardening` profile,
+# whose membership is frozen by the Ian-approved v1.0 release plan
+# (docs/V1-RELEASE-PLAN.md). Local-policy entries are attributed to
+# "Local alg-agility policy" only and are never attributed to an RFC.
+#
+# Algorithm set (D-ALG-3): RS256, RS384, RS512, PS256, PS384, PS512,
+# ES256, ES384, ES512, EdDSA. ML-DSA / `kty: "AKP"` belongs to C-PQ and is
+# intentionally absent here; the wording below is open enough to append it
+# without a breaking change.
+- id: ALG-JWKS-key-per-advertised-alg
+  spec: RFC 7517
+  clause: "4.4 (alg), 4.2 (use), 4.5 (kid); OIDC Discovery 3"
+  level: SHOULD
+  profile: alg-agility
+  summary: "For every asymmetric alg in the AS's *_signing_alg_values_supported, the JWKS publishes at least one current key usable with that alg, carrying kid, alg, and use: sig."
+  link: https://www.rfc-editor.org/rfc/rfc7517#section-4.4
+  notes: "RFC 7517 section 4.4: \"The \\\"alg\\\" (algorithm) parameter identifies the algorithm intended for use with the key.\" Section 4.2: \"The \\\"use\\\" (public key use) parameter identifies the intended use of the public key ... Values defined by this specification are: \\\"sig\\\" (signature), \\\"enc\\\" (encryption).\" Section 4.5: \"The \\\"kid\\\" (key ID) parameter is used to match a specific key ... When \\\"kid\\\" values are used within a JWK Set, different keys within the JWK Set SHOULD use distinct \\\"kid\\\" values.\" OIDC Discovery section 3 defines id_token_signing_alg_values_supported as the algorithms \"supported by the OP for the ID Token\". RFC 7517 marks all three JWK members OPTIONAL; the one-key-per-advertised-alg correlation with kid/alg/use present is local profile policy at SHOULD, not an RFC MUST."
+- id: ALG-METADATA-advertised-algs-issuable
+  spec: OIDC Discovery 1.0
+  clause: "3 (id_token_signing_alg_values_supported); RFC 9701 7 (introspection_signing_alg_values_supported)"
+  level: MUST
+  profile: alg-agility
+  summary: "id_token_signing_alg_values_supported (and introspection_signing_alg_values_supported where advertised) lists only algs the server can actually sign with; RS256 is included as the spec requires, and none/HS* are not advertised alongside asymmetric keys."
+  link: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+  notes: "OIDC Discovery section 3: \"id_token_signing_alg_values_supported — REQUIRED. JSON array containing a list of the JWS signing algorithms (alg values) supported by the OP for the ID Token to encode the Claims in a JWT. The algorithm RS256 MUST be included. The value none MAY be supported but MUST NOT be used unless the Response Type used returns no ID Token from the Authorization Endpoint (such as when using the Authorization Code Flow).\" RFC 9701 section 7: \"Authorization servers SHOULD publish the supported algorithms for signing and encrypting the JWT of an introspection response by utilizing OAuth 2.0 Authorization Server Metadata parameters\" and defines introspection_signing_alg_values_supported as \"OPTIONAL. JSON array containing a list of the JWS signing algorithms (alg values) ... supported by the introspection endpoint to sign the response.\" The 'only algs the server can actually sign with' correlation and the no-none/no-HS*-alongside-asymmetric rule are local interpretations at MUST inside this optional profile; they are not an RFC-stated MUST beyond the RS256 inclusion."
+- id: ALG-JWKS-alg-matches-kty
+  spec: RFC 7518
+  clause: "3.1 (alg) table, 3.3 (RSASSA-PKCS1-v1_5), 3.4 (ECDSA), 3.5 (RSASSA-PSS); RFC 8037 3.1 (EdDSA), 2 (OKP); RFC 8725 3.1"
+  level: MUST
+  profile: alg-agility
+  summary: "A published JWK's alg is consistent with its kty/crv: RSA for RS*/PS*, EC P-256/P-384/P-521 for ES256/ES384/ES512, and OKP Ed25519/Ed448 for EdDSA."
+  link: https://www.rfc-editor.org/rfc/rfc7518#section-3.3
+  notes: "RFC 7518 section 3.1 Table 1 lists the JWS alg values RS256/384/512, ES256/384/512 and PS256/384/512 (the table's columns are 'alg Param Value', 'Digital Signature or MAC Algorithm' and 'Implementation Requirements'; it has no key-type column). RFC 7518 section 3.3 (RSASSA-PKCS1-v1_5) says 'A key of size 2048 bits or larger MUST be used with these algorithms' and defines RS256/384/512; section 3.5 defines PS256/384/512 as RSASSA-PSS; section 3.4 (ECDSA) maps ES256/384/512 to ECDSA using P-256/P-384/P-521 with SHA-256/384/512. RFC 8037 section 3.1 defines the alg value EdDSA, says 'The key type used with these keys is \"OKP\" and the algorithm used for signing is \"EdDSA\"', and lists the Ed25519 and Ed448 key subtypes; section 2 defines the OKP key type. Thus the alg-to-kty/crv mapping is a faithful paraphrase of RFC 7518 3.3/3.4/3.5 and RFC 8037 2/3.1, not a quotation from RFC 7518 Table 1. RFC 8725 section 3.1 (Perform Algorithm Verification): \"Libraries MUST enable the caller to specify a supported set of algorithms and MUST NOT use any other algorithms when performing cryptographic operations. The library MUST ensure that the \"alg\" or \"enc\" header specifies the same algorithm that is used for the cryptographic operation. Moreover, each key MUST be used with exactly one algorithm, and this MUST be checked when the cryptographic operation is performed.\" The explicit kty/crv consistency check on a published JWK is this profile's application of RFC 8725 3.1."
+- id: ALG-VERIFY-alg-kty-mismatch-rejected
+  spec: RFC 8725
+  clause: "3.1 (Perform Algorithm Verification)"
+  level: MUST
+  profile: alg-agility
+  summary: "The AS rejects a client assertion whose header alg does not match the registered JWK's key type (e.g. ES256 header with an RSA JWK); this is the cross-asymmetric case, distinct from HS-with-public-key."
+  link: https://www.rfc-editor.org/rfc/rfc8725#section-3.1
+  notes: "RFC 8725 section 3.1 (Perform Algorithm Verification): \"Libraries MUST enable the caller to specify a supported set of algorithms and MUST NOT use any other algorithms when performing cryptographic operations. The library MUST ensure that the \\\"alg\\\" or \\\"enc\\\" header specifies the same algorithm that is used for the cryptographic operation. Moreover, each key MUST be used with exactly one algorithm, and this MUST be checked when the cryptographic operation is performed.\" This requirement covers the cross-asymmetric mismatch; RFC8725-3.1-key-algorithm-confusion already covers the HS256-with-public-key case and is unchanged. The RFC addresses library verification behaviour; applying it to client-assertion validation is this profile's use of that MUST."
+- id: ALG-CLIENT-id-token-signed-response-alg
+  spec: OIDC Registration 1.0
+  clause: "2 (id_token_signed_response_alg); OIDC Core 3.1.3.7 (ID Token Validation, step 7)"
+  level: MUST
+  profile: alg-agility
+  summary: "An ID token issued to a client registered with id_token_signed_response_alg is signed with that alg and carries a kid resolvable in the AS's JWKS."
+  link: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
+  notes: "OIDC Registration section 2: \"id_token_signed_response_alg — OPTIONAL. JWS alg algorithm REQUIRED for signing the ID Token issued to this Client. The value none MUST NOT be used as the ID Token alg value unless the Client uses only Response Types that return no ID Token from the Authorization Endpoint (such as when only using the Authorization Code Flow). The default, if omitted, is RS256. The public key for validating the signature is provided by retrieving the JWK Set referenced by the jwks_uri element from OpenID Connect Discovery 1.0.\" OIDC Core section 3.1.3.7 (ID Token Validation, step 7): \"The alg value SHOULD be the default of RS256 or the algorithm sent by the Client in the id_token_signed_response_alg parameter during Registration.\" The kid resolvability requirement maps to RFC 7517 section 4.5 (\"kid\" (key ID)) and is a local profile requirement, not a statement from OIDC Core."
+- id: ALG-CLIENT-introspection-signed-response-alg
+  spec: RFC 9701
+  clause: "6 (introspection_signed_response_alg)"
+  level: MUST
+  profile: alg-agility
+  summary: "A JWT introspection response issued to a resource server registered with introspection_signed_response_alg is signed with that alg and carries a kid resolvable in the AS's JWKS."
+  link: https://www.rfc-editor.org/rfc/rfc9701#section-6
+  notes: "RFC 9701 section 6: \"introspection_signed_response_alg — OPTIONAL. 'JSON Web Signature (JWS)' algorithm (alg value), as defined in 'JSON Web Algorithms (JWA)', for signing introspection responses. If this is specified, the response will be signed using JWS and the configured algorithm. The default, if omitted, is RS256.\" The kid resolvability requirement maps to RFC 7517 section 4.5 (\"kid\" (key ID)) and is a local profile requirement, not a statement from RFC 9701."
+- id: ALG-REG-unsupported-alg-rejected
+  spec: RFC 7591
+  clause: "3.2.2 (invalid_client_metadata); OIDC Registration 3.3"
+  level: SHOULD
+  profile: alg-agility
+  summary: "Dynamic client registration requesting a signing alg the server does not support returns an HTTP 400 invalid_client_metadata error instead of silently substituting a different alg."
+  link: https://www.rfc-editor.org/rfc/rfc7591#section-3.2.2
+  notes: "RFC 7591 section 3.2.2: \"invalid_client_metadata — The value of one of the client metadata fields is invalid and the server has rejected this request. Note that an authorization server MAY choose to substitute a valid value for any requested parameter of a client's metadata.\" Because substitution is explicitly permitted by the RFC, rejecting an unsupported alg is a SHOULD-level local choice inside this profile, not an RFC MUST. OIDC Registration section 3.3 defines the same error code. Error response shape is already covered by RFC7591-3.2.2-reg-error-format; this requirement addresses only the unsupported-alg decision."
+- id: ALG-REG-existing-client-alg-stable
+  spec: Local alg-agility policy
+  clause: "n/a"
+  level: MUST
+  profile: alg-agility
+  summary: "Existing registered clients keep their registered signing alg across key rotation and changes to server defaults; the server does not silently switch a client to a new alg."
+  link: https://openid.net/specs/openid-connect-registration-1_0.html#ClientConfigurationEndpoint
+  notes: "Local alg-agility policy (owner decision 2026-12-07): \"Existing registered clients keep their signing algorithm across key rotation and default changes; no silent switch.\" This is a local MUST inside the optional alg-agility profile only; it is not attributed to any RFC. OIDC Registration section 4 permits client configuration updates but does not require stability on its own. The owner's PQ-default policy applies to server-created clients/keysets, not to DCR clients that omit id_token_signed_response_alg (whose RFC default remains RS256)."
+- id: ALG-ROTATION-per-alg-independent
+  spec: Local alg-agility policy
+  clause: "n/a"
+  level: SHOULD
+  profile: alg-agility
+  summary: "Rotating the current signing key of one alg leaves the current kid of every other advertised alg unchanged."
+  link: https://www.rfc-editor.org/rfc/rfc7517#section-4.5
+  notes: "Local alg-agility policy: \"Rotation of one algorithm's signing key does not change the current kid of any other algorithm.\" Reuses the section 7.14 rotate-signing-key capability introduced by C-09; per-alg independence is a local SHOULD, not an RFC requirement. RFC 7517 section 4.5: \"The \\\"kid\\\" (key ID) parameter is used to match a specific key. This is used, for instance, to choose among a set of keys within a JWK Set during key rollover.\""
+- id: ALG-JWKS-classical-fallback-published
+  spec: Local alg-agility policy
+  clause: "n/a"
+  level: SHOULD
+  profile: alg-agility
+  summary: "A classical signing key (ES384, or RSA of at least 3072 bits for RS*/PS*) is always published in the JWKS alongside any non-classical key."
+  link: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+  notes: "Local alg-agility policy (owner decision 2026-12-07): \"A classical fallback key — ES384, or RSA at least 3072 bits — is always published alongside any non-classical key.\" This is a SHOULD-level local policy and is never attributed to an RFC. C-PQ (ML-DSA-65 / kty AKP) must ship in the same contract release; this entry only reserves the classical-fallback surface and does not add ML-DSA or AKP to the algorithm set."
+- id: ALG-KEY-rsa-3072-new-keys
+  spec: Local alg-agility policy
+  clause: "n/a"
+  level: MUST
+  profile: alg-agility
+  summary: "Newly generated RSA signing keys published by the AS have a modulus of at least 3072 bits; 4096 bits is permitted."
+  link: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+  notes: "Local alg-agility policy (owner decision 2026-12-07): \"Newly generated RSA signing keys use at least 3072 bits; 4096 permitted.\" MUST only inside this optional alg-agility profile, per V1-RELEASE-PLAN decision D6. This is distinct from HARD-KEY-rsa-3072-default in the v1.0 hardening profile, which remains a SHOULD and is unchanged by this epic. NIST SP 800-57 Pt.1 rev.5 and SP 800-131A provide the security-strength rationale; RFC 8725 section 3.2 / RFC 7518 section 3.3 establish only the 2048-bit MUST NOT verification floor (RFC8725-3.2-no-weak-algorithms). Never attributed to an RFC."

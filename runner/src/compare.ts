@@ -556,7 +556,15 @@ export function captureValue(expression: string, actual: ActualResponse, scope?:
       return undefined;
     }
   }
-  if (scope_ === 'text') return rest === 'body' ? actual.text : undefined;
+  if (scope_ === 'text') {
+    if (rest !== 'body') return undefined;
+    // JSON responses have no raw `text` (toActualResponse parses them). The
+    // alg-agility helper consumes discovery/JWKS bodies as JSON strings, so
+    // serialize a parsed JSON body when there is no raw text. Non-JSON
+    // responses keep returning their exact raw text.
+    if (actual.text !== undefined) return actual.text;
+    return actual.body === undefined || actual.body === null ? undefined : JSON.stringify(actual.body);
+  }
   if (scope_ === 'cookie') return rest === 'first' ? firstCookiePair(actual.headers) : undefined;
   if (scope_ === 'header') return headerValue(actual.headers, rest);
   if (scope_ === 'redirect') {

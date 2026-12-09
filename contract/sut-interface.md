@@ -45,6 +45,18 @@ Additive, optional field for the `step-up-acr-login` capability (section 7.12).
 - `users[].acr_levels`: array of nonempty strings, the authentication context class references (ACR values, RFC 9470 / OIDC Core `acr`) this user can assume at the test login, for example `urn:example:acr:basic`, `urn:mace:incommon:iap:silver`.
 - Optional and additive. A user without `acr_levels` keeps today's behavior.
 
+### 2d. Seed: signing algorithms (`alg-agility`)
+
+Additive, optional seed surface for the `alg-agility` capability (section 7.15). Existing ports keep loading `examples/seed.yaml` unchanged; a port that does not implement the fields below is unaffected by their absence.
+
+- `signingKeys[].alg` accepts the D-ALG-3 set `RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA`, plus the legacy `HS*` values for backward compatibility with existing seeds. C-PQ extends this additively with `ML-DSA-44|65|87`.
+- Every `signingKeys` entry is provisioned and published in the issuer's JWKS: one **current** key per entry, with `kid`, `alg` and `use: sig` (RFC 7517 sections 4.2, 4.4, 4.5). The SUT generates or loads its own key material.
+- A SUT that cannot provision **every** listed alg must refuse to start (no silent drop, no default substitution), exactly as for the rest of the seed: the fail-closed rule in section 5 and the readiness rule in section 4 apply. A partial seed must never become ready.
+- Clients may carry `id_token_signed_response_alg` (OIDC Dynamic Client Registration 1.0 section 2) and `introspection_signed_response_alg` (RFC 9701 section 6). Their values are asymmetric D-ALG-3 algs only: `none` and `HS*` are rejected by the schema. A SUT that applies the seed must honour each per-client selection or refuse to start; it must not silently drop or substitute an alg.
+- Newly generated RSA signing keys have a modulus of at least **3072 bits** (local alg-agility policy; 4096 is permitted). This is a MUST only inside the optional `alg-agility` profile and does not change the SHOULD-level `HARD-KEY-rsa-3072-default` in `hardening`.
+- The seed **never** carries private keys. Every value here is a synthetic, test-only identifier; no private key material is accepted from the seed.
+- The fixture [`examples/seed-alg-agility.yaml`](../examples/seed-alg-agility.yaml) is kept separate from `examples/seed.yaml` so ports that do not yet accept these fields keep loading the core seed.
+
 The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready.
 
 ## 3. Non-interactive test login
@@ -95,12 +107,12 @@ Additive and owner-gated. A SUT that implements none of this is still a valid v1
 `GET /conformance/capabilities` returns `200` JSON validated by [`schemas/sut-capabilities.schema.json`](../schemas/sut-capabilities.schema.json):
 
 ```json
-{ "interface_version": 2, "capabilities": ["test-clock", "dpop-nonce-mode", "restart", "multi-instance", "mtls", "storage-fault", "provider-base-url-configurable", "protected-resource-registry", "step-up-acr-login", "step-up-protected-resource", "key-rotation"],
+{ "interface_version": 2, "capabilities": ["test-clock", "dpop-nonce-mode", "restart", "multi-instance", "mtls", "storage-fault", "provider-base-url-configurable", "protected-resource-registry", "step-up-acr-login", "step-up-protected-resource", "key-rotation", "alg-agility"],
   "mtls": { "base_url": "https://127.0.0.1:8443" },
   "instances": ["http://127.0.0.1:8081", "http://127.0.0.1:8082"] }
 ```
 
-`mtls` is required exactly when `mtls` is advertised, `instances` (at least two) exactly when `multi-instance` is. With conformance mode off the path is `404`, like every other `/conformance/*` path. `storage-fault` and `provider-base-url-configurable` (sections 7.9 and 7.10) need no companion fields: the former is a SUT control endpoint, the latter is an advertised promise about conformance-mode configuration. The three C-08 capabilities in sections 7.11 to 7.13 (`protected-resource-registry`, `step-up-acr-login`, `step-up-protected-resource`) and `key-rotation` in section 7.14 likewise need no companion fields. The **runner-owned** mock IdP in section 7.10 is harness configuration, not a SUT capability and never an advertisement.
+`mtls` is required exactly when `mtls` is advertised, `instances` (at least two) exactly when `multi-instance` is. With conformance mode off the path is `404`, like every other `/conformance/*` path. `storage-fault` and `provider-base-url-configurable` (sections 7.9 and 7.10) need no companion fields: the former is a SUT control endpoint, the latter is an advertised promise about conformance-mode configuration. The three C-08 capabilities in sections 7.11 to 7.13 (`protected-resource-registry`, `step-up-acr-login`, `step-up-protected-resource`), `key-rotation` in section 7.14 and `alg-agility` in section 7.15 likewise need no companion fields. The **runner-owned** mock IdP in section 7.10 is harness configuration, not a SUT capability and never an advertisement.
 
 The advertisement tells a **scenario author** which capabilities a SUT claims; it is not enforced by the runner. The runner does not read `/conformance/capabilities` and does not cross-check the advertised `instances`/`mtls.base_url` against `--sut-config`. What the runner actually verifies is narrower: a helper whose harness configuration (`--sut-config`) is absent throws (section 7.7), and `advance-clock` requires a `2xx` from the SUT. Advertised capabilities and harness configuration are two independent claims; a mismatch between them is not detected by the runner. Do not rely on the advertisement alone as proof that a scenario can run or that a capability works.
 
@@ -149,6 +161,7 @@ mockIdp:
 stepUpAcrLogin: { acrField: acr }               # section 7.12; presence enables login-and-authorize with.acr
 stepUpProtectedResource: { path: /conformance/protected }   # section 7.13
 rotateSigningKey: { path: /conformance/rotate-signing-key }  # section 7.14; presence enables rotate-signing-key
+algAgility: {}                                             # section 7.15; presence enables check-alg-jwks
 metrics:
   requestsTotal: oauth2_server_http_requests_total
   requestsByStatusClass: oauth2_server_http_requests_by_class_total
@@ -161,7 +174,7 @@ metrics:
 
 Unknown keys are rejected. Relative paths resolve against the config file's directory. A helper whose capability is not configured in `--sut-config` (`sut-restart`, `request-on-instance`, `mtls-request`) throws, so the scenario fails (stable) or defers (draft) instead of passing vacuously. `advance-clock` itself requires a `2xx` from the SUT and throws otherwise.
 
-`stepUpAcrLogin` takes only `acrField` (the login POST form field name, default `acr`); `stepUpProtectedResource` and `rotateSigningKey` take only `path` (must start with a single `/`). Unknown keys inside any of them are rejected. Unconfigured, `login-and-authorize` with `with.acr`, `use: step-up-protected-resource` and `use: rotate-signing-key` throw.
+`stepUpAcrLogin` takes only `acrField` (the login POST form field name, default `acr`); `stepUpProtectedResource` and `rotateSigningKey` take only `path` (must start with a single `/`). Unknown keys inside any of them are rejected. `algAgility` is an empty map: no companion values, but unknown keys are rejected. Unconfigured, `login-and-authorize` with `with.acr`, `use: step-up-protected-resource`, `use: rotate-signing-key` and `use: check-alg-jwks` throw.
 
 The optional `metrics` map supplies Prometheus exposition family names to the operations §3.3 scenarios. The contract defines metric *behaviour* (a status-class counter, a duration histogram, a failed-authentication counter) but not the exported names, so scenarios reference semantic keys as `{{metrics.<key>}}` and each port supplies its own values. Unconfigured keys fail closed as unbound variables; family and label names are validated against Prometheus identifier grammars. See `reference/rust-operations-metrics.yaml` for the Rust reference mapping.
 
@@ -220,8 +233,18 @@ Additive and optional. Seed clients may carry (public values only; see [`schemas
 - `POST /conformance/rotate-signing-key` takes JSON `{"alg": "<JWS alg>", "grace_seconds": N}` where `alg` is a nonempty string (the JWS `alg` whose signing key is rotated; e.g. `RS256`) and `grace_seconds` is an integer `0 <= N <= 31536000`. Missing, malformed or out-of-range input is `400` and changes nothing. Conformance mode only: outside it the path is `404`, exactly like every other `/conformance/*` control (section 5).
 - Success is `200` with exactly `{"new_kid": "<kid>", "previous_kid": "<kid>"}`: two nonempty strings. The response **never** includes private key material, JWKs with `d`/`p`/`q`/`k`, or file paths; the runner rejects any response with extra members. `new_kid` is the kid of the new current signing key for `alg`; `previous_kid` is the kid of the key that was current before the call. A rotation from a SUT with no prior key for `alg` is out of scope for this optional capability.
 - Semantics: the new key becomes the current signing key for `alg` immediately, so tokens issued afterwards carry `new_kid`. The previous public key remains published in the JWKS until `grace_seconds` have elapsed, then disappears from the JWKS; tokens already issued are not asserted to be revoked. The grace deadline uses the SUT's notion of now: wall clock **or the `test-clock` offset when that capability is also present** (section 7.2), so scenarios can advance time instead of sleeping. A SUT that has only wall-clock time must still honour the grace in seconds (not hours).
+- For a multi-algorithm SUT (section 7.15), rotation of `alg` affects only that algorithm's current key: the current `kid` and published key of every other advertised `alg` are unchanged. The rotated algorithm's `previous_kid` remains published for its own grace period alongside the new key. This is an additive clarification for local policy `ALG-ROTATION-per-alg-independent`; it does not change any RFC requirement level.
 - This is an **additive, optional** capability, independently advertised as `key-rotation`. A SUT that does not advertise it remains a valid v2 SUT. No scenario is promoted by this section: the port implementations (Rust R-10, Python, TypeScript T-10, Go G-10) are separate follow-ups, and scenario statuses flip only after a SUT that advertises `key-rotation` passes them.
 - Local hardening policy `HARD-KEY-rsa-3072-default` (SHOULD, not a contract MUST) applies when a port generates a new RSA key: default to RSA-3072. Nothing here changes the requirement level of `requirements/jwks-key-rotation.yaml` (local policy at SHOULD), and no RFC 8725 level is upgraded.
 - Runner side: `use: rotate-signing-key` with `with.alg` and `with.grace_seconds` (integers or `{{var}}` resolving to ASCII decimal digits), optional `with.path` (default `/conformance/rotate-signing-key`). It throws when no `rotateSigningKey.path` is configured in `--sut-config`, rejects malformed inputs before any request, requires a 2xx, and returns the exact response for `capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }`. A non-2xx or a malformed body throws, so a SUT without the capability cannot make a draft pass vacuously.
+
+### 7.15 `alg-agility` (signing-algorithm selection)
+
+Additive and owner-gated (C-ALG/2). A SUT that does not advertise it remains a valid v2 SUT; the seed fields of section 2d are the SUT-side surface. The capability has no companion fields and no new SUT endpoint.
+
+- A SUT advertising `alg-agility` provisions every `signingKeys` entry (section 2d) and honours every seeded per-client `id_token_signed_response_alg` / `introspection_signed_response_alg`, or refuses to start. It publishes one current keyed JWK per seeded `alg` with `kid`, `alg`, `use: sig`, and generates new RSA keys at >= 3072 bits.
+- Runner side: `use: check-alg-jwks` with `with.metadata` and `with.jwks` (objects or `{{var}}`-interpolated JSON strings captured from ordinary discovery/JWKS requests), optional `with.algs` (metadata member names; defaults to `id_token_signing_alg_values_supported` and `introspection_signing_alg_values_supported`). It throws unless each asymmetric alg advertised in the checked members has a compatible **keyed** JWK (matching `kty`, `crv`, `alg` and `use`) and every JWK `alg` is consistent with its `kty`/`crv`. Missing metadata, an empty JWKS, an empty advertised alg set and a missing member all fail, so the step cannot pass vacuously. It also throws when `algAgility` is not configured in `--sut-config`.
+- `use: client-assertion` additionally accepts `with.key_kty: RSA` (default `EC`). With `with.alg: ES256, with.key_kty: RSA` the helper deliberately signs with an RSA key while the header says ES256, producing the `ALG-VERIFY-alg-kty-mismatch-rejected` negative case. The JWK in the helper body is the public side of the actual signing key, never a private key.
+- No scenario is promoted by this section: the port implementations (R-ALG, T-ALG, G-ALG) are separate follow-ups. Scenarios needing this capability stay `draft` against a non-supporting SUT.
 
 No scenario is promoted by this contract: the SUT-side implementations are separate port work, and a scenario becomes `stable` only after it passes on a SUT that advertises the capability it uses.

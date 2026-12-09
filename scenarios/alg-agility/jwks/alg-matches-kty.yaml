@@ -1,0 +1,36 @@
+id: alg-agility.jwks.alg-matches-kty
+title: "Every published JWK alg is consistent with its kty and crv"
+requirements: [ALG-JWKS-alg-matches-kty]
+profile: alg-agility
+status: draft
+note: |
+  RFC 7518 sections 3.3/3.4/3.5 and RFC 8037 sections 2/3.1 map RS*/PS* to
+  RSA, ES256/384/512 to EC P-256/P-384/P-521 and EdDSA to OKP Ed25519/Ed448;
+  RFC 8725 section 3.1 requires each key be used with exactly one algorithm.
+  Draft: no SUT advertises `alg-agility` or loads
+  examples/seed-alg-agility.yaml yet; needs that capability and the harness
+  `--sut-config` `algAgility: {}` entry. `check-alg-jwks` inspects every JWK
+  in the set (encryption/symmetric keys with non-JWS alg values are out of
+  scope) and also verifies that the advertised ID-token algs have keyed JWKs.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      metadata: text.body
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { keys: { $nonempty: true } } }
+    capture:
+      jwks: text.body
+  - id: check-consistency
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks}}"
+      algs: [id_token_signing_alg_values_supported]
+    expect: { status: 200, json: { checked: true } }
