@@ -3,15 +3,17 @@
  *
  * Input layout (assembled by scripts/collect-port-reports.sh from `gh` output):
  *   <from>/<owner>/<repo>/conformance.yaml   port's claim manifest
- *   <from>/<owner>/<repo>/run.json           { head_sha, repository, ... }
+ *   <from>/<owner>/<repo>/run.json           { head_sha, repository, run_id, run_url }
  *   <from>/<owner>/<repo>/reports/*.json     downloaded conformance reports
  *
  * Output (relative to --root):
  *   docs/ports/<implementation>.yaml         manifest + `# snapshot:` header
  *   docs/reports/<implementation>/*.json     committed reports (stale ones removed)
+ *   docs/reports/<implementation>/SOURCE.md  provenance (run URL, head SHA)
  *
- * No network calls live here. Reports are schema-validated before being written,
- * so a corrupt artifact cannot silently become a committed result.
+ * No network calls live here. Every report is schema-validated and bound to the
+ * source manifest's `implementation` before any file is written, so a corrupt or
+ * mislabeled artifact cannot silently become (or erase) a committed result.
  */
 
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
@@ -37,9 +39,19 @@ interface PortInput {
   manifest: PortManifest;
   manifestSource: string;
   headSha: string;
+  repository: string;
+  runId: number | null;
+  runUrl: string | null;
 }
 
 const HEAD_SHA = /^[0-9a-f]{40}$/;
+/** Mirrors schemas/implementation-manifest.schema.json `implementation` pattern. */
+const IMPLEMENTATION_ID = /^[a-z][a-z0-9-]*$/;
+
+interface ReportContent {
+  name: string;
+  text: string;
+}
 
 async function dirsIn(dir: string): Promise<string[]> {
   let entries;
@@ -63,20 +75,36 @@ async function filesWithSuffix(dir: string, suffix: RegExp): Promise<string[]> {
   return entries.filter((entry) => entry.isFile() && suffix.test(entry.name)).map((entry) => entry.name).sort();
 }
 
-/** Write the refreshed manifest/report files for one port, removing stale reports. */
-async function refreshOne(
-  root: string,
-  input: PortInput,
-): Promise<boolean> {
-  const impl = input.manifest.implementation;
-  if (!/^[A-Za-z0-9_.-]+$/.test(impl)) throw new Error(`unsafe implementation name: ${impl}`);
+/** Read one <repo> input directory, validating manifest identity and run.json. */
+async function readInput(from: string, owner: string, name: string): Promise<PortInput> {
+  const repo = `${owner}/${name}`;
+  const dir = path.join(from, owner, name);
+  const manifestText = await readFile(path.join(dir, 'conformance.yaml'), 'utf8');
+  const manifest = parsePortManifest(manifestText);
+  if (!IMPLEMENTATION_ID.test(manifest.implementation)) {
+    throw new Error(`unsafe implementation name in ${repo}/conformance.yaml: ${manifest.implementation}`);
+  }
 
-  const reportDir = path.join(root, 'docs', 'reports', impl);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'));
+  } catch (cause) {
+    throw new Error(`invalid JSON in ${path.join(dir, 'run.json')}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  const run = (parsed ?? {}) as Record<string, unknown>;
+  if (typeof run.head_sha !== 'string' || !HEAD_SHA.test(run.head_sha)) throw new Error(`${repo}/run.json needs a 40-char head_sha`);
+  const repository = typeof run.repository === 'string' ? run.repository : repo;
+  const runId = typeof run.run_id === 'number' ? run.run_id : null;
+  const runUrl = typeof run.run_url === 'string' && run.run_url.length > 0 ? run.run_url : null;
+
+  return { repo, dir, manifest, manifestSource: manifestText, headSha: run.head_sha, repository, runId, runUrl };
+}
+
+/** Read and validate the incoming reports, binding each to the source manifest. */
+async function readReports(root: string, input: PortInput): Promise<ReportContent[]> {
   const incoming = path.join(input.dir, 'reports');
-  const reportNames = await filesWithSuffix(incoming, /\.json$/);
-  const keep = new Set<string>();
-  const contents = new Map<string, string>();
-  for (const name of reportNames) {
+  const contents: ReportContent[] = [];
+  for (const name of await filesWithSuffix(incoming, /\.json$/)) {
     const file = path.join(incoming, name);
     const text = await readFile(file, 'utf8');
     let data: unknown;
@@ -87,29 +115,49 @@ async function refreshOne(
     }
     const violations = await validateReport(path.join(root, 'schemas'), data, path.relative(input.dir, file));
     if (violations.length > 0) throw new Error(`INVALID ${file}: ${violations.map((v) => v.message).join('; ')}`);
-    keep.add(name);
-    contents.set(name, `${text.trimEnd()}\n`);
+    const record = data as { implementation?: unknown };
+    if (record.implementation !== input.manifest.implementation) {
+      throw new Error(
+        `report ${file} declares implementation ${JSON.stringify(record.implementation)}, ` +
+          `but ${input.repo}/conformance.yaml declares ${input.manifest.implementation}`,
+      );
+    }
+    contents.push({ name, text: `${text.trimEnd()}\n` });
   }
+  return contents;
+}
 
-  // Validate before writing anything: a corrupt artifact leaves the checkout untouched.
-  const manifestOut = path.join(root, 'docs', 'ports', `${impl}.yaml`);
-  await mkdir(path.dirname(manifestOut), { recursive: true });
-  const header = `# snapshot: ${input.repo}@${input.headSha}`;
-  await writeFile(manifestOut, `${header}\n${input.manifestSource}`, 'utf8');
-
-  await mkdir(reportDir, { recursive: true });
-  for (const old of await filesWithSuffix(reportDir, /\.json$/)) {
-    if (!keep.has(old)) await unlink(path.join(reportDir, old));
+/** Provenance note for one implementation's committed reports. */
+function renderSource(input: PortInput, reportNames: string[]): string {
+  const lines = [
+    `# Report provenance for \`${input.manifest.implementation}\``,
+    '',
+    `Source repository: https://github.com/${input.repository}`,
+  ];
+  if (input.runUrl !== null) {
+    lines.push(`Run: ${input.runUrl}`);
+  } else {
+    lines.push('Run: none');
   }
-  for (const [name, text] of contents) {
-    await writeFile(path.join(reportDir, name), text, 'utf8');
+  lines.push(`Head SHA: \`${input.headSha}\``, '');
+  if (input.runUrl === null) {
+    lines.push(
+      'No successful `main` push run with a `conformance-report` artifact was found at collection time. The manifest snapshot below is claims-only, refreshed from `conformance.yaml` on `main`.',
+    );
+  } else {
+    lines.push('| Report file | Source run | Head SHA |');
+    lines.push('|---|---|---|');
+    for (const name of reportNames) lines.push(`| \`${name}\` | ${input.runUrl} | \`${input.headSha}\` |`);
   }
-  return reportNames.length > 0;
+  return `${lines.join('\n')}\n`;
 }
 
 /**
  * Refresh port snapshots from a local input directory. Pure: no network, no
  * implicit use of the caller's cwd beyond resolving the supplied paths.
+ *
+ * Every input repo is fully parsed and validated before any file is written,
+ * so a mixed valid/invalid batch leaves the checkout untouched.
  */
 export async function refreshPorts(options: RefreshPortsOptions): Promise<RefreshPortsResult> {
   const from = path.resolve(options.from);
@@ -117,26 +165,46 @@ export async function refreshPorts(options: RefreshPortsOptions): Promise<Refres
   const result: RefreshPortsResult = { updated: [], missing: [] };
   const inputRepos = new Set<string>();
 
+  // Phase 1: read and validate every input, with no mutation.
+  const inputs: Array<{ input: PortInput; reports: ReportContent[] }> = [];
   for (const owner of await dirsIn(from)) {
     for (const name of await dirsIn(path.join(from, owner))) {
       const repo = `${owner}/${name}`;
       inputRepos.add(repo);
-      const dir = path.join(from, owner, name);
-      const manifestText = await readFile(path.join(dir, 'conformance.yaml'), 'utf8');
-      const manifest = parsePortManifest(manifestText);
-      let headSha: string;
-      try {
-        const run = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8')) as { head_sha?: unknown };
-        if (typeof run.head_sha !== 'string' || !HEAD_SHA.test(run.head_sha)) throw new Error('run.json needs a 40-char head_sha');
-        headSha = run.head_sha;
-      } catch (cause) {
-        throw new Error(`invalid ${path.join(dir, 'run.json')}: ${cause instanceof Error ? cause.message : String(cause)}`);
-      }
-      const written = await refreshOne(root, { repo, dir, manifest, headSha, manifestSource: manifestText });
-      if (written) result.updated.push(manifest.implementation);
-      else result.missing.push(repo);
+      const input = await readInput(from, owner, name);
+      const reports = await readReports(root, input);
+      inputs.push({ input, reports });
     }
   }
+
+  // Phase 2: write manifests, reports and provenance.
+  for (const { input, reports } of inputs) {
+    const impl = input.manifest.implementation;
+    const keep = new Set(reports.map((entry) => entry.name));
+
+    const manifestOut = path.join(root, 'docs', 'ports', `${impl}.yaml`);
+    await mkdir(path.dirname(manifestOut), { recursive: true });
+    const header = `# snapshot: ${input.repo}@${input.headSha}`;
+    await writeFile(manifestOut, `${header}\n${input.manifestSource}`, 'utf8');
+
+    const reportDir = path.join(root, 'docs', 'reports', impl);
+    await mkdir(reportDir, { recursive: true });
+    for (const old of await filesWithSuffix(reportDir, /\.json$/)) {
+      if (!keep.has(old)) await unlink(path.join(reportDir, old));
+    }
+    for (const entry of reports) {
+      await writeFile(path.join(reportDir, entry.name), entry.text, 'utf8');
+    }
+    await writeFile(
+      path.join(reportDir, 'SOURCE.md'),
+      renderSource(input, reports.map((entry) => entry.name).sort()),
+      'utf8',
+    );
+
+    if (reports.length > 0) result.updated.push(impl);
+    else result.missing.push(input.repo);
+  }
+
   // A port's `implementation` can differ from its repository name (the TS
   // repo declares `ts-oauth2-server`). Drop the old, hand-copied filename when
   // the same source repo now writes a manifest under its real implementation.

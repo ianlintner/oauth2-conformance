@@ -154,7 +154,7 @@ test('refresh-ports writes manifests and reports from a local --from dir, droppi
   assert.ok(manifest.startsWith(`# snapshot: ianlintner/alpha@${SHA}\n`));
   assert.match(manifest, new RegExp(`contract: ${PIN}`));
   const reports = await readdir(path.join(root, 'docs', 'reports', 'alpha'));
-  assert.deepEqual(reports, ['core.json']);
+  assert.deepEqual(reports, ['SOURCE.md', 'core.json']);
   assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'other-port')), ['keep.json']);
 
   // Idempotent: a second refresh produces identical bytes.
@@ -208,4 +208,78 @@ test('CLI help advertises refresh-ports', async () => {
   const result = await cli(['help']);
   assert.equal(result.code, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /refresh-ports/);
+});
+
+test('refresh-ports rejects an unsafe implementation name', async () => {
+  for (const impl of ['.', '..', '../x', 'Alpha', 'a b']) {
+    const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+    await withSchemas(root);
+    const repoDir = path.join(from, 'ianlintner', 'alpha');
+    await mkdir(repoDir, { recursive: true });
+    await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: ${impl}\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+    await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+    await assert.rejects(refreshPorts({ from, root }), /unsafe implementation name/);
+  }
+});
+
+test('refresh-ports rejects a report whose implementation differs from its manifest', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  // A Python report labeled for a different implementation must not be filed
+  // under `alpha` (both may pin the same contract revision).
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('python-oauth2-server', 'core')));
+  await assert.rejects(refreshPorts({ from, root }), /declares implementation "python-oauth2-server"/);
+  // Nothing was written for a rejected input.
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
+});
+
+test('refresh-ports leaves the checkout untouched on a mixed valid/invalid batch', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  await mkdir(path.join(root, 'docs', 'ports'), { recursive: true });
+
+  // A valid port that already has a committed manifest.
+  await mkdir(path.join(root, 'docs', 'reports', 'valid'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'ports', 'valid.yaml'), `implementation: valid\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  const validDir = path.join(from, 'ianlintner', 'valid');
+  await mkdir(path.join(validDir, 'reports'), { recursive: true });
+  await writeFile(path.join(validDir, 'conformance.yaml'), `implementation: valid\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(validDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  await writeFile(path.join(validDir, 'reports', 'core.json'), JSON.stringify(fullReport('valid', 'core')));
+
+  // A second, invalid port (bad JSON report) that sorts after `valid`.
+  const badDir = path.join(from, 'ianlintner', 'zzz');
+  await mkdir(path.join(badDir, 'reports'), { recursive: true });
+  await writeFile(path.join(badDir, 'conformance.yaml'), `implementation: zzz\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(badDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  await writeFile(path.join(badDir, 'reports', 'core.json'), '{"implementation":"zzz"}');
+
+  await assert.rejects(refreshPorts({ from, root }), /INVALID/);
+
+  // The valid port's already-committed manifest and reports are untouched.
+  assert.match(await readFile(path.join(root, 'docs', 'ports', 'valid.yaml'), 'utf8'), /implementation: valid/);
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'valid')), []);
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'ports')), ['valid.yaml']);
+});
+
+test('status rejects a report with a result missing its profile', async () => {
+  const root = await statusFixture();
+  const reportsDir = path.join(root, 'docs', 'reports', 'alpha');
+  await mkdir(reportsDir, { recursive: true });
+  const malformed = {
+    ...fullReport('alpha', 'core'),
+    results: [{ id: 'a.s1', status: 'stable', outcome: 'pass' }], // no `profile`
+  };
+  await writeFile(path.join(reportsDir, 'core.json'), JSON.stringify(malformed));
+
+  const result = await cli(['status', '--root', root]);
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /INVALID/);
 });

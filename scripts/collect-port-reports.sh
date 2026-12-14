@@ -23,10 +23,39 @@ echo "collector workspace: $WORK"
 
 fetch_file() {
   # fetch_file <repo> <path> <ref> <destination>
-  local repo="$1" path="$2" ref="$3" dest="$4"
+  local repo="$1" url_path="$2" ref="$3" dest="$4"
   local payload
-  payload="$(gh api "repos/ianlintner/$repo/contents/$path?ref=$ref" --jq .content)"
+  payload="$(gh api "repos/ianlintner/$repo/contents/$url_path?ref=$ref" --jq .content)" \
+    || { echo "ERROR: failed to fetch $repo/$url_path@$ref" >&2; return 1; }
   printf '%s' "$payload" | base64 -d > "$dest"
+}
+
+# List successful main push runs of the CI workflow, oldest first, with their
+# head SHA and URL, one `run_id	head_sha	html_url` record per line.
+list_successful_main_runs() {
+  local repo="$1" workflow_id="$2"
+  gh api "repos/ianlintner/$repo/actions/workflows/$workflow_id/runs?branch=main&status=success&event=push&per_page=30" \
+    --jq '.workflow_runs[] | [.id, .head_sha, .html_url] | @tsv' \
+    || { echo "ERROR: failed to list runs for $repo" >&2; return 1; }
+}
+
+# Echo the run_id (only) of the first run in the piped list that has a live
+# `conformance-report` artifact. Returns 0 with empty output when scoped runs
+# exist but none carry the artifact; returns non-zero on an API error.
+select_run_with_artifact() {
+  local repo="$1"
+  local candidate sha url artifact_ids
+  while IFS=$'\t' read -r candidate sha url; do
+    [[ -n "$candidate" ]] || continue
+    artifact_ids="$(gh api "repos/ianlintner/$repo/actions/runs/$candidate/artifacts" \
+      --jq '.artifacts[] | select(.name == "conformance-report" and .expired == false) | .id')" \
+      || { echo "ERROR: failed to list artifacts for run $candidate of $repo" >&2; return 1; }
+    if [[ -n "$artifact_ids" ]]; then
+      printf '%s\t%s\t%s\n' "$candidate" "$sha" "$url"
+      return 0
+    fi
+  done
+  return 0
 }
 
 for repo in "${REPOS[@]}"; do
@@ -34,42 +63,42 @@ for repo in "${REPOS[@]}"; do
   mkdir -p "$target/reports"
 
   workflow_id="$(gh api "repos/ianlintner/$repo/actions/workflows" \
-    --jq '.workflows[] | select(.path == ".github/workflows/ci.yml") | .id' | head -n 1)"
+    --jq '.workflows[] | select(.path == ".github/workflows/ci.yml") | .id' | head -n 1)" \
+    || { echo "ERROR: failed to list workflows for $repo" >&2; exit 1; }
   if [[ -z "$workflow_id" ]]; then
     echo "missing: $repo (no CI workflow)"
     continue
   fi
 
+  # `list_successful_main_runs | select_run_with_artifact` separates a genuine
+  # "no artifact" outcome (empty output) from an API/transport failure, so a
+  # transient error cannot masquerade as "missing" and erase committed results.
+  selected="$(list_successful_main_runs "$repo" "$workflow_id" | select_run_with_artifact "$repo")" \
+    || { echo "ERROR: aborting, collection for $repo failed" >&2; exit 1; }
+
   run_id=""
   head_sha=""
   run_url=""
-  while IFS=$'\t' read -r candidate sha url; do
-    [[ -n "$candidate" ]] || continue
-    if gh api "repos/ianlintner/$repo/actions/runs/$candidate/artifacts" \
-        --jq '.artifacts[] | select(.name == "conformance-report" and .expired == false) | .id' \
-        | grep -q .; then
-      run_id="$candidate"
-      head_sha="$sha"
-      run_url="$url"
-      break
-    fi
-  done < <(gh api "repos/ianlintner/$repo/actions/workflows/$workflow_id/runs?branch=main&status=success&event=push&per_page=30" \
-    --jq '.workflow_runs[] | [.id, .head_sha, .html_url] | @tsv')
+  if [[ -n "$selected" ]]; then
+    IFS=$'\t' read -r run_id head_sha run_url <<< "$selected"
+  fi
 
   if [[ -n "$run_id" ]]; then
-    gh run download "$run_id" -n conformance-report -D "$target/reports" --repo "ianlintner/$repo" >/dev/null
+    gh run download "$run_id" -n conformance-report -D "$target/reports" --repo "ianlintner/$repo" >/dev/null \
+      || { echo "ERROR: gh run download $run_id failed for $repo" >&2; exit 1; }
     for artifact in "$target"/reports/conformance-*.json; do
       [[ -e "$artifact" ]] || continue
       profile="${artifact##*/conformance-}"
       mv "$artifact" "$target/reports/$profile"
     done
-    fetch_file "$repo" conformance.yaml "$head_sha" "$target/conformance.yaml"
+    fetch_file "$repo" conformance.yaml "$head_sha" "$target/conformance.yaml" || exit 1
     printf '{"head_sha":"%s","repository":"ianlintner/%s","run_id":%s,"run_url":"%s"}\n' \
       "$head_sha" "$repo" "$run_id" "$run_url" > "$target/run.json"
     echo "collected: $repo run=$run_id head=$head_sha"
   else
-    main_sha="$(gh api "repos/ianlintner/$repo/commits/main" --jq .sha)"
-    fetch_file "$repo" conformance.yaml "$main_sha" "$target/conformance.yaml"
+    main_sha="$(gh api "repos/ianlintner/$repo/commits/main" --jq .sha)" \
+      || { echo "ERROR: failed to read main head for $repo" >&2; exit 1; }
+    fetch_file "$repo" conformance.yaml "$main_sha" "$target/conformance.yaml" || exit 1
     printf '{"head_sha":"%s","repository":"ianlintner/%s","run_id":null,"run_url":null}\n' \
       "$main_sha" "$repo" > "$target/run.json"
     echo "missing: $repo (no successful main push run with a conformance-report artifact)"
@@ -78,37 +107,10 @@ done
 
 (
   cd "$RUNNER"
+  # refresh-ports writes docs/ports/*.yaml, docs/reports/<impl>/*.json and the
+  # per-implementation SOURCE.md provenance, using the validated manifest names.
   pnpm conformance refresh-ports --from "$WORK" --root "$ROOT"
 )
-
-# Provenance: one small SOURCE.md per implementation, rewritten by the collector.
-for repo in "${REPOS[@]}"; do
-  target="$WORK/ianlintner/$repo"
-  impl="$(sed -n 's/^implementation: *//p' "$target/conformance.yaml" | head -n 1)"
-  [[ -n "$impl" ]] || continue
-  sha="$(jq -r .head_sha "$target/run.json")"
-  url="$(jq -r '.run_url // "none"' "$target/run.json")"
-  source_dir="$ROOT/docs/reports/$impl"
-  mkdir -p "$source_dir"
-  {
-    echo "# Report provenance for \`$impl\`"
-    echo
-    echo "Source repository: https://github.com/ianlintner/$repo"
-    echo "Run: $url"
-    echo "Head SHA: \`$sha\`"
-    echo
-    if [[ "$url" == "none" ]]; then
-      echo "No successful \`main\` push run with a \`conformance-report\` artifact was found at collection time. The manifest snapshot below is claims-only, refreshed from \`conformance.yaml\` on \`main\`."
-    else
-      echo "| Report file | Source run | Head SHA |"
-      echo "|---|---|---|"
-      for report in "$target"/reports/*.json; do
-        [[ -e "$report" ]] || continue
-        echo "| \`${report##*/}\` | $url | \`$sha\` |"
-      done
-    fi
-  } > "$source_dir/SOURCE.md"
-done
 
 (
   cd "$RUNNER"

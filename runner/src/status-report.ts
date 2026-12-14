@@ -202,7 +202,11 @@ export function parsePortManifest(text: string): PortManifest {
     if (typeof item['requirement'] !== 'string' || typeof item['reason'] !== 'string') {
       throw new Error('each deviation needs string `requirement` and `reason`');
     }
-    return { requirement: item['requirement'], reason: item['reason'] };
+    return {
+      requirement: item['requirement'],
+      reason: item['reason'],
+      ...(typeof item['profile'] === 'string' && item['profile'].length > 0 ? { profile: item['profile'] } : {}),
+    };
   });
 
   const match = text.split('\n').map((line) => SNAPSHOT_HEADER.exec(line)).find((entry) => entry !== null);

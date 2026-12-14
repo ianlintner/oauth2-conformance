@@ -28,6 +28,7 @@
         "properties": {
           "requirement": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:[0-9])?-[A-Za-z0-9._-]+$" },
           "reason": { "type": "string", "minLength": 10 },
+          "profile": { "type": "string", "minLength": 1 },
           "until": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" }
         }
       }

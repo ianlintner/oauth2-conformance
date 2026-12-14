@@ -22,11 +22,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "status", "outcome"],
+        "required": ["id", "status", "outcome", "profile"],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "title": { "type": "string" },
-          "profile": { "type": "string" },
+          "profile": { "type": "string", "minLength": 1 },
           "status": { "enum": ["draft", "stable", "reference-deviation", "retired"] },
           "outcome": { "enum": ["pass", "fail", "deferred"] },
           "requirements": { "type": "array", "items": { "type": "string" } },
