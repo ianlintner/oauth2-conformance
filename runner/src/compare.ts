@@ -302,8 +302,10 @@ function safeDecode(text: string): string {
 }
 
 function parseRedirect(location: string): { location: string; query: Record<string, string>; fragment: Record<string, string> } {
-  const query: Record<string, string> = {};
-  const fragment: Record<string, string> = {};
+  // Keys come from the SUT's Location header. Null-prototype maps make an
+  // `__proto__` query name an ordinary own member instead of prototype pollution.
+  const query: Record<string, string> = Object.create(null) as Record<string, string>;
+  const fragment: Record<string, string> = Object.create(null) as Record<string, string>;
   const hash = location.indexOf('#');
   const withoutFragment = hash === -1 ? location : location.slice(0, hash);
   const fragmentString = hash === -1 ? '' : location.slice(hash + 1);
@@ -479,7 +481,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
         diffs.push({ path: 'redirect.location', expected: `${expect.redirect.locationPrefix}*`, actual: parsed.location, reason: 'redirect target does not start with the expected prefix' });
       }
       for (const [key, value] of Object.entries(expect.redirect.query ?? {})) {
-        const found = parsed.query[key];
+        const found = ownField(parsed.query, key);
         if (found === undefined) {
           diffs.push({ path: `redirect.query.${key}`, expected: value, actual: undefined, reason: 'missing query parameter' });
         } else if (found !== value) {
@@ -491,7 +493,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
         if (diff !== undefined) diffs.push(diff);
       }
       for (const [key, value] of Object.entries(expect.redirect.fragment ?? {})) {
-        const found = parsed.fragment[key];
+        const found = ownField(parsed.fragment, key);
         if (found === undefined) {
           diffs.push({ path: `redirect.fragment.${key}`, expected: value, actual: undefined, reason: 'missing fragment parameter' });
         } else if (found !== value) {
@@ -572,7 +574,8 @@ export function captureValue(expression: string, actual: ActualResponse, scope?:
     const segment = rest.startsWith('query.') ? redirect.query : rest.startsWith('fragment.') ? redirect.fragment : undefined;
     if (segment === undefined) return undefined;
     const key = rest.slice(rest.indexOf('.') + 1);
-    return segment[key];
+    const value = ownField(segment, key);
+    return typeof value === 'string' ? value : undefined;
   }
   if (scope_ === 'body') {
     if (actual.body === null || typeof actual.body !== 'object') return undefined;

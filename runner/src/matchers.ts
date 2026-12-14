@@ -60,9 +60,10 @@ export function compileScenarioRegex(pattern: string): RegExp {
 }
 
 /**
- * Read a single own property by a path segment. Prototype-chained keys are
- * never followed: a scenario must not be able to reach `Object.prototype`
- * members (or pollute it) through a dotted capture path.
+ * Read a single own property from a dotted-path segment. Prototype-chained
+ * keys are never followed, so a scenario path cannot reach `Object.prototype`
+ * members. Callers must also use null-prototype maps when they write keys
+ * derived from untrusted input, so no `__proto__` key can reach this helper.
  */
 export function ownField(value: object, key: string): unknown {
   if (key === '__proto__' || key === 'constructor' || key === 'prototype') return undefined;

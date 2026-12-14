@@ -66,6 +66,8 @@ This subsection is normative and additive. It does not relax any existing MUST i
 - **D-SEED-3.** A SUT that does not support a seeded client's fields or auth method MUST skip that whole client with a warning; it MUST NOT apply a client partially. Scenarios using a skipped client MUST fail/defer, never pass vacuously.
 - **D-SEED-4.** [`examples/seed.yaml`](../examples/seed.yaml) is the one canonical seed; capability overlays (`seed-logout.yaml`, `seed-alg-agility.yaml`) stay separate files.
 
+Adoption note (non-normative): these are SUT-side interface rules. A port whose pinned release still rejects unknown seed fields has not implemented them yet and must not be reported as v1-compatible; running it against the canonical seed requires the port follow-up (or a locally trimmed seed in a scratch directory, as recorded in the coverage reports). This contract change adds the policy, schema and canonical fixtures only — port implementations and CI copying of the canonical `--sut-config` examples are separate tickets. In this revision the strict schema rejects a `seed_version` other than `1`; that schema-invalid abort is the fail-closed refusal required by D-SEED-1, and a future revision extends the schema when a v2 seed is specified.
+
 The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready.
 
 ## 3. Non-interactive test login

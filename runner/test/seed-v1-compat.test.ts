@@ -43,7 +43,9 @@ test('every canonical sut-config example parses with parseSutConfig', async () =
 
   // Relative PEM paths in the examples resolve against the config's directory;
   // stage the YAML alongside throwaway fixtures so no private key is committed.
-  const dir = await mkdtemp(path.join(tmpdir(), 'sut-config-'));
+  // Prefer the harness scratch area when provided, otherwise the OS temp dir.
+  const scratch = process.env.TMPDIR ?? tmpdir();
+  const dir = await mkdtemp(path.join(scratch, 'sut-config-'));
   await mtlsFixtures(dir);
   for (const name of yamlFiles) {
     await writeFile(path.join(dir, name), await readFile(path.join(examples, name), 'utf8'));
@@ -59,7 +61,7 @@ test('every canonical sut-config example parses with parseSutConfig', async () =
   assert.match(canonical.mtls?.ca ?? '', /BEGIN CERTIFICATE/, 'canonical.yaml includes the server CA');
 
   const multi = await readFile(path.join(repoRoot, 'examples', 'sut-config.multi-instance.yaml'), 'utf8');
-  const multiDir = await mkdtemp(path.join(tmpdir(), 'sut-config-multi-'));
+  const multiDir = await mkdtemp(path.join(process.env.TMPDIR ?? tmpdir(), 'sut-config-multi-'));
   await writeFile(path.join(multiDir, 'restart.sh'), '#!/bin/sh\nexit 0\n');
   const multiRuntime = await parseSutConfig(multi, multiDir);
   assert.ok(multiRuntime.instances?.a && multiRuntime.instances.b, 'legacy multi-instance example still parses');
