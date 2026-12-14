@@ -21,6 +21,11 @@ const repoRoot = path.resolve(runnerDir, '..');
 const PIN = 'b'.repeat(40);
 const SHA = 'a'.repeat(40);
 
+/** Escape every regex metacharacter (including `\\`) so a literal string can be `assert.match`ed. */
+function regexEscape(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function cli(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], { cwd: runnerDir });
@@ -314,9 +319,12 @@ test('refresh-ports writes SOURCE.md with the run URL and head SHA from run.json
   await refreshPorts({ from, root });
   const source = await readFile(path.join(root, 'docs', 'reports', 'alpha', 'SOURCE.md'), 'utf8');
   assert.match(source, /Source repository: https:\/\/github\.com\/ianlintner\/alpha/);
-  assert.match(source, new RegExp('Run: ' + runUrl.replace(/[/.]/g, '\\$&')));
+  assert.match(source, new RegExp('Run: ' + regexEscape(runUrl)));
   assert.match(source, new RegExp('Head SHA: `' + SHA + '`'));
-  assert.match(source, /`core\.json` \| https:\/\/github\.com\/ianlintner\/alpha\/actions\/runs\/12345 \| `a{40}`/);
+  // The table row renders `core.json | <runUrl> | <40-hex SHA>` with backticks around the
+  // file name and SHA; regexEscape escapes every metacharacter (including `\`) in the URL.
+  const tableRow = '`core.json` | ' + runUrl + ' | `' + SHA + '`';
+  assert.match(source, new RegExp(regexEscape(tableRow)));
 });
 
 test('a refreshed report is consumed by status end-to-end', async () => {
