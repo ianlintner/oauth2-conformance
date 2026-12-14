@@ -122,7 +122,7 @@ test('seed schema accepts the alg-agility fixture and existing seeds', async () 
   (addFormatsModule as unknown as (a: Ajv2020) => void)(ajv);
   const schema = JSON.parse(await readFile(path.join(repoRoot, 'schemas', 'seed.schema.json'), 'utf8')) as object;
   const valid = ajv.compile(schema);
-  for (const name of ['seed.yaml', 'seed-logout.yaml', 'seed-alg-agility.yaml']) {
+  for (const name of ['seed.yaml', 'seed-logout.yaml', 'seed-alg-agility.yaml', 'seed-pqc.yaml', 'seed-pqc-default.yaml']) {
     const seed = parseYaml(await readFile(path.join(repoRoot, 'examples', name), 'utf8'));
     assert.equal(valid(seed), true, `${name} stays schema-valid: ${ajv.errorsText(valid.errors)}`);
   }
@@ -176,9 +176,15 @@ test('seed schema rejects none/HS* per-client algs and unsupported signingKeys a
       assert.equal(valid(bad), false, `${field}=${alg} must be rejected`);
     }
   }
-  const badKey = structuredClone(base);
-  (badKey.signingKeys as Record<string, unknown>[])[0]!.alg = 'ML-DSA-65';
-  assert.equal(valid(badKey), false, 'C-PQ algs are out of scope for this ticket');
+  const pqKey = structuredClone(base);
+  (pqKey.signingKeys as Record<string, unknown>[])[0]!.alg = 'ML-DSA-65';
+  assert.equal(valid(pqKey), true, 'ML-DSA-65 signing keys are in scope for C-PQ');
+  const outOfScope = structuredClone(base);
+  (outOfScope.signingKeys as Record<string, unknown>[])[0]!.alg = 'FOO999';
+  assert.equal(valid(outOfScope), false, 'unknown signing algs stay out of scope');
+  const pqClient = structuredClone(base);
+  (pqClient.clients as Record<string, unknown>[])[0]!.id_token_signed_response_alg = 'ML-DSA-65';
+  assert.equal(valid(pqClient), true, 'a client may pin ML-DSA-65 for ID tokens');
   const legacy = structuredClone(base);
   (legacy.signingKeys as Record<string, unknown>[])[0]!.alg = 'HS256';
   assert.equal(valid(legacy), true, 'HS* remains accepted for backward compatibility');

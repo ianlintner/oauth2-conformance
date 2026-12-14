@@ -1,0 +1,62 @@
+# Deterministic seed fixture for the optional pqc scenarios (C-PQ). Separate
+# from examples/seed-alg-agility.yaml so ports that do not yet accept ML-DSA
+# keys or AKP JWKs keep loading the core seed. All values are synthetic and
+# test-only; no private key material appears here. The SUT generates or loads
+# its own keys and publishes only their public side (contract sections 2d,
+# 7.15 and 7.16).
+issuer: http://localhost:8080
+signingKeys:
+  - kid: test-mldsa65
+    alg: ML-DSA-65
+    use: sig
+  - kid: test-mldsa87
+    alg: ML-DSA-87
+    use: sig
+  - kid: test-es384
+    alg: ES384
+    use: sig
+  - kid: test-rs256
+    alg: RS256
+    use: sig
+clients:
+  # Basic header: base64("client-mldsa65:test-only-mldsa65-secret").
+  - client_id: client-mldsa65
+    client_secret: test-only-mldsa65-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid, read]
+    id_token_signed_response_alg: ML-DSA-65
+  # Basic header: base64("client-mldsa87:test-only-mldsa87-secret").
+  - client_id: client-mldsa87
+    client_secret: test-only-mldsa87-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid]
+    id_token_signed_response_alg: ML-DSA-87
+  # Classical pin, also reused as the existing classical client in
+  # scenarios/pqc/registration/existing-client-unchanged.yaml.
+  # Basic header: base64("client-es384-pq:test-only-es384-pq-secret").
+  - client_id: client-es384-pq
+    client_secret: test-only-es384-pq-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid]
+    id_token_signed_response_alg: ES384
+  # Synthetic 2048-bit RSA modulus (verify-only legacy key material).
+  - client_id: client-jwt-pqc
+    token_endpoint_auth_method: private_key_jwt
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [client_credentials]
+    jwks:
+      keys:
+        - kty: RSA
+          kid: client-jwt-pqc-rsa
+          n: 0R5xT8vKq9sL2mN4pQ7rY1wZ6bC3dF8gH0jJ5kL9mP2sT6vX1zA4cE7hK0nQ3rU6wY9bD2fG5jM8pS1vX4zA7cF0hK3nQ6tW9yB2eH5kM8pR1vT4xZ7aD0gJ3mP6sV9yC2fK5hN8qT1wZ4bE7jM0pS3vX6aD9gK2nQ5tW8yC1fH4kM7pR0vT3xZ6aD9gJ2mP5sV8yB1eH4kM7pR0vT3xZ6
+          e: AQAB
+users:
+  - username: alice
+    password: test-only-password
+    auto_approve_clients: [client-mldsa65, client-mldsa87, client-es384-pq]

@@ -1,0 +1,16 @@
+id: pqc
+title: Post-quantum signing (RFC 9964 ML-DSA)
+description: >-
+  OPTIONAL contract profile for post-quantum signing with ML-DSA (RFC 9964)
+  and AKP JWKs. RFC 9964 registers ML-DSA-44/65/87 as Optional, so the
+  algorithm choice and the ML-DSA-65 default are Local PQ policy, not RFC
+  requirements. Scenario coverage is added by later C-PQ tickets; until then
+  the profile has zero stable scenarios and no CI `--min`.
+requirements:
+  - PQ-JWKS-akp-key-shape
+  - PQ-METADATA-ml-dsa-advertised-issuable
+  - PQ-JWKS-akp-pub-matches-sig
+  - PQ-CLIENT-id-token-signed-response-alg-ml-dsa
+  - PQ-FALLBACK-classical-published-and-selectable
+  - PQ-DEFAULT-local-policy-server-created
+  - PQ-SIZE-encoded-token-budget
