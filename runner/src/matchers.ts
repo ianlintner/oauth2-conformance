@@ -50,9 +50,22 @@ export function matcherKey(value: unknown): string | undefined {
 }
 
 /**
- * Compile a `$regex` pattern authored in a trusted scenario YAML. Patterns
- * are validated at parse time and bounded to 512 characters before matching
- * SUT responses; they are never derived from untrusted SUT output.
+ * Escape regex metacharacters so untrusted text matches literally. `$regex`
+ * patterns may reference `{{var}}`; the substituted capture text is escaped
+ * here (see `compare.ts`) so a SUT-supplied value can never supply regex
+ * syntax, only a literal string to find.
+ */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Compile a `$regex` pattern authored in a trusted scenario YAML. The pattern
+ * (with any `{{var}}` substitution escape-interpolated by `compare.ts`, so
+ * captured text never becomes regex syntax) is bounded to 512 characters
+ * before matching SUT responses. The caller is responsible for the bound and
+ * the escape-interpolation; a syntax error here throws and fails the step
+ * rather than producing an opaque runtime mismatch.
  */
 export function compileScenarioRegex(pattern: string): RegExp {
   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp

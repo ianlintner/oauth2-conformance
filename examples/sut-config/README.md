@@ -25,17 +25,22 @@ against the directory of the config file. Generate them into that directory
 with the documented harness script (requires `python3` and `openssl` 3.0+):
 
 ```
-python3 examples/mtls/generate.py --out <directory-of-copied-config>
+python3 examples/mtls/generate.py --out <directory-of-copied-config> --seed examples/seed.yaml
 ```
+
+`--seed examples/seed.yaml` makes the script verify its regenerated CA against
+the public `mtls.client_ca` block advertised by the seed, so a port cannot
+silently trust a different anchor. Without it the script still generates the
+fixtures but performs no CA check.
 
 The script writes `ca.pem` (server trust anchor), `server.pem` / `server.key.pem`,
 and `client-cert-a`, `client-cert-b`, `client-cert-wrong-dn` cert+key pairs.
 `client-cert-a` is the certificate for the seeded `client-mtls` client; the
-other two are negative controls. It also writes a ready-made `sut-config.yaml`
-and verifies its generated CA against `examples/seed.yaml`'s `mtls.client_ca`.
-All generated private keys are mode 0600 and gitignored: use a throwaway
-CI workspace directory and never commit the output. See
-[`../mtls/README.md`](../mtls/README.md) for the fixture design.
+other two are negative controls. It also writes a ready-made `sut-config.yaml`.
+All generated private keys are mode 0600; the repository only gitignores its
+own `/.mtls-fixtures/` directory, so an arbitrary copied-config directory is
+*not* covered — use a throwaway CI workspace directory and never commit the
+output. See [`../mtls/README.md`](../mtls/README.md) for the fixture design.
 
 The `mtls.baseUrl` port in these examples (`https://127.0.0.1:8443`) is the
 convention; set the SUT's mTLS listener to the same origin, or edit your CI

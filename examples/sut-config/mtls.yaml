@@ -9,12 +9,12 @@ mtls:
   baseUrl: https://127.0.0.1:8443
   caFile: ca.pem
   clients:
-    client-mtls:
+    client-cert-a:
       certFile: client-cert-a.pem
       keyFile: client-cert-a.key.pem
-    client-b:
+    client-cert-b:
       certFile: client-cert-b.pem
       keyFile: client-cert-b.key.pem
-    wrong-dn:
+    client-cert-wrong-dn:
       certFile: client-cert-wrong-dn.pem
       keyFile: client-cert-wrong-dn.key.pem

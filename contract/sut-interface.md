@@ -68,7 +68,7 @@ This subsection is normative and additive. It does not relax any existing MUST i
 
 Adoption note (non-normative): these are SUT-side interface rules. A port whose pinned release still rejects unknown seed fields has not implemented them yet and must not be reported as v1-compatible; running it against the canonical seed requires the port follow-up (or a locally trimmed seed in a scratch directory, as recorded in the coverage reports). This contract change adds the policy, schema and canonical fixtures only — port implementations and CI copying of the canonical `--sut-config` examples are separate tickets. In this revision the strict schema rejects a `seed_version` other than `1`; that schema-invalid abort is the fail-closed refusal required by D-SEED-1, and a future revision extends the schema when a v2 seed is specified.
 
-The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready.
+The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready, except that a SUT may skip a whole unsupported client under D-SEED-3 and still become ready; every recognised section a SUT does attempt stays fail-closed.
 
 ## 3. Non-interactive test login
 
@@ -94,7 +94,7 @@ Owner-gated SUT interface extension; all ports implementing `extended-grants` mu
 
 ## 4. Readiness
 
-- `GET /health` (or the SUT's documented equivalent, declared in `conformance.yaml`) returns `200` only after the seed is fully applied and the server accepts OAuth requests; before that it returns non-2xx or refuses connections.
+- `GET /health` (or the SUT's documented equivalent, declared in `conformance.yaml`) returns `200` only after the seed is applied (seeded clients it does not support are skipped whole under D-SEED-3, section 2e) and the server accepts OAuth requests; before that it returns non-2xx or refuses connections.
 - The runner polls readiness with a bounded timeout and fails the run, not the scenarios, if the SUT never becomes ready.
 
 ## 5. Fail-closed rules

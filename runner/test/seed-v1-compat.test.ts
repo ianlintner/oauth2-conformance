@@ -57,7 +57,9 @@ test('every canonical sut-config example parses with parseSutConfig', async () =
   const canonical = await parseSutConfig(await readFile(path.join(dir, 'canonical.yaml'), 'utf8'), dir);
   assert.ok(canonical.metrics, 'canonical.yaml includes metrics');
   assert.ok(canonical.mockIdp, 'canonical.yaml includes mockIdp');
-  assert.ok(canonical.mtls?.clients['client-mtls'], 'canonical.yaml includes the client-mtls certificate');
+  assert.ok(canonical.mtls?.clients['client-cert-a'], 'canonical.yaml includes the client-cert-a certificate');
+  assert.ok(canonical.mtls?.clients['client-cert-b'], 'canonical.yaml includes the client-cert-b certificate');
+  assert.ok(canonical.mtls?.clients['client-cert-wrong-dn'], 'canonical.yaml includes the client-cert-wrong-dn certificate');
   assert.match(canonical.mtls?.ca ?? '', /BEGIN CERTIFICATE/, 'canonical.yaml includes the server CA');
 
   const multi = await readFile(path.join(repoRoot, 'examples', 'sut-config.multi-instance.yaml'), 'utf8');
