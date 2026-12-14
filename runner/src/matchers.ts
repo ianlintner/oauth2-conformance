@@ -56,7 +56,7 @@ export function matcherKey(value: unknown): string | undefined {
  */
 export function compileScenarioRegex(pattern: string): RegExp {
   // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-  return new RegExp(pattern);
+  return new RegExp(pattern); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
 }
 
 /**
