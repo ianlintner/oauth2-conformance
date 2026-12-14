@@ -283,3 +283,75 @@ test('status rejects a report with a result missing its profile', async () => {
   assert.equal(result.code, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /INVALID/);
 });
+
+test('refresh-ports refuses two inputs that declare the same implementation', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  for (const repo of ['alpha', 'beta']) {
+    const repoDir = path.join(from, 'ianlintner', repo);
+    await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+    await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: shared\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+    await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+    await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('shared', 'core')));
+  }
+  await assert.rejects(refreshPorts({ from, root }), /declared by both/);
+  // Nothing was written for the ambiguous target.
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'shared.yaml')));
+});
+
+test('refresh-ports writes SOURCE.md with the run URL and head SHA from run.json', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  const runUrl = 'https://github.com/ianlintner/alpha/actions/runs/12345';
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA, repository: 'ianlintner/alpha', run_id: 12345, run_url: runUrl }));
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  await refreshPorts({ from, root });
+  const source = await readFile(path.join(root, 'docs', 'reports', 'alpha', 'SOURCE.md'), 'utf8');
+  assert.match(source, /Source repository: https:\/\/github\.com\/ianlintner\/alpha/);
+  assert.match(source, new RegExp('Run: ' + runUrl.replace(/[/.]/g, '\\$&')));
+  assert.match(source, new RegExp('Head SHA: `' + SHA + '`'));
+  assert.match(source, /`core\.json` \| https:\/\/github\.com\/ianlintner\/alpha\/actions\/runs\/12345 \| `a{40}`/);
+});
+
+test('a refreshed report is consumed by status end-to-end', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await statusFixture();
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  await refreshPorts({ from, root });
+
+  // status (recursively reading docs/reports) must now surface the measured
+  // pass/fail counts, not the bare "no report at pin" claim.
+  const result = await cli(['status', '--root', root]);
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  const markdown = await readFile(path.join(root, 'docs', 'STATUS.md'), 'utf8');
+  assert.match(markdown, /claimed: 1 pass \/ 1 fail \/ 0 deferred/);
+  assert.doesNotMatch(markdown, /claimed \(no report at pin\)/);
+});
+
+test('refresh-ports rejects a run.json with an invalid repository or run_url', async () => {
+  for (const run of [
+    { head_sha: SHA, repository: 'not a repo' },
+    { head_sha: SHA, run_url: 'https://github.com/\tbad' },
+    { head_sha: SHA, run_url: 'file:///etc/passwd' },
+  ]) {
+    const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+    await withSchemas(root);
+    const repoDir = path.join(from, 'ianlintner', 'alpha');
+    await mkdir(repoDir, { recursive: true });
+    await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+    await writeFile(path.join(repoDir, 'run.json'), JSON.stringify(run));
+    await assert.rejects(refreshPorts({ from, root }), /invalid repository|invalid run_url/);
+  }
+});

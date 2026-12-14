@@ -47,6 +47,10 @@ interface PortInput {
 const HEAD_SHA = /^[0-9a-f]{40}$/;
 /** Mirrors schemas/implementation-manifest.schema.json `implementation` pattern. */
 const IMPLEMENTATION_ID = /^[a-z][a-z0-9-]*$/;
+/** `owner/repo`, matching the GitHub slug shape the collector emits. */
+const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+/** A single-line http(s) URL with no control characters (breaks the TSV read otherwise). */
+const CLEAN_URL = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/;
 
 interface ReportContent {
   name: string;
@@ -93,7 +97,18 @@ async function readInput(from: string, owner: string, name: string): Promise<Por
   }
   const run = (parsed ?? {}) as Record<string, unknown>;
   if (typeof run.head_sha !== 'string' || !HEAD_SHA.test(run.head_sha)) throw new Error(`${repo}/run.json needs a 40-char head_sha`);
-  const repository = typeof run.repository === 'string' ? run.repository : repo;
+  if (run.repository !== undefined && (typeof run.repository !== 'string' || !REPOSITORY.test(run.repository))) {
+    throw new Error(`${repo}/run.json has an invalid repository: ${JSON.stringify(run.repository)}`);
+  }
+  if (run.run_url !== undefined && run.run_url !== null) {
+    if (typeof run.run_url !== 'string' || !CLEAN_URL.test(run.run_url)) {
+      throw new Error(`${repo}/run.json has an invalid run_url`);
+    }
+  }
+  if (run.run_id !== undefined && run.run_id !== null && typeof run.run_id !== 'number') {
+    throw new Error(`${repo}/run.json has an invalid run_id`);
+  }
+  const repository = typeof run.repository === 'string' && run.repository.length > 0 ? run.repository : repo;
   const runId = typeof run.run_id === 'number' ? run.run_id : null;
   const runUrl = typeof run.run_url === 'string' && run.run_url.length > 0 ? run.run_url : null;
 
@@ -175,6 +190,21 @@ export async function refreshPorts(options: RefreshPortsOptions): Promise<Refres
       const reports = await readReports(root, input);
       inputs.push({ input, reports });
     }
+  }
+
+  // Two inputs declaring the same `implementation` would both target
+  // docs/reports/<impl>/, so phase 2's stale cleanup could erase one repo's
+  // committed reports. Reject the collision before any file is written.
+  const implOwner = new Map<string, string>();
+  for (const { input } of inputs) {
+    const impl = input.manifest.implementation;
+    const prior = implOwner.get(impl);
+    if (prior !== undefined) {
+      throw new Error(
+        `implementation '${impl}' is declared by both ${prior} and ${input.repo}; refusing to refresh (ambiguous docs/reports target)`,
+      );
+    }
+    implOwner.set(impl, input.repo);
   }
 
   // Phase 2: write manifests, reports and provenance.
