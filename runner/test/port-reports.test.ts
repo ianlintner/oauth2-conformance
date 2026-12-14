@@ -1,0 +1,211 @@
+/**
+ * Committed port reports (D-REP-1/2):
+ *  - `status` ingests docs/reports recursively by default and validates every
+ *    ingested JSON file against schemas/report.schema.json.
+ *  - a claimed port with no report at its pinned contract says so explicitly.
+ *  - `refresh-ports` is a pure, local-only refresh of docs/ports and docs/reports.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { refreshPorts } from '../src/refresh-ports.js';
+import { computePortStatus, parsePortManifest, renderStatus, type PortReport } from '../src/status-report.js';
+import type { Requirement } from '../src/requirement.js';
+
+const runnerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(runnerDir, '..');
+const PIN = 'b'.repeat(40);
+const SHA = 'a'.repeat(40);
+
+function cli(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], { cwd: runnerDir });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+function report(implementation: string, profile: string, contract = PIN): PortReport {
+  return {
+    contract,
+    implementation,
+    profile,
+    results: [
+      { id: 'a.s1', status: 'stable', outcome: 'pass', profile },
+      { id: 'a.s2', status: 'stable', outcome: 'fail', profile },
+    ],
+  };
+}
+
+/** A schema-complete version of the fixture report (what a port CI emits). */
+function fullReport(implementation: string, profile: string, contract = PIN): object {
+  return { ...report(implementation, profile, contract), executed: 2, passed: 1, failed: 1, deferred: 0, verdict: 'fail' };
+}
+
+async function withSchemas(root: string): Promise<void> {
+  await mkdir(path.join(root, 'schemas'), { recursive: true });
+  for (const name of await readdir(path.join(repoRoot, 'schemas'))) {
+    await writeFile(path.join(root, 'schemas', name), await readFile(path.join(repoRoot, 'schemas', name), 'utf8'));
+  }
+}
+
+async function statusFixture(): Promise<string> {
+  const root = await mkdtemp(path.join(tmpdir(), 'reports-'));
+  await withSchemas(root);
+  await mkdir(path.join(root, 'scenarios'), { recursive: true });
+  await mkdir(path.join(root, 'requirements'), { recursive: true });
+  await mkdir(path.join(root, 'profiles'), { recursive: true });
+  await mkdir(path.join(root, 'docs', 'ports'), { recursive: true });
+  await writeFile(path.join(root, 'scenarios', 'a.yaml'), [
+    'id: a.s1', 'profile: core', 'status: stable', 'requirements: [R-1]',
+    'steps:', '  - id: token', '    request: { method: GET, path: /token }', '    expect: { status: 200 }', '',
+  ].join('\n'));
+  await writeFile(path.join(root, 'requirements', 'r.yaml'), [
+    '- id: R-1', '  spec: RFC 0', '  clause: "1"', '  level: MUST', '  profile: core',
+    '  summary: fixture requirement', '  link: https://example.test/', '',
+  ].join('\n'));
+  await writeFile(path.join(root, 'profiles', 'core.yaml'), ['id: core', 'title: Core', 'requirements: [R-1]', ''].join('\n'));
+  await writeFile(path.join(root, 'docs', 'ports', 'alpha.yaml'), [
+    `# snapshot: ianlintner/alpha@${'a'.repeat(40)}`,
+    'implementation: alpha',
+    `contract: ${PIN}`,
+    'profiles: [core]',
+    'deviations: []',
+    '',
+  ].join('\n'));
+  return root;
+}
+
+test('status reads docs/reports recursively by default, and --reports overrides it', async () => {
+  const root = await statusFixture();
+  const reportsDir = path.join(root, 'docs', 'reports', 'alpha');
+  await mkdir(reportsDir, { recursive: true });
+  await writeFile(path.join(reportsDir, 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+  await mkdir(path.join(root, 'docs'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'STATUS.md'), '# stale\n');
+
+  const written = await cli(['status', '--root', root]);
+  assert.equal(written.code, 0, written.stdout + written.stderr);
+  const markdown = await readFile(path.join(root, 'docs', 'STATUS.md'), 'utf8');
+  assert.match(markdown, /claimed: 1 pass \/ 1 fail \/ 0 deferred/);
+
+  // An explicit --reports dir still wins: an empty dir means bare claims.
+  const empty = await mkdtemp(path.join(tmpdir(), 'no-reports-'));
+  const overridden = await cli(['status', '--root', root, '--out', path.join(root, 'OVERRIDE.md'), '--reports', empty]);
+  assert.equal(overridden.code, 0, overridden.stdout + overridden.stderr);
+  const bare = await readFile(path.join(root, 'OVERRIDE.md'), 'utf8');
+  assert.match(bare, /claimed \(no report at pin\)/);
+  assert.doesNotMatch(bare, /pass \/ 1 fail/);
+});
+
+test('status fails on a schema-invalid report and prints its path', async () => {
+  const root = await statusFixture();
+  const reportsDir = path.join(root, 'docs', 'reports', 'alpha');
+  await mkdir(reportsDir, { recursive: true });
+  const invalid = path.join(reportsDir, 'core.json');
+  await writeFile(invalid, JSON.stringify({ implementation: 'alpha', contract: PIN }));
+
+  const result = await cli(['status', '--root', root]);
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /INVALID/);
+  assert.match(result.stderr, /docs\/reports\/alpha\/core\.json/);
+});
+
+test('a claimed port without a pinned report renders "claimed (no report at pin)"', () => {
+  const manifest = parsePortManifest(`implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  const port = computePortStatus(manifest, [report('alpha', 'core', 'c'.repeat(40))], [] as Requirement[]);
+  const markdown = renderStatus({ profiles: [{ id: 'core', stable: 1, referenceDeviation: 0, draft: 0, retired: 0, total: 1, coveredMust: 0, totalMust: 1, requirements: 1 }] }, [port]);
+  assert.match(markdown, /claimed \(no report at pin\)/);
+  assert.doesNotMatch(markdown, /\| claimed \|/);
+});
+
+test('refresh-ports writes manifests and reports from a local --from dir, dropping stale reports', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), [
+    `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`,
+  ].join(''));
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA, repository: 'ianlintner/alpha' }));
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  // A stale report for this implementation must be removed on refresh.
+  await mkdir(path.join(root, 'docs', 'reports', 'alpha'), { recursive: true });
+  await mkdir(path.join(root, 'docs', 'reports', 'other-port'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'reports', 'alpha', 'old.json'), '{}');
+  await writeFile(path.join(root, 'docs', 'reports', 'other-port', 'keep.json'), '{}');
+
+  await mkdir(path.join(root, 'docs', 'ports'), { recursive: true });
+  const result = await refreshPorts({ from, root });
+  assert.deepEqual(result.updated, ['alpha']);
+  assert.deepEqual(result.missing, []);
+
+  const manifest = await readFile(path.join(root, 'docs', 'ports', 'alpha.yaml'), 'utf8');
+  assert.ok(manifest.startsWith(`# snapshot: ianlintner/alpha@${SHA}\n`));
+  assert.match(manifest, new RegExp(`contract: ${PIN}`));
+  const reports = await readdir(path.join(root, 'docs', 'reports', 'alpha'));
+  assert.deepEqual(reports, ['core.json']);
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'other-port')), ['keep.json']);
+
+  // Idempotent: a second refresh produces identical bytes.
+  await refreshPorts({ from, root });
+  assert.equal(await readFile(path.join(root, 'docs', 'ports', 'alpha.yaml'), 'utf8'), manifest);
+});
+
+test('refresh-ports lists ports without a downloaded artifact and refreshes their claims from main', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'missing');
+  await mkdir(repoDir, { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: missing\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA, repository: 'ianlintner/missing' }));
+  const result = await refreshPorts({ from, root });
+  assert.deepEqual(result.missing, ['ianlintner/missing']);
+  assert.equal(result.updated.length, 0);
+  const manifest = await readFile(path.join(root, 'docs', 'ports', 'missing.yaml'), 'utf8');
+  assert.ok(manifest.startsWith(`# snapshot: ianlintner/missing@${SHA}\n`));
+});
+
+test('refresh-ports removes a stale manifest whose filename predates the implementation rename', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(repoDir, { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha-server\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  await mkdir(path.join(root, 'docs', 'ports'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'ports', 'alpha.yaml'), `# snapshot: ianlintner/alpha@${'c'.repeat(40)}\nimplementation: alpha-server\ncontract: ${PIN}\nprofiles: [core]\n`);
+  await refreshPorts({ from, root });
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'ports')), ['alpha-server.yaml']);
+});
+
+test('refresh-ports rejects an invalid artifact without touching the checkout', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), '{"implementation":"alpha"}');
+  await assert.rejects(refreshPorts({ from, root }), /INVALID/);
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
+});
+
+test('CLI help advertises refresh-ports', async () => {
+  const result = await cli(['help']);
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /refresh-ports/);
+});

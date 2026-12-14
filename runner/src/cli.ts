@@ -6,6 +6,7 @@
  *   validate  load every data file, proving schemas and cross-references agree
  *   coverage  print the requirement/scenario coverage matrix
  *   status    generate (or --check) docs/STATUS.md from the checked-out contract
+ *   refresh-ports  refresh docs/ports and docs/reports from a local --from dir
  *
  * Ported from typescript-oauth2-server `src/conformance/cli.ts` (@d1999bf).
  */
@@ -30,7 +31,8 @@ import { parseSutConfig } from './sut-runtime.js';
 import { startLogoutReceiver } from './logout-receiver.js';
 import { startMockIdp, type MockIdp } from './mock-idp.js';
 import { readLogoutToken, frontchannelCapture } from './logout-helpers.js';
-import { validateRepository } from './schema-validate.js';
+import { validateRepository, validateReport } from './schema-validate.js';
+import { refreshPorts } from './refresh-ports.js';
 import { parseContractRef } from './manifest.js';
 import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, type PortManifest, type PortReport } from './status-report.js';
 
@@ -79,6 +81,7 @@ export function usage(): string {
     '  validate-schemas  [--root DIR]   JSON Schema 2020-12 check of every data file',
     '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--min PERCENT] [--json]',
     '  status    [--root DIR] [--ports DIR] [--reports DIR] [--out FILE] [--check]   write (or --check) docs/STATUS.md',
+    '  refresh-ports --from DIR [--root DIR]   refresh port snapshots and committed reports from local artifacts',
     '',
     'Exit codes: 0 success, 1 conformance/validation failure, 2 usage error.',
   ].join('\n');
@@ -146,6 +149,24 @@ async function filesIn(dir: string, pattern: RegExp): Promise<string[]> {
   }
 }
 
+/** Recursively collect files matching a pattern (docs/reports/<impl>/<profile>.json). */
+async function filesUnder(dir: string, pattern: RegExp): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw cause;
+  }
+  const found: string[] = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...(await filesUnder(full, pattern)));
+    else if (entry.isFile() && pattern.test(entry.name)) found.push(full);
+  }
+  return found.sort();
+}
+
 /** Render the data-derived status document; with --check, fail when the checked-in copy differs. */
 async function commandStatus(flags: Record<string, string | boolean>): Promise<number> {
   const root = rootFlag(flags);
@@ -164,9 +185,26 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
     }
   }
   const reports: PortReport[] = [];
-  if (flags.reports !== undefined) {
-    for (const file of await filesIn(path.resolve(stringFlag(flags, 'reports')), /\.json$/)) {
-      reports.push(await readReport(file));
+  const reportsDir = path.resolve(stringFlag(flags, 'reports', path.join(root, 'docs', 'reports')));
+  const reportFiles = await filesUnder(reportsDir, /\.json$/);
+  if (reportFiles.length > 0) {
+    for (const file of reportFiles) {
+      const text = await readFile(file, 'utf8');
+      let data: unknown;
+      try {
+        data = JSON.parse(text);
+      } catch (cause) {
+        console.error(`INVALID ${file}: unparseable: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return 1;
+      }
+      const violations = await validateReport(path.join(root, 'schemas'), data, path.relative(root, file));
+      if (violations.length > 0) {
+        for (const violation of violations) {
+          console.error(`INVALID ${file} (${violation.kind}): ${violation.message}`);
+        }
+        return 1;
+      }
+      reports.push(data as PortReport);
     }
   }
   manifests.sort((a, b) => a.implementation.localeCompare(b.implementation));
@@ -193,6 +231,14 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
   await mkdir(path.dirname(out), { recursive: true });
   await writeFile(out, markdown, 'utf8');
   console.log(`status: wrote ${path.relative(process.cwd(), out)}`);
+  return 0;
+}
+
+/** Refresh checked-in port snapshots/reports from a local artifact directory. */
+async function commandRefreshPorts(flags: Record<string, string | boolean>): Promise<number> {
+  const result = await refreshPorts({ from: stringFlag(flags, 'from'), root: rootFlag(flags, 'root') });
+  console.log(`refreshed: ${result.updated.length > 0 ? result.updated.join(', ') : 'none'}`);
+  for (const repo of result.missing) console.log(`missing: ${repo}`);
   return 0;
 }
 
@@ -287,6 +333,8 @@ export async function main(argv: string[]): Promise<number> {
       return commandCoverage(flags);
     case 'status':
       return commandStatus(flags);
+    case 'refresh-ports':
+      return commandRefreshPorts(flags);
     case 'help':
     case '--help':
     case '-h':

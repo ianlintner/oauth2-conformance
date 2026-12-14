@@ -309,7 +309,7 @@ export function computePortStatus(manifest: PortManifest, reports: PortReport[],
 function cellText(cell: PortCell): string {
   if (!cell.claimed) return '—';
   const deviationSuffix = cell.deviations.length > 0 ? `; ${cell.deviations.length} deviation${cell.deviations.length === 1 ? '' : 's'}` : '';
-  if (cell.results === undefined) return `claimed${deviationSuffix}`;
+  if (cell.results === undefined) return `claimed (no report at pin)${deviationSuffix}`;
   const { passed, failed, deferred } = cell.results;
   return `claimed: ${passed} pass / ${failed} fail / ${deferred} deferred${deviationSuffix}`;
 }

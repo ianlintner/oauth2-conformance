@@ -27,7 +27,7 @@ const SCHEMA_FILES: Record<DataKind, string> = {
 
 export interface SchemaViolation {
   file: string;
-  kind: DataKind;
+  kind: DataKind | 'report';
   message: string;
 }
 
@@ -44,6 +44,24 @@ export async function loadValidators(schemaDir: string): Promise<Validators> {
     }),
   );
   return Object.fromEntries(entries) as Validators;
+}
+
+/**
+ * Validate one committed conformance report against schemas/report.schema.json.
+ * Uses its own Ajv instance so adding report support cannot change (or break)
+ * validation of the contract's YAML data files.
+ */
+export async function validateReport(schemaDir: string, data: unknown, file = '<inline>'): Promise<SchemaViolation[]> {
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false });
+  const addFormats = addFormatsModule as unknown as (instance: Ajv2020) => void;
+  addFormats(ajv);
+  const schema = JSON.parse(await readFile(path.join(schemaDir, 'report.schema.json'), 'utf8')) as object;
+  const validate = ajv.compile(schema);
+  if (validate(data)) return [];
+  const message = (validate.errors ?? [])
+    .map((error) => `${error.instancePath === '' ? '/' : error.instancePath} ${error.message ?? 'is invalid'}`)
+    .join('; ');
+  return [{ file, kind: 'report', message }];
 }
 
 export function checkDocument(validators: Validators, kind: DataKind, data: unknown, file = '<inline>'): SchemaViolation[] {

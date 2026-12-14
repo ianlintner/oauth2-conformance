@@ -29,6 +29,9 @@
           "profile": { "type": "string" },
           "status": { "enum": ["draft", "stable", "reference-deviation", "retired"] },
           "outcome": { "enum": ["pass", "fail", "deferred"] },
+          "requirements": { "type": "array", "items": { "type": "string" } },
+          "steps": { "type": "integer", "minimum": 0 },
+          "error": { "type": "string" },
           "diffs": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
           "note": { "type": "string" }
         }
