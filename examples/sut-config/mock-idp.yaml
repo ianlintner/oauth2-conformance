@@ -1,0 +1,7 @@
+# Canonical --sut-config for the operations section 4 social-login scenario.
+# Contract section 7.10: a runner-owned, loopback-only synthetic IdP is bound
+# on this origin for the run. No live provider or real credential is used.
+# A SUT advertising provider-base-url-configurable points its provider base
+# URLs here in conformance mode.
+mockIdp:
+  origin: http://127.0.0.1:8098

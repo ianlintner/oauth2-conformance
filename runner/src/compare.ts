@@ -20,8 +20,14 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, type HeaderCheck } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, compileScenarioRegex, escapeRegExp, ownField, type HeaderCheck } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
+
+/** Upper bound on a `$regex` pattern length, after `{{var}}` substitution. */
+const MAX_REGEX_LENGTH = 512;
+
+/** A `{{name}}` reference (same grammar as `scenario.ts` `VAR_PATTERN`). */
+const VAR_REF = /\{\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}\}/g;
 
 /** Minimal view of the run's captured-value scope (`Map<string, string>`). */
 export interface CaptureScope {
@@ -59,13 +65,33 @@ function isNormalized(value: unknown): boolean {
 }
 
 /**
+ * Interpolate a `$regex` pattern's `{{name}}` references, escaping each
+ * substituted value so SUT-captured text matches *literally* rather than
+ * becoming regex syntax (which a malicious or accidental capture could turn
+ * into a ReDoS pattern). Authored literal pattern text is left untouched, so
+ * trusted scenario regexes keep their meaning; trusted config substitutions
+ * such as `{{metrics.requestsTotal}}` (plain identifiers) resolve unchanged.
+ */
+function interpolateRegex(pattern: string, scope: CaptureScope | undefined): string {
+  if (scope === undefined) return pattern;
+  return pattern.replace(VAR_REF, (_match, name: string) => {
+    const found = scope.get(name);
+    if (found === undefined) throw new Error(`unbound variable ${name}`);
+    return escapeRegExp(found);
+  });
+}
+
+/**
  * Recursively resolve `{{name}}` references in `expect.json`/`expect.headers`
  * string leaves against the run's capture scope, leaving matcher nodes and
- * non-string values untouched. A string that contains no `{{...}}` reference
- * is returned unchanged.
+ * non-string values untouched. A `$regex` matcher's pattern is NOT
+ * interpolated here: it is handled by `interpolateRegex` at comparison time so
+ * captured text is escaped instead of becoming regex syntax. A string that
+ * contains no `{{...}}` reference is returned unchanged.
  */
 function interpolateLeaves(value: unknown, scope?: CaptureScope): unknown {
   if (scope === undefined) return value;
+  if (isRegexMatcher(value)) return value;
   if (typeof value === 'string') return value.includes('{{') ? interpolate(value, scope) : value;
   if (Array.isArray(value)) return value.map((entry) => interpolateLeaves(entry, scope));
   if (typeof value === 'object' && value !== null) {
@@ -178,15 +204,15 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     return;
   }
   if (isRegexMatcher(expected)) {
-    const pattern = (expected as { $regex: string }).$regex;
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
-    // Pattern is authored in a trusted scenario YAML and applied to SUT responses;
-    // it is never derived from SUT input. Bounded to 512 chars at parse time.
-    if (pattern.length > 512) {
+    const raw = (expected as { $regex: string }).$regex;
+    // Substitute captures but escape their text, so a SUT-supplied value can
+    // never become regex syntax (ReDoS) — it only ever matches literally.
+    const pattern = interpolateRegex(raw, scope);
+    if (pattern.length > MAX_REGEX_LENGTH) {
       diffs.push({ path, expected: '$regex pattern', actual: `${pattern.length} chars`, reason: 'regex pattern exceeds 512 characters' });
       return;
     }
-    const regex = new RegExp(pattern);
+    const regex = compileScenarioRegex(pattern);
     const matches = (value: unknown): boolean => typeof value === 'string' && regex.test(value);
     if (Array.isArray(actual)) {
       if (!actual.some(matches)) {
@@ -303,8 +329,10 @@ function safeDecode(text: string): string {
 }
 
 function parseRedirect(location: string): { location: string; query: Record<string, string>; fragment: Record<string, string> } {
-  const query: Record<string, string> = {};
-  const fragment: Record<string, string> = {};
+  // Keys come from the SUT's Location header. Null-prototype maps make an
+  // `__proto__` query name an ordinary own member instead of prototype pollution.
+  const query: Record<string, string> = Object.create(null) as Record<string, string>;
+  const fragment: Record<string, string> = Object.create(null) as Record<string, string>;
   const hash = location.indexOf('#');
   const withoutFragment = hash === -1 ? location : location.slice(0, hash);
   const fragmentString = hash === -1 ? '' : location.slice(hash + 1);
@@ -441,8 +469,13 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
       continue;
     }
     if (isRegexMatcher(value)) {
-      const pattern = (value as { $regex: string }).$regex;
-      const regex = new RegExp(pattern);
+      const raw = (value as { $regex: string }).$regex;
+      const pattern = interpolateRegex(raw, scope);
+      if (pattern.length > MAX_REGEX_LENGTH) {
+        diffs.push({ path: `headers.${name}`, expected: `/$regex/`, actual: `${pattern.length} chars`, reason: 'regex pattern exceeds 512 characters' });
+        continue;
+      }
+      const regex = compileScenarioRegex(pattern);
       if (found === undefined) {
         diffs.push({ path: `headers.${name}`, expected: `/$regex ${pattern}/`, actual: undefined, reason: 'missing header' });
       } else if (!regex.test(found)) {
@@ -480,7 +513,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
         diffs.push({ path: 'redirect.location', expected: `${expect.redirect.locationPrefix}*`, actual: parsed.location, reason: 'redirect target does not start with the expected prefix' });
       }
       for (const [key, value] of Object.entries(expect.redirect.query ?? {})) {
-        const found = parsed.query[key];
+        const found = ownField(parsed.query, key);
         if (found === undefined) {
           diffs.push({ path: `redirect.query.${key}`, expected: value, actual: undefined, reason: 'missing query parameter' });
         } else if (found !== value) {
@@ -492,7 +525,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
         if (diff !== undefined) diffs.push(diff);
       }
       for (const [key, value] of Object.entries(expect.redirect.fragment ?? {})) {
-        const found = parsed.fragment[key];
+        const found = ownField(parsed.fragment, key);
         if (found === undefined) {
           diffs.push({ path: `redirect.fragment.${key}`, expected: value, actual: undefined, reason: 'missing fragment parameter' });
         } else if (found !== value) {
@@ -573,14 +606,15 @@ export function captureValue(expression: string, actual: ActualResponse, scope?:
     const segment = rest.startsWith('query.') ? redirect.query : rest.startsWith('fragment.') ? redirect.fragment : undefined;
     if (segment === undefined) return undefined;
     const key = rest.slice(rest.indexOf('.') + 1);
-    return segment[key];
+    const value = ownField(segment, key);
+    return typeof value === 'string' ? value : undefined;
   }
   if (scope_ === 'body') {
     if (actual.body === null || typeof actual.body !== 'object') return undefined;
     let current: unknown = actual.body;
     for (const segment of rest.split('.')) {
       if (current === null || typeof current !== 'object' || Array.isArray(current)) return undefined;
-      current = (current as Record<string, unknown>)[segment];
+      current = ownField(current, segment);
     }
     if (typeof current === 'string') return current;
     if (typeof current === 'number' || typeof current === 'boolean') return String(current);

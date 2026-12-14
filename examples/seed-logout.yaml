@@ -5,6 +5,8 @@
 # http://127.0.0.1:8099 (contract/sut-interface.md section 7.8).
 # All credentials are test-only and valid only in conformance mode; no private
 # key material appears here.
+# Seed format version 1 (contract/sut-interface.md section 2; absent = 1).
+seed_version: 1
 issuer: http://localhost:8080
 clients:
   # Basic header: base64("client-logout:test-only-logout-secret").

@@ -57,7 +57,18 @@ Additive, optional seed surface for the `alg-agility` capability (section 7.15).
 - The seed **never** carries private keys. Every value here is a synthetic, test-only identifier; no private key material is accepted from the seed.
 - The fixture [`examples/seed-alg-agility.yaml`](../examples/seed-alg-agility.yaml) is kept separate from `examples/seed.yaml` so ports that do not yet accept these fields keep loading the core seed.
 
-The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready.
+### 2e. Seed versioning and compatibility (D-SEED-1..4)
+
+This subsection is normative and additive. It does not relax any existing MUST in this contract.
+
+- **D-SEED-1.** A seed MAY carry an optional top-level `seed_version` (integer, currently `1`; absent means `1`). A SUT MUST refuse to start on a `seed_version` greater than it supports.
+- **D-SEED-2.** A SUT MUST ignore unknown top-level seed sections, logging one warning naming them; it MUST NOT fail startup for an unknown top-level key. Sections it recognises stay fail-closed (sections 2 and 5). The contract schema stays strict (`additionalProperties: false`) so contract fixtures remain validated.
+- **D-SEED-3.** A SUT that does not support a seeded client's fields or auth method MUST skip that whole client with a warning; it MUST NOT apply a client partially. Scenarios using a skipped client MUST fail/defer, never pass vacuously.
+- **D-SEED-4.** [`examples/seed.yaml`](../examples/seed.yaml) is the one canonical seed; capability overlays (`seed-logout.yaml`, `seed-alg-agility.yaml`) stay separate files.
+
+Adoption note (non-normative): these are SUT-side interface rules. A port whose pinned release still rejects unknown seed fields has not implemented them yet and must not be reported as v1-compatible; running it against the canonical seed requires the port follow-up (or a locally trimmed seed in a scratch directory, as recorded in the coverage reports). This contract change adds the policy, schema and canonical fixtures only — port implementations and CI copying of the canonical `--sut-config` examples are separate tickets. In this revision the strict schema rejects a `seed_version` other than `1`; that schema-invalid abort is the fail-closed refusal required by D-SEED-1, and a future revision extends the schema when a v2 seed is specified.
+
+The seed is applied once at startup, before readiness. The runner does not mutate it afterwards. A SUT that cannot apply the seed completely must not become ready, except that a SUT may skip a whole unsupported client under D-SEED-3 and still become ready; every recognised section a SUT does attempt stays fail-closed.
 
 ## 3. Non-interactive test login
 
@@ -83,13 +94,13 @@ Owner-gated SUT interface extension; all ports implementing `extended-grants` mu
 
 ## 4. Readiness
 
-- `GET /health` (or the SUT's documented equivalent, declared in `conformance.yaml`) returns `200` only after the seed is fully applied and the server accepts OAuth requests; before that it returns non-2xx or refuses connections.
+- `GET /health` (or the SUT's documented equivalent, declared in `conformance.yaml`) returns `200` only after the seed is applied (seeded clients it does not support are skipped whole under D-SEED-3, section 2e) and the server accepts OAuth requests; before that it returns non-2xx or refuses connections.
 - The runner polls readiness with a bounded timeout and fails the run, not the scenarios, if the SUT never becomes ready.
 
 ## 5. Fail-closed rules
 
 - Conformance mode with a production profile (production environment name, production database or secrets config, non-test issuer policy) must abort startup with a clear error. It must never log a warning and continue.
-- Missing, unreadable or schema-invalid seed while conformance mode is on: abort startup. No partial seed, no defaults.
+- Missing, unreadable or schema-invalid seed while conformance mode is on: abort startup. No partial seed, no defaults. The versioning/compatibility rules in section 2e qualify only unknown top-level sections and unsupported clients; every recognised section stays fail-closed.
 - Seeded credentials (`client_secret`, `password`) are accepted only for the seeded identities and only while conformance mode is on; they are never valid in a normal-mode start.
 - The test login is not reachable when conformance mode is off, and not reachable for users absent from the seed.
 - Test-mode state is process-local to that run: no seed data persisted to a shared or production store.

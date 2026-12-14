@@ -49,6 +49,40 @@ export function matcherKey(value: unknown): string | undefined {
   return key.startsWith('$') ? key : undefined;
 }
 
+/**
+ * Escape regex metacharacters so untrusted text matches literally. `$regex`
+ * patterns may reference `{{var}}`; the substituted capture text is escaped
+ * here (see `compare.ts`) so a SUT-supplied value can never supply regex
+ * syntax, only a literal string to find.
+ */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Compile a `$regex` pattern authored in a trusted scenario YAML. The pattern
+ * (with any `{{var}}` substitution escape-interpolated by `compare.ts`, so
+ * captured text never becomes regex syntax) is bounded to 512 characters
+ * before matching SUT responses. The caller is responsible for the bound and
+ * the escape-interpolation; a syntax error here throws and fails the step
+ * rather than producing an opaque runtime mismatch.
+ */
+export function compileScenarioRegex(pattern: string): RegExp {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  return new RegExp(pattern); // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+}
+
+/**
+ * Read a single own property from a dotted-path segment. Prototype-chained
+ * keys are never followed, so a scenario path cannot reach `Object.prototype`
+ * members. Callers must also use null-prototype maps when they write keys
+ * derived from untrusted input, so no `__proto__` key can reach this helper.
+ */
+export function ownField(value: object, key: string): unknown {
+  if (key === '__proto__' || key === 'constructor' || key === 'prototype') return undefined;
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
 /** True when `value` is exactly `{ "$present": true }`. */
 export function isPresentMatcher(value: unknown): boolean {
   return matcherKey(value) === '$present' && (value as Record<string, unknown>).$present === true;
