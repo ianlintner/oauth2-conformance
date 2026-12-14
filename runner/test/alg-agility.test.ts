@@ -126,6 +126,18 @@ test('seed schema accepts the alg-agility fixture and existing seeds', async () 
     const seed = parseYaml(await readFile(path.join(repoRoot, 'examples', name), 'utf8'));
     assert.equal(valid(seed), true, `${name} stays schema-valid: ${ajv.errorsText(valid.errors)}`);
   }
+  // The pq-default probe relies on an ML-DSA-65 AKP key in JWKS/metadata coming
+  // only from the server-created default: seed-pqc-default.yaml must therefore
+  // carry zero ML-DSA-* signing keys (else accidental pre-provisioning could
+  // invalidate the §7.16 probe).
+  const pqDefaultSeed = parseYaml(await readFile(path.join(repoRoot, 'examples', 'seed-pqc-default.yaml'), 'utf8')) as {
+    signingKeys?: { alg?: string }[];
+  };
+  assert.equal(
+    (pqDefaultSeed.signingKeys ?? []).some((key) => (key.alg ?? '').startsWith('ML-DSA-')),
+    false,
+    'seed-pqc-default.yaml must contain zero ML-DSA-* signing keys',
+  );
 });
 
 test('Ed448 OKP keys satisfy advertised EdDSA (RFC 8037 3.1)', () => {

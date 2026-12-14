@@ -45,7 +45,12 @@ clients:
     grant_types: [authorization_code]
     scopes: [openid]
     id_token_signed_response_alg: ES384
-  # Synthetic 2048-bit RSA modulus (verify-only legacy key material).
+  # Verify-only RSA public key (2048-bit modulus, canonical base64url) for the
+  # private_key_jwt client. The runner's client-assertion helper signs with an
+  # ephemeral key and publishes the public side, which a scenario copies here
+  # (contract section 2a); this static key is a valid placeholder that keeps
+  # the fixture well-formed when no scenario overwrites it. No private key
+  # material appears anywhere in the seed.
   - client_id: client-jwt-pqc
     token_endpoint_auth_method: private_key_jwt
     redirect_uris: ["https://client.example/callback"]
@@ -54,7 +59,7 @@ clients:
       keys:
         - kty: RSA
           kid: client-jwt-pqc-rsa
-          n: 0R5xT8vKq9sL2mN4pQ7rY1wZ6bC3dF8gH0jJ5kL9mP2sT6vX1zA4cE7hK0nQ3rU6wY9bD2fG5jM8pS1vX4zA7cF0hK3nQ6tW9yB2eH5kM8pR1vT4xZ7aD0gJ3mP6sV9yC2fK5hN8qT1wZ4bE7jM0pS3vX6aD9gK2nQ5tW8yC1fH4kM7pR0vT3xZ6aD9gJ2mP5sV8yB1eH4kM7pR0vT3xZ6
+          n: th4fj4vhzzWcxP-pT_gXPSFjZnp0RpcXrMhcWX5lGoL5_1z-5H8mQ2OFppqENvkb_uhiNrGzTx71H0M56H1SwEtjDhreVcBWGT1wPgjr80D1pmofM-n8dYK_klF285sdeElO9OJoGGmFHGNbBy87ApHDHgWvqEwr5DkphkBs-Y5pDo7Y43TsIDG4S5occiR7U8wszEK72s1vg45-Hg9sxogvuyvwpxMYJO5YcFzOS-T_MVFbAvVtjtzZ5CWXT4f1qFJ5UJ6941kiXbYO_Cc6zrcG_5BJQsJH6O3PwnohMKwbxmzQfuWnfZLkrqw9Xo210wWgnS_KPeZAC6GEhhKKVw
           e: AQAB
 users:
   - username: alice
