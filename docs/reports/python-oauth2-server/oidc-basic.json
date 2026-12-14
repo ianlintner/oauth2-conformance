@@ -1,0 +1,373 @@
+{
+  "contract": "c10e6d15c9d3f5fd666d847365a3d97c7cb0c463",
+  "implementation": "python-oauth2-server",
+  "profile": "oidc-basic",
+  "startedAt": "2026-12-14T05:45:17.285Z",
+  "finishedAt": "2026-12-14T05:45:18.033Z",
+  "executed": 19,
+  "passed": 13,
+  "failed": 0,
+  "deferred": 6,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "hardening.token-kind.refresh-and-id-token-not-bearer",
+      "title": "A refresh token and an ID token are refused as Bearer credentials at UserInfo",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "RFC8725-3.12-cross-jwt-confusion"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.12: \"If more than one kind of JWT can be issued by the same issuer, the validation rules for those JWTs MUST be written such that they are mutually exclusive, rejecting JWTs of the wrong kind.\" A refresh token and an ID token presented as a Bearer credential at UserInfo are refused 401 invalid_token, and an ID token presented at introspection is inactive. Passes Rust and Python.",
+      "steps": 5
+    },
+    {
+      "id": "oidc-basic.id-token.aud-iat-exp-nonce-claims",
+      "title": "id_token carries aud, iat, exp and an echoed nonce",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-2-id-token-aud",
+        "OIDC-2-id-token-iat-exp",
+        "OIDC-3.1.2.1-nonce-echoed"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-OIDC-AUD-CLIENT, INV-OIDC-IAT-EXP-ORDER, INV-OIDC-NONCE-ECHOED.\niat < exp uses $gtCapture on the two NumericDate captures; plain $lt/$gt\ncannot see normalized JWT time claims.\n",
+      "steps": 5
+    },
+    {
+      "id": "oidc-basic.id-token.iss-matches-discovery",
+      "title": "The id_token iss claim equals the published discovery issuer",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-2-id-token-compact-jwt",
+        "OIDC-2-id-token-iss"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-ISS-MATCHES-DISCOVERY. A successful jwt.idt.payload.iss\ncapture proves the id_token is a compact 3-segment JWT (decode throws\notherwise); the follow-up discovery fetch asserts the decoded iss string\nequals the published issuer. No signature verification here — that is a\nJWKS-level concern outside oidc-basic.\n",
+      "steps": 3
+    },
+    {
+      "id": "oidc-basic.id-token.scope-claims",
+      "title": "id_token includes only claims authorized by the granted scopes",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-5.4-id-token-scope-claims"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-ID-TOKEN-SCOPE-CLAIMS. OIDC Core 5.4 requires that claims\nabout the end-user be authorized by the granted scopes before being placed in\nthe id_token (or UserInfo). Level SHOULD.\n",
+      "steps": 3
+    },
+    {
+      "id": "oidc-basic.id-token.with-openid-scope",
+      "title": "An authorization code exchange whose scope includes openid returns an id_token",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-3.1.3.1-id-token-on-openid-scope"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-ID-TOKEN-ON-OPENID-SCOPE. client-a grants openid, so the\ntoken response MUST carry an id_token member alongside access_token.\n",
+      "steps": 2
+    },
+    {
+      "id": "oidc-basic.id-token.without-openid-scope",
+      "title": "A code exchange whose scope omits openid returns no id_token",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-3.1.3.1-no-id-token-without-openid-scope"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-NO-ID-TOKEN-WITHOUT-OPENID-SCOPE. An OAuth 2.0 (non-OpenID)\nauthorization code response carries no id_token member. client-a grants read\nonly; the token response must omit id_token.\n",
+      "steps": 2
+    },
+    {
+      "id": "oidc-basic.logout.backchannel-logout-token-claims",
+      "title": "The back-channel logout token carries the required claims and no nonce",
+      "profile": "oidc-basic",
+      "status": "draft",
+      "requirements": [
+        "BCL-2.4-logout-token-claims",
+        "BCL-2.4-logout-token-no-nonce",
+        "BCL-2.5-post-form-logout-token",
+        "BCL-2.2-sid-when-session-required"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "auth.status",
+          "expected": 302,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "auth.capture.code",
+          "expected": "redirect.query.code",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable code"
+        }
+      ],
+      "note": "Needs examples/seed-logout.yaml and --sut-config logoutReceiver\n(origin http://127.0.0.1:8099, path /backchannel-logout). The runner's\nreceiver proves the SUT sent an application/x-www-form-urlencoded\nlogout_token POST. Signature verification and typ (SHOULD logout+jwt, so\nnot asserted here as MUST) are residual work: the runner does not yet\nverify JWS signatures against the SUT JWKS.\n",
+      "steps": 1,
+      "error": "unbound variable code"
+    },
+    {
+      "id": "oidc-basic.logout.frontchannel-logout-iframes",
+      "title": "The logout page renders iframes only for registered, logged-in RPs",
+      "profile": "oidc-basic",
+      "status": "draft",
+      "requirements": [
+        "FCL-2-iframe-with-iss-sid",
+        "FCL-2-registered-uri-only"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "auth.status",
+          "expected": 302,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "auth.capture.code",
+          "expected": "redirect.query.code",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable code"
+        }
+      ],
+      "note": "Needs examples/seed-logout.yaml. Only client-logout has a session;\nclient-logout-idle has a registered frontchannel_logout_uri but must not\nappear (FCL section 3: RPs logged in to the user's OP session). The page\nis captured as text.body and parsed by the frontchannel-capture helper.\nSecurity-review addition (escaping of a registered URI containing quotes\nor angle brackets) needs a registration-time fixture and is residual work.\n",
+      "steps": 1,
+      "error": "unbound variable code"
+    },
+    {
+      "id": "oidc-basic.logout.id-token-hint-aud",
+      "title": "RP-initiated logout rejects an id_token_hint with a foreign audience",
+      "profile": "oidc-basic",
+      "status": "draft",
+      "requirements": [
+        "RPINIT-2-logout-id-token-hint-aud"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "logout",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable foreignAudIdToken"
+        }
+      ],
+      "note": "Invariant INV-OIDC-RPINIT-HINT-AUD-REGISTERED. An id_token_hint whose aud\ndoes not match a registered client must be rejected with an invalid_request\nerror. Expressing this needs an id_token_hint signed by the SUT's own\nHS256/RS256 key but carrying an unregistered client_id as aud; the runner has\nneither the SUT signing secret nor a mint-token-with-foreign-aud fixture, and\nthe SUT has no seed client bootstrapping a foreign-aud token. Part 3/3 must\nexpose a signed-token fixture (or the runner must sign with a SUT-provided\ntest key) before this is verifiable.\n",
+      "steps": 0,
+      "error": "unbound variable foreignAudIdToken"
+    },
+    {
+      "id": "oidc-basic.logout.post-logout-redirect-state-echo",
+      "title": "A registered post_logout_redirect_uri is honoured exactly and state is echoed",
+      "profile": "oidc-basic",
+      "status": "draft",
+      "requirements": [
+        "RPINIT-2-post-logout-redirect-registered-exact",
+        "RPINIT-2-state-echoed-on-redirect"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "auth.status",
+          "expected": 302,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "auth.capture.code",
+          "expected": "redirect.query.code",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable code"
+        }
+      ],
+      "note": "Needs the logout seed (examples/seed-logout.yaml): client-logout registers\npost_logout_redirect_uris. Draft until a port's seed loader accepts the\nlogout registration fields (the pinned Rust seed has deny_unknown_fields\nand no logout fields). The SUT logout endpoint path is /oauth/logout.\n",
+      "steps": 1,
+      "error": "unbound variable code"
+    },
+    {
+      "id": "oidc-basic.logout.post-logout-redirect-unregistered-rejected",
+      "title": "An unregistered post_logout_redirect_uri is never redirected to",
+      "profile": "oidc-basic",
+      "status": "draft",
+      "requirements": [
+        "RPINIT-2-post-logout-redirect-unregistered-rejected",
+        "RPINIT-2-post-logout-redirect-registered-exact"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "auth.status",
+          "expected": 302,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "auth.capture.code",
+          "expected": "redirect.query.code",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable code"
+        }
+      ],
+      "note": "Needs examples/seed-logout.yaml. A registered URI with an appended path is\nnot an exact match. Expected: no redirect to the supplied URI. The Rust\nreference falls back to redirect_uris when post_logout_redirect_uris is\nempty (not the case for client-logout, which registers one), so this case\nis expected to pass there once seeded; the redirect_uris fallback itself is\na separate reference-deviation candidate.\n",
+      "steps": 1,
+      "error": "unbound variable code"
+    },
+    {
+      "id": "oidc-basic.prompt.max-age-and-auth-time",
+      "title": "max_age=0 forces re-authentication and the id_token carries auth_time",
+      "profile": "oidc-basic",
+      "status": "draft",
+      "requirements": [
+        "OIDC-3.1.2.1-max-age-reauthenticates",
+        "OIDC-3.1.2.1-auth-time-claim"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token.capture.auth_time",
+          "expected": "jwt.idt.payload.auth_time",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "assert-auth-time.auth_time",
+          "expected": {
+            "$ltCapture": [
+              "auth_time",
+              "exp"
+            ]
+          },
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariants INV-OIDC-MAX-AGE-REAUTHENTICATES, INV-OIDC-AUTH-TIME-CLAIM.\nmax_age=0 requires treating any existing session without a fresh auth_time\nas stale and forcing a new authentication, after which the id_token must\ncarry an auth_time claim. The token/assert steps exercise the claim ordering\nwith $ltCapture, but neither reference SUT currently carries the session's\nauth_time through code redemption into the id_token, so the claim capture\nis unbound and the scenario stays draft until the SUTs are fixed.\n",
+      "steps": 3
+    },
+    {
+      "id": "oidc-basic.prompt.prompt-login-reauthenticates",
+      "title": "prompt=login forces re-authentication even with an active session",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-3.1.2.1-prompt-login-reauthenticates"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-PROMPT-LOGIN-REAUTHENTICATES. prompt=login must force a\nfresh authentication even when a session is already active. Step 1 establishes\na real session through the SUT's login form. Step 2 reuses that cookie with\nprompt=login and requires the SUT to redirect back to its login endpoint\ninstead of issuing a code — a SUT that ignores prompt=login would reuse the\nsession and redirect to the client, which fails this scenario. The runner's\n`login-and-authorize` helper with `session: reuse` sends the cached cookie\nwithout posting credentials, so the observed redirect is the SUT's decision.\nLevel SHOULD in OIDC Core; oidc-basic tracks it as profile strictness.\n",
+      "steps": 2
+    },
+    {
+      "id": "oidc-basic.prompt.prompt-none-requires-login",
+      "title": "prompt=none with no active session errors with login_required",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-3.1.2.1-prompt-none-login-required"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-PROMPT-NONE-LOGIN-REQUIRED. prompt=none forbids any\ninteractive login, so a request with no active session must redirect back\nwith error=login_required and the state preserved.\n",
+      "steps": 1
+    },
+    {
+      "id": "oidc-basic.userinfo.email-profile-scope-claims",
+      "title": "UserInfo includes email and profile claims only for the granted scopes",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-5.4-userinfo-email-scope",
+        "OIDC-5.4-userinfo-profile-scope"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-OIDC-USERINFO-EMAIL-SCOPE, INV-OIDC-USERINFO-PROFILE-SCOPE.\nemail and preferred_username are scope-gated in the reference SUTs and\nappear only when a real user record exists in storage. The conformance seed\nnow pins alice's email and grants client-a the email/profile scopes, so both\nreference SUTs return deterministic values. OIDC Core 5.4 rates these\nclaims as SHOULD; oidc-basic tracks the scope gate as profile strictness.\n",
+      "steps": 3
+    },
+    {
+      "id": "oidc-basic.userinfo.missing-token-401",
+      "title": "UserInfo without an access token returns 401 with a Bearer challenge",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-5.3-userinfo-missing-token-401"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-USERINFO-MISSING-TOKEN-401. The 401 WWW-Authenticate\nchallenge names the Bearer scheme; the challenge format itself is RFC 6750\n3.1 (asserted in the token-lifecycle profile), not OIDC Core 5.3.\n",
+      "steps": 1
+    },
+    {
+      "id": "oidc-basic.userinfo.rejects-client-credentials-token",
+      "title": "UserInfo rejects an access token issued with the client_credentials grant",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-5.3-userinfo-rejects-client-credentials-token"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OIDC-USERINFO-REJECTS-CC-TOKEN. A UserInfo request carrying an\naccess token issued under the client_credentials grant represents an\napplication, not an end-user, and is rejected (invalid_token) rather than\nreturning a fabricated sub. Both reference SUTs return unauthorized when a\ntoken has no subject; the seed's client-cc carries no openid scope. OIDC Core\n5.3 rates this as MAY; oidc-basic asserts the reference behavior.\n",
+      "steps": 2
+    },
+    {
+      "id": "oidc-basic.userinfo.sub-matches-id-token",
+      "title": "UserInfo sub equals the id_token subject",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "OIDC-2-id-token-sub",
+        "OIDC-5.3-userinfo-sub"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-OIDC-SUB-PRESENT, INV-OIDC-USERINFO-SUB-MATCHES. The id_token\nsub is captured on exchange; the UserInfo response sub must equal it, proving\nboth that the id_token carries a non-empty subject and that the UserInfo\nendpoint reports the same end-user.\n",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.metadata.required-members",
+      "title": "Server metadata returns 200 with the issuer and the authorization, token and userinfo endpoints",
+      "profile": "oidc-basic",
+      "status": "stable",
+      "requirements": [
+        "RFC8414-3.2-metadata-200",
+        "RFC8414-3.3-issuer-identical",
+        "RFC8414-2-authorization-endpoint",
+        "RFC8414-2-token-endpoint",
+        "OIDCDISC-3-userinfo-endpoint",
+        "RFC9700-2.1.1-metadata-advertises-s256"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Endpoint URLs are pinned to the seed issuer http://localhost:8080 (contract/sut-interface.md). code_challenge_methods_supported is exactly [S256]: the core profile rejects plain.",
+      "steps": 1
+    }
+  ]
+}

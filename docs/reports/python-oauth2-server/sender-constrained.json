@@ -1,0 +1,672 @@
+{
+  "contract": "c10e6d15c9d3f5fd666d847365a3d97c7cb0c463",
+  "implementation": "python-oauth2-server",
+  "profile": "sender-constrained",
+  "startedAt": "2026-12-14T05:45:23.260Z",
+  "finishedAt": "2026-12-14T05:45:26.308Z",
+  "executed": 35,
+  "passed": 13,
+  "failed": 0,
+  "deferred": 22,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "sender-constrained.abuse.invalid-client-401",
+      "title": "Failed client authentication via Authorization header yields 401 invalid_client",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC6749-5.2-invalid-client-401"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-INVALID-CLIENT-401. Draft: no new runner feature needed, but the SUT must claim the sender-constrained profile and has not been run against it.",
+      "steps": 1
+    },
+    {
+      "id": "sender-constrained.abuse.invalid-client-rate-limited",
+      "title": "Repeated invalid_client failures are eventually answered 429 (local policy)",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9700-2.5-invalid-client-rate-limited-policy"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "bad.status",
+          "expected": 429,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "bad.status",
+          "expected": 429,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "bad.status",
+          "expected": 429,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "bad.status",
+          "expected": 429,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "Invariant INV-SC-INVALID-CLIENT-RATE-LIMITED. Runner now supports step repetition ({ count: N }), so this drives a single client's invalid_client bucket with 100 failed auths. Draft, NOT coverage: RFC 9700 2.5 rate limiting is local policy (MAY), and neither SUT has been observed enforcing it. A `repeat` with a single per-iteration expect asserts status 429 every iteration; the correct shape is a loop that asserts 401 for the first N-1 attempts then 429 on the Nth — that dual/`until` assertion is the residual runner refinement, not yet implemented.",
+      "steps": 100
+    },
+    {
+      "id": "sender-constrained.abuse.rate-limit-per-client",
+      "title": "Rate-limit buckets are per client_id (local policy)",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9700-2.5-rate-limit-per-client-policy"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "placeholder-failed-auth.status",
+          "expected": 401,
+          "actual": 429,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "placeholder-failed-auth.error",
+          "expected": "invalid_client",
+          "actual": "too_many_requests",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-SC-RATE-LIMIT-PER-CLIENT. Draft, NOT coverage: needs step repetition (loop N times) in the runner to exhaust one client's invalid_client bucket. Until then the steps below are a placeholder: the failed-auth step is a single attempt (never reaches any limit) and the other-client 200 is what any SUT returns, so a pass proves nothing about per-client isolation. Must stay draft until a repeat/loop helper drives the bucket to its limit and the isolation step still returns 200.",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.abuse.success-not-counted",
+      "title": "Successful issuance does not consume the invalid_client bucket (local policy)",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9700-2.5-success-not-counted-policy"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "placeholder-failed-auth.status",
+          "expected": 401,
+          "actual": 429,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "placeholder-failed-auth.error",
+          "expected": "invalid_client",
+          "actual": "too_many_requests",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-SC-SUCCESS-NOT-COUNTED. Draft, NOT coverage: needs step repetition (loop N times) in the runner to interleave successes with failures up to the limit. Until then the steps below are a placeholder: a handful of requests never reach any limit, so a pass proves nothing about the bucket accounting. Must stay draft until a repeat/loop helper drives failures to just under the limit with successes interleaved and the next failure is still 401 (not 429).",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.ath-matches-token",
+      "title": "A resource proof with a correct ath is accepted",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-7.1-ath-matches-token"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-ATH-MATCHES-TOKEN. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs access-token hash (ath) input to the signing helper; needs a user-bound access token (login-and-authorize with openid scope, then authorization_code exchange with a DPoP proof) because /oauth/userinfo rejects client_credentials tokens regardless of sender constraint.",
+      "steps": 1,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.ath-mismatch",
+      "title": "A resource proof whose ath hashes a different token is rejected",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-7.1-ath-mismatch-rejected"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-ATH-MISMATCH. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs access-token hash (ath) input to the signing helper; needs a user-bound access token (login-and-authorize with openid scope, then authorization_code exchange with a DPoP proof) because /oauth/userinfo rejects client_credentials tokens regardless of sender constraint. positive control: the correctly bound request succeeds first, so the 401 on the mutated request can only come from the sender-constraint check; the only difference is the ath value.",
+      "steps": 1,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.ath-required",
+      "title": "A resource proof without ath is rejected",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-7.1-ath-required"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-ATH-REQUIRED. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs access-token hash (ath) input to the signing helper; needs a user-bound access token (login-and-authorize with openid scope, then authorization_code exchange with a DPoP proof) because /oauth/userinfo rejects client_credentials tokens regardless of sender constraint. positive control: the correctly bound request succeeds first, so the 401 on the mutated request can only come from the sender-constraint check; the only difference is the missing ath.",
+      "steps": 1,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.cnf-jkt-binding",
+      "title": "The issued token is bound to the proof key via cnf.jkt",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-6.1-cnf-jkt-binding"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-CNF-JKT-BINDING. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs cnf.jkt capture (JWT payload or introspection) and JWK thumbprint computation; the scenario only checks issuance today.",
+      "steps": 0,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.discovery-alg-values",
+      "title": "Metadata may advertise dpop_signing_alg_values_supported",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-5.1-as-discovery-alg-values"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "metadata.dpop_signing_alg_values_supported",
+          "expected": "$nonempty",
+          "actual": [
+            "ES256",
+            "RS256"
+          ],
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-SC-DISCOVERY-ALG-VALUES. Executable: metadata advertise check; validated against Rust and Python conformance SUTs (see docs/sender-constrained-coverage.md).",
+      "steps": 1
+    },
+    {
+      "id": "sender-constrained.dpop.forged-nonce",
+      "title": "A forged nonce is answered with use_dpop_nonce",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-8-forged-nonce-use-dpop-nonce"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_forged_nonce"
+        }
+      ],
+      "note": "Invariant INV-SC-FORGED-NONCE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs SUT nonce-required mode. The DPoP-Nonce response header is asserted by capture (header.dpop-nonce), which fails when the header is absent; the runner has no non-empty header matcher, so a non-empty value is a part 3/3 runner gap.",
+      "steps": 0,
+      "error": "unbound variable proof_forged_nonce"
+    },
+    {
+      "id": "sender-constrained.dpop.htm-binding",
+      "title": "A proof whose htm differs from the request method is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4-htm-binding"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-HTM-BINDING. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md). ",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.htu-binding",
+      "title": "A proof whose htu differs from the request URI is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4.2-htu-binding"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-HTU-BINDING. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md). ",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.htu-query-ignored",
+      "title": "htu is compared without query and fragment: a matching htu with a query on the request URI is accepted",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-4.2-htu-query-rejected"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "baseline",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_htu_matching_no_query"
+        }
+      ],
+      "note": "Invariant INV-SC-HTU-QUERY-IGNORED. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims). Distinct from htu-binding: here the proof htu equals the endpoint URI WITHOUT the query and the request URI carries a query string; a conforming server compares htu without query/fragment and must accept (200). The last step (query present, htu names a different path) must still be rejected so the query cannot mask a real mismatch.",
+      "steps": 0,
+      "error": "unbound variable proof_htu_matching_no_query"
+    },
+    {
+      "id": "sender-constrained.dpop.iat-stale",
+      "title": "A proof with a stale iat is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4.2-iat-freshness-window"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-IAT-STALE. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md).",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.introspection-token-type",
+      "title": "Introspection of a DPoP-bound token reports token_type DPoP",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-6.2-introspection-token-type-dpop"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-INTROSPECTION-TOKEN-TYPE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims).",
+      "steps": 0,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.jti-replay",
+      "title": "Replaying the same proof (same jti) is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4.3-jti-replay-rejected"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-JTI-REPLAY. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md). The replay step must resend the byte-identical proof (same jti), so the signing helper must reuse a captured proof rather than re-sign.",
+      "steps": 3
+    },
+    {
+      "id": "sender-constrained.dpop.jti-required",
+      "title": "A proof without a jti claim is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4.3-jti-required"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-JTI-REQUIRED. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md). ",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.jwk-usable-algorithm",
+      "title": "A proof using a symmetric alg or a jwk carrying a private key is rejected",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-4-jwk-usable-algorithm"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "private-key-jwk.status",
+          "expected": 400,
+          "actual": 200,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "private-key-jwk.error",
+          "expected": "invalid_dpop_proof",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-SC-JWK-USABLE-ALGORITHM. Executable: dpop-proof alg/private_jwk overrides with positive control; validated against Python conformance SUT. Caveat: `alg: HS256` changes only the JOSE header; the proof is still signed with the ES256 key, so a server rejecting that proof on signature verification (without inspecting `alg`) also passes the symmetric-alg step — the draft does not isolate the algorithm check.",
+      "steps": 6
+    },
+    {
+      "id": "sender-constrained.dpop.nonce-grace",
+      "title": "A nonce from the previous rotation bucket may be accepted",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-9-nonce-grace-window"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_previous_nonce"
+        }
+      ],
+      "note": "Invariant INV-SC-NONCE-GRACE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs SUT nonce-required mode; needs clock control or a backdated-claim mode.",
+      "steps": 0,
+      "error": "unbound variable proof_previous_nonce"
+    },
+    {
+      "id": "sender-constrained.dpop.nonce-response-header",
+      "title": "use_dpop_nonce carries a DPoP-Nonce header and JSON body",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-8-nonce-response-header"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-NONCE-RESPONSE-HEADER. Executable: dpop-nonce-mode helper + dpop-proof; response nonce asserted by capture and $nonempty matcher.",
+      "steps": 4
+    },
+    {
+      "id": "sender-constrained.dpop.nonce-retry",
+      "title": "Retrying with the server nonce succeeds",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-8-nonce-retry-succeeds"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-NONCE-RETRY. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs SUT nonce-required mode; needs a nonce claim in the signing helper.",
+      "steps": 0,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.replay-cross-instance",
+      "title": "A proof consumed by one instance is rejected by another",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-11.1-replay-store-cross-instance"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-SC-REPLAY-CROSS-INSTANCE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs a multi-instance SUT deployment sharing a replay store and a request-on-instance helper (per-step target selection, with.instance) so the first proof goes to instance a and the byte-identical replay to instance b.",
+      "steps": 0,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "sender-constrained.dpop.replay-in-memory",
+      "title": "An in-process cache rejects a repeated jti (local policy)",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-11.1-replay-store-in-memory-floor"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-REPLAY-IN-MEMORY. Executable: dpop-proof with a captured byte-identical proof replayed in the same process; validated against Python and Rust conformance SUTs. Positive control: same client/token request accepted on first use.",
+      "steps": 3
+    },
+    {
+      "id": "sender-constrained.dpop.replay-restart",
+      "title": "A proof consumed before a restart is still rejected after",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-11.1-replay-store-restart-safe"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-REPLAY-RESTART. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs a sut-restart step helper that restarts the SUT with persistent replay store and waits for readiness; the proof iat must still be inside its freshness window after the restart.",
+      "steps": 0,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.signature-verified",
+      "title": "A proof whose signature does not verify against its jwk is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4-proof-signature-verified"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-SIGNATURE-VERIFIED. Validated on Rust reference and Python conformance SUTs: tampered signature is rejected with invalid_dpop_proof; positive control dpop.token-type-dpop accepts an otherwise identical proof.",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.stale-nonce",
+      "title": "A nonce outside the accepted window yields use_dpop_nonce",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-9-stale-nonce-use-dpop-nonce"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_stale_nonce"
+        }
+      ],
+      "note": "Invariant INV-SC-STALE-NONCE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs SUT nonce-required mode; needs clock control or a backdated-claim mode. The DPoP-Nonce response header is asserted by capture (header.dpop-nonce), which fails when the header is absent; the runner has no non-empty header matcher, so a non-empty value is a part 3/3 runner gap.",
+      "steps": 0,
+      "error": "unbound variable proof_stale_nonce"
+    },
+    {
+      "id": "sender-constrained.dpop.token-sender-constrained",
+      "title": "Access tokens are sender-constrained: a DPoP-bound token is rejected as Bearer",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9700-2.2.1-token-sender-constrained"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-TOKEN-SENDER-CONSTRAINED. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs access-token hash (ath) input to the signing helper; needs a user-bound access token (login-and-authorize with openid scope, then authorization_code exchange with a DPoP proof) because /oauth/userinfo rejects client_credentials tokens regardless of sender constraint. Beyond issuance: the same token is accepted with a DPoP proof and rejected when presented as a plain Bearer token (downgrade).",
+      "steps": 1,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.dpop.token-type-dpop",
+      "title": "A DPoP-proofed token request yields token_type DPoP",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-5-token-type-dpop"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-TOKEN-TYPE-DPOP. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md). ",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.typ-header",
+      "title": "A proof with typ other than dpop+jwt is rejected",
+      "profile": "sender-constrained",
+      "status": "stable",
+      "requirements": [
+        "RFC9449-4-typ-header-dpop-jwt"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-TYP-HEADER. Executable with the dpop-proof runner helper (no SUT interface change); Rust reference validated (see docs/sender-constrained-coverage.md). ",
+      "steps": 2
+    },
+    {
+      "id": "sender-constrained.dpop.use-dpop-nonce",
+      "title": "A proof lacking a required nonce yields use_dpop_nonce",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-8-use-dpop-nonce-error"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-USE-DPOP-NONCE. Executable: dpop-nonce-mode helper + dpop-proof; nonce response asserted by capture and $nonempty matcher.",
+      "steps": 4
+    },
+    {
+      "id": "sender-constrained.dpop.wrong-key",
+      "title": "A resource request with a proof from a different key is rejected",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC9449-7.2-wrong-key-rejected"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable proof_token_ok"
+        }
+      ],
+      "note": "Invariant INV-SC-WRONG-KEY. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs access-token hash (ath) input to the signing helper; needs a second ephemeral key in the signing helper; needs a user-bound access token (login-and-authorize with openid scope, then authorization_code exchange with a DPoP proof) because /oauth/userinfo rejects client_credentials tokens regardless of sender constraint. positive control: the correctly bound request succeeds first, so the 401 on the mutated request can only come from the sender-constraint check; the other-key proof carries a correct ath so only the key differs.",
+      "steps": 1,
+      "error": "unbound variable proof_token_ok"
+    },
+    {
+      "id": "sender-constrained.mtls.cnf-x5t",
+      "title": "A certificate-bound token carries cnf x5t#S256",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC8705-3.1-cnf-x5t-binding"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: mtls-request: no mtls listener configured (pass --sut-config with mtls)"
+        }
+      ],
+      "note": "Invariant INV-SC-CNF-X5T. Draft: needs mTLS client-certificate transport in the runner (mtls-request helper with a named client certificate) and a seeded client-mtls (tls_client_auth, authorization_code, redirect https://client.example/callback, certificate-bound access tokens). The assert step checks the JWT payload carries a cnf.x5t#S256 string; comparing it to the SHA-256 thumbprint of client-cert-a needs x5t#S256 computation (part 3/3 gap), and opaque tokens would need introspection instead. A bare 200 on issuance is NOT evidence of binding.",
+      "steps": 0,
+      "error": "mtls-request: no mtls listener configured (pass --sut-config with mtls)"
+    },
+    {
+      "id": "sender-constrained.mtls.discovery-cert-bound",
+      "title": "Metadata advertises tls_client_certificate_bound_access_tokens",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC8705-3.3-discovery-cert-bound-tokens"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-SC-DISCOVERY-CERT-BOUND. Draft: no new runner feature needed, but the SUT must claim the sender-constrained profile and has not been run against it.",
+      "steps": 1
+    },
+    {
+      "id": "sender-constrained.mtls.resource-cert-must-match",
+      "title": "A resource rejects a certificate-bound token over a different client certificate",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC8705-3-resource-cert-must-match"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "auth.status",
+          "expected": 302,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "auth.capture.code",
+          "expected": "redirect.query.code",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "token",
+          "expected": "<step completes>",
+          "reason": "step threw: mtls-request: no mtls listener configured (pass --sut-config with mtls)"
+        }
+      ],
+      "note": "Invariant INV-SC-RESOURCE-CERT-MUST-MATCH. Draft: needs mTLS client-certificate transport in the runner (mtls-request helper with a named client certificate) and a seeded client-mtls (tls_client_auth, authorization_code, redirect https://client.example/callback, certificate-bound access tokens); needs two distinct client certificates (client-cert-a bound at issuance, client-cert-b presented to the resource). RFC 8705 certificate binding, not DPoP. positive control: the correctly bound request succeeds first, so the 401 on the mutated request can only come from the sender-constraint check; only the presented certificate differs.",
+      "steps": 1,
+      "error": "mtls-request: no mtls listener configured (pass --sut-config with mtls)"
+    },
+    {
+      "id": "sender-constrained.mtls.tls-client-auth-dn",
+      "title": "tls_client_auth with a mismatching Subject DN is rejected",
+      "profile": "sender-constrained",
+      "status": "draft",
+      "requirements": [
+        "RFC8705-2.1-tls-client-auth-subject-dn"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "control",
+          "expected": "<step completes>",
+          "reason": "step threw: mtls-request: no mtls listener configured (pass --sut-config with mtls)"
+        }
+      ],
+      "note": "Invariant INV-SC-TLS-CLIENT-AUTH-DN. Draft: needs mTLS client-certificate transport in the runner (mtls-request helper with a named client certificate) and a seeded client-mtls (tls_client_auth, authorization_code, redirect https://client.example/callback, certificate-bound access tokens); needs a CA-trusted certificate whose Subject DN differs from the registered tls_client_auth_subject_dn (client-cert-wrong-dn). Positive control: the registered certificate authenticates first (client_credentials grant must be enabled on client-mtls).",
+      "steps": 0,
+      "error": "mtls-request: no mtls listener configured (pass --sut-config with mtls)"
+    }
+  ]
+}
