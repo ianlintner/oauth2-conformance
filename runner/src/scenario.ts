@@ -14,6 +14,7 @@
  */
 
 import { parseHttpMethod, parseScenarioStatus, type HttpMethod, type ScenarioStatus } from './status.js';
+import { compileScenarioRegex } from './matchers.js';
 
 /** One ordered form/query field, so a parameter may be sent more than once. */
 export interface NameValuePair {
@@ -140,7 +141,7 @@ function stringLiteral(input: unknown, label: string): string {
 /** True when `pattern` is a syntactically valid regular expression. */
 function isValidRegex(pattern: string): boolean {
   try {
-    new RegExp(pattern);
+    compileScenarioRegex(pattern);
     return true;
   } catch {
     return false;

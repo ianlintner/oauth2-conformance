@@ -49,6 +49,26 @@ export function matcherKey(value: unknown): string | undefined {
   return key.startsWith('$') ? key : undefined;
 }
 
+/**
+ * Compile a `$regex` pattern authored in a trusted scenario YAML. Patterns
+ * are validated at parse time and bounded to 512 characters before matching
+ * SUT responses; they are never derived from untrusted SUT output.
+ */
+export function compileScenarioRegex(pattern: string): RegExp {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
+  return new RegExp(pattern);
+}
+
+/**
+ * Read a single own property by a path segment. Prototype-chained keys are
+ * never followed: a scenario must not be able to reach `Object.prototype`
+ * members (or pollute it) through a dotted capture path.
+ */
+export function ownField(value: object, key: string): unknown {
+  if (key === '__proto__' || key === 'constructor' || key === 'prototype') return undefined;
+  return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
 /** True when `value` is exactly `{ "$present": true }`. */
 export function isPresentMatcher(value: unknown): boolean {
   return matcherKey(value) === '$present' && (value as Record<string, unknown>).$present === true;

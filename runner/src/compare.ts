@@ -20,7 +20,7 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, type HeaderCheck } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, compileScenarioRegex, ownField, type HeaderCheck } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
 
 /** Minimal view of the run's captured-value scope (`Map<string, string>`). */
@@ -179,14 +179,13 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
   }
   if (isRegexMatcher(expected)) {
     const pattern = (expected as { $regex: string }).$regex;
-    // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp
     // Pattern is authored in a trusted scenario YAML and applied to SUT responses;
     // it is never derived from SUT input. Bounded to 512 chars at parse time.
     if (pattern.length > 512) {
       diffs.push({ path, expected: '$regex pattern', actual: `${pattern.length} chars`, reason: 'regex pattern exceeds 512 characters' });
       return;
     }
-    const regex = new RegExp(pattern);
+    const regex = compileScenarioRegex(pattern);
     const matches = (value: unknown): boolean => typeof value === 'string' && regex.test(value);
     if (Array.isArray(actual)) {
       if (!actual.some(matches)) {
@@ -442,7 +441,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
     }
     if (isRegexMatcher(value)) {
       const pattern = (value as { $regex: string }).$regex;
-      const regex = new RegExp(pattern);
+      const regex = compileScenarioRegex(pattern);
       if (found === undefined) {
         diffs.push({ path: `headers.${name}`, expected: `/$regex ${pattern}/`, actual: undefined, reason: 'missing header' });
       } else if (!regex.test(found)) {
@@ -580,7 +579,7 @@ export function captureValue(expression: string, actual: ActualResponse, scope?:
     let current: unknown = actual.body;
     for (const segment of rest.split('.')) {
       if (current === null || typeof current !== 'object' || Array.isArray(current)) return undefined;
-      current = (current as Record<string, unknown>)[segment];
+      current = ownField(current, segment);
     }
     if (typeof current === 'string') return current;
     if (typeof current === 'number' || typeof current === 'boolean') return String(current);

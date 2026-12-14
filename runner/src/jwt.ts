@@ -9,6 +9,8 @@
  * than the server's introspection view of them.
  */
 
+import { ownField } from './matchers.js';
+
 /** Base64url decode, tolerant of missing padding. */
 export function base64urlDecode(segment: string): string {
   const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
@@ -42,7 +44,7 @@ export function fieldAt(value: unknown, path: string): unknown {
   let node: unknown = value;
   for (const part of path.split('.')) {
     if (node === null || typeof node !== 'object') return undefined;
-    node = (node as Record<string, unknown>)[part];
+    node = ownField(node, part);
   }
   return node;
 }
