@@ -1,0 +1,13 @@
+# Canonical --sut-config for the operations section 3.3 metric scenarios.
+# Contract section 7.7: semantic keys {{metrics.<key>}} are bound to the
+# exported Prometheus family names; these are the Rust reference port's names.
+# Other ports supply their own names in their CI copy of this file.
+# No credentials or SUT endpoints live here.
+metrics:
+  requestsTotal: oauth2_server_http_requests_total
+  requestsByStatusClass: oauth2_server_http_requests_by_class_total
+  statusClassLabel: status_class
+  successStatusClass: '2xx'
+  durationBucket: oauth2_server_http_request_duration_seconds_bucket
+  durationCount: oauth2_server_http_request_duration_seconds_count
+  failedAuthentications: oauth2_server_oauth_failed_authentications

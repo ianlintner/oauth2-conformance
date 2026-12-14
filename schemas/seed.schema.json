@@ -13,6 +13,11 @@
   "additionalProperties": false,
   "required": ["issuer", "clients", "users"],
   "properties": {
+    "seed_version": {
+      "description": "Optional seed format version (contract section 2, D-SEED-1). Currently 1; an absent value means 1. A SUT must refuse to start on a version greater than it supports. Additive only: this contract fixture stays strict even though SUTs ignore unknown top-level sections (contract section 5).",
+      "type": "integer",
+      "const": 1
+    },
     "issuer": { "type": "string", "format": "uri", "pattern": "^https?://" },
     "signingKeys": {
       "type": "array",

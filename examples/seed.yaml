@@ -1,6 +1,8 @@
 # Reference seed for the core profile scenarios. Scenarios under scenarios/core/
 # assume exactly these clients, secrets and issuer (see contract/sut-interface.md).
 # All credentials are test-only and valid only in conformance mode.
+# Seed format version 1 (contract/sut-interface.md section 2; absent = 1).
+seed_version: 1
 issuer: http://localhost:8080
 clients:
   # Confidential client, HTTP Basic auth.

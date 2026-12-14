@@ -4,6 +4,8 @@
 # seed. All values are synthetic and test-only; no private key material appears
 # here. The SUT generates or loads its own keys and publishes only their public
 # side (contract/sut-interface.md sections 2d and 7.15).
+# Seed format version 1 (contract/sut-interface.md section 2; absent = 1).
+seed_version: 1
 issuer: http://localhost:8080
 signingKeys:
   - kid: test-rs256
