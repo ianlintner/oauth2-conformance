@@ -20,9 +20,13 @@ note: |
   decoded payload via `source: jwt.<var>.payload` with an exact anchored
   `$regex` (^client-mldsa87$), never a `$includes` substring: a scalar
   `client-mldsa87-other` or a serialized array string is rejected, while the
-  exact scalar or an array containing it is accepted. The signing header kid is
-  asserted nonempty before verification so an empty kid cannot pass
-  `require_kid`. verify-jws restricted to algs: [ML-DSA-87], expected_typ: JWT
+  exact scalar or an array containing it is accepted. The signing kid's
+  nonemptiness is asserted on the verify-jws RESULT (kid: $nonempty), not on an
+  assert-step capture — the assert path numeric-coerces a numeric-looking
+  string kid ("123") and would wrongly reject it, while verify-jws returns the
+  kid as a literal string; an empty kid cannot resolve to a published JWK and
+  fails require_kid. verify-jws restricted to algs: [ML-DSA-87], expected_typ:
+  JWT
   and require_kid: true enforces the RFC 9964 Table 1 4627-byte signature /
   2592-byte public key and resolves the header kid against the published JWKS.
   No port loads this seed or signs ML-DSA ID tokens yet (R-PQ/T-PQ/G-PQ work),
@@ -74,12 +78,10 @@ steps:
     capture:
       idt: body.id_token
       id_alg: jwt.idt.header.alg
-      id_kid: jwt.idt.header.kid
   - id: alg-is-mldsa87
     assert:
       json:
         id_alg: ML-DSA-87
-        id_kid: { $nonempty: true }
   - id: claims-match
     # Assert on the ORIGINAL decoded JWT payload, not a JSON-round-tripped
     # capture; the anchored $regex requires the client_id itself (OIDC Core
@@ -98,4 +100,4 @@ steps:
       expected_typ: JWT
       algs: [ML-DSA-87]
       require_kid: true
-    expect: { status: 200, json: { verified: true, alg: ML-DSA-87, kid: "{{id_kid}}" } }
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-87, kid: { $nonempty: true } } }

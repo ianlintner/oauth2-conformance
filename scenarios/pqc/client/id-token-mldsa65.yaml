@@ -20,8 +20,12 @@ note: |
   a scalar `aud` of `client-mldsa65-other`, or a serialized array string, is
   rejected, while the correct scalar `client-mldsa65` or an array containing it
   is accepted (OIDC Core 3.1.3.7 requires the client_id itself). The signing
-  header kid is asserted nonempty before verification so a token with an empty
-  kid cannot pass `require_kid`. verify-jws restricted to algs: [ML-DSA-65]
+  kid's nonemptiness is asserted on the verify-jws RESULT (kid: $nonempty),
+  not on an assert-step capture — the assert path numeric-coerces a
+  numeric-looking string kid ("123") and would wrongly reject it, while
+  verify-jws returns the kid as a literal string; an empty kid cannot resolve
+  to a published JWK and fails require_kid. verify-jws restricted to
+  algs: [ML-DSA-65]
   with expected_typ: JWT and require_kid: true checks the RFC 9964 Table 1
   3309-byte signature against the JWKS and resolves the header kid against that
   published JWKS. No port loads this seed or signs ML-DSA ID tokens yet
@@ -73,12 +77,10 @@ steps:
     capture:
       idt: body.id_token
       id_alg: jwt.idt.header.alg
-      id_kid: jwt.idt.header.kid
   - id: alg-is-mldsa65
     assert:
       json:
         id_alg: ML-DSA-65
-        id_kid: { $nonempty: true }
   - id: claims-match
     # Assert on the ORIGINAL decoded JWT payload (source: jwt.<var>.payload),
     # not a JSON-round-tripped capture, so `aud` is the raw scalar-or-array
@@ -99,4 +101,4 @@ steps:
       expected_typ: JWT
       algs: [ML-DSA-65]
       require_kid: true
-    expect: { status: 200, json: { verified: true, alg: ML-DSA-65, kid: "{{id_kid}}" } }
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-65, kid: { $nonempty: true } } }

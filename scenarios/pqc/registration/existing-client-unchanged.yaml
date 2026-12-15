@@ -23,8 +23,13 @@ note: |
   decoded JWT payload (source: jwt.<var>.payload) with an exact anchored
   `$regex` (^client-mldsa65$ / ^client-es384-pq$), never a `$includes`
   substring, so a scalar `-other` audience or a serialized array string is
-  rejected. Every signing kid used in a token is asserted nonempty before
-  verification. Cross-nonce equality is implied by the distinct exact nonce
+  rejected. Every signing kid's nonemptiness is enforced by the verify-jws /
+  rotate-signing-key HELPER comparison (kid is matched against the resolved
+  JWK kid, and an empty kid cannot resolve to a published key), never by an
+  `assert`-step `$nonempty` on a capture — the assert path numeric-coerces a
+  numeric-looking string kid ("123") and would wrongly reject a valid kid,
+  whereas the helper path compares the kid as a literal string. Cross-nonce
+  equality is implied by the distinct exact nonce
   assertions (a replayed pre-rotation token carries the OLD nonce and fails)
   even if a SUT fabricates a matching kid. No port loads this seed or exposes
   key rotation yet (R-PQ/T-PQ/G-PQ work), so it stays draft.
@@ -82,10 +87,6 @@ steps:
         aud: { $regex: '^client-mldsa65$' }
         iss: "{{issuer}}"
         nonce: n-pqc-stable-ml-before
-  - id: kid-ml-before-nonempty
-    assert:
-      json:
-        kid_ml_before: { $nonempty: true }
   - id: verify-ml-before
     use: verify-jws
     with:
@@ -141,7 +142,6 @@ steps:
     assert:
       json:
         alg_before: ES384
-        kid_before: { $nonempty: true }
   - id: verify-before
     use: verify-jws
     with:
@@ -270,7 +270,6 @@ steps:
     capture:
       idt_after: body.id_token
       alg_after: jwt.idt_after.header.alg
-      kid_after: jwt.idt_after.header.kid
       nonce_after: jwt.idt_after.payload.nonce
   - id: claims-after
     source: jwt.idt_after.payload
@@ -283,7 +282,6 @@ steps:
     assert:
       json:
         alg_after: ES384
-        kid_after: { $nonempty: true }
   - id: nonce-es384-changed
     # Together with verify-after's pre-rotation kid, this excludes replay of
     # the pre-rotation ES384 ID token even if its signature is still valid.
