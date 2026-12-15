@@ -363,3 +363,79 @@ test('refresh-ports rejects a run.json with an invalid repository or run_url', a
     await assert.rejects(refreshPorts({ from, root }), /invalid repository|invalid run_url/);
   }
 });
+
+test('status rejects a report filed under a directory that does not match its implementation', async () => {
+  const root = await statusFixture();
+  // A report declaring `alpha` but dropped under `rust-oauth2-server/` (a
+  // mislabeled artifact) must not populate `alpha`'s counts.
+  const reportsDir = path.join(root, 'docs', 'reports', 'rust-oauth2-server');
+  await mkdir(reportsDir, { recursive: true });
+  await writeFile(path.join(reportsDir, 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  const result = await cli(['status', '--root', root]);
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /declares implementation "alpha" but is filed under rust-oauth2-server/);
+});
+
+test('a non-wildcard report attributes a mismatched result profile to the report profile (no silent drop)', () => {
+  const manifest = parsePortManifest(`implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  // A core report whose single failing result has a typo'd profile ("corre")
+  // must still count as a core failure, not be silently skipped.
+  const corrupt = {
+    contract: PIN,
+    implementation: 'alpha',
+    profile: 'core',
+    results: [{ id: 'a.s1', status: 'stable', outcome: 'fail', profile: 'corre' }],
+  };
+  const port = computePortStatus(manifest, [corrupt as unknown as PortReport], [] as Requirement[]);
+  assert.deepEqual(port.cells.core?.results, { passed: 0, failed: 1, deferred: 0 });
+});
+
+test('refresh-ports rejects an unrecognized artifact layout before mutation', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports', 'nested'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  // A run was recorded (run_url set) but the artifact nested its JSON one
+  // directory deep, so there is no top-level *.json report.
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA, run_id: 1, run_url: 'https://github.com/ianlintner/alpha/actions/runs/1' }));
+  await writeFile(path.join(repoDir, 'reports', 'nested', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  // A committed report that would be deleted if the layout were read as "missing".
+  await mkdir(path.join(root, 'docs', 'reports', 'alpha'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'reports', 'alpha', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  await assert.rejects(refreshPorts({ from, root }), /unrecognized artifact layout/);
+  // The committed report survived.
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'alpha')), ['core.json']);
+});
+
+test('refresh-ports refuses to overwrite a snapshot written by a different repository', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha-fork');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: python-oauth2-server\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('python-oauth2-server', 'core')));
+
+  // An existing committed snapshot for the same implementation, from a different owner/repo.
+  await mkdir(path.join(root, 'docs', 'ports'), { recursive: true });
+  await writeFile(
+    path.join(root, 'docs', 'ports', 'python-oauth2-server.yaml'),
+    `# snapshot: ianlintner/python-oauth2-server@${'c'.repeat(40)}\nimplementation: python-oauth2-server\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`,
+  );
+  await mkdir(path.join(root, 'docs', 'reports', 'python-oauth2-server'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'reports', 'python-oauth2-server', 'core.json'), JSON.stringify(fullReport('python-oauth2-server', 'core')));
+
+  await assert.rejects(refreshPorts({ from, root }), /records source ianlintner\/python-oauth2-server/);
+  // The existing snapshot header and report are untouched.
+  assert.match(
+    await readFile(path.join(root, 'docs', 'ports', 'python-oauth2-server.yaml'), 'utf8'),
+    /# snapshot: ianlintner\/python-oauth2-server@/,
+  );
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'python-oauth2-server')), ['core.json']);
+});

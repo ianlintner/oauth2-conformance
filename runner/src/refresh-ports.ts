@@ -118,8 +118,19 @@ async function readInput(from: string, owner: string, name: string): Promise<Por
 /** Read and validate the incoming reports, binding each to the source manifest. */
 async function readReports(root: string, input: PortInput): Promise<ReportContent[]> {
   const incoming = path.join(input.dir, 'reports');
+  const names = await filesWithSuffix(incoming, /\.json$/);
+  // A recorded run (run_url / run_id) means the collector downloaded a
+  // `conformance-report` artifact; if that produced no top-level `*.json`, the
+  // layout is unrecognized (e.g. the artifact nested JSON in a subdirectory).
+  // Treating it as "missing" here would delete committed measurements, so fail
+  // before any mutation instead.
+  if (names.length === 0 && (input.runUrl !== null || input.runId !== null)) {
+    throw new Error(
+      `unrecognized artifact layout in ${incoming} for ${input.repo}: a run was recorded but no top-level *.json reports found`,
+    );
+  }
   const contents: ReportContent[] = [];
-  for (const name of await filesWithSuffix(incoming, /\.json$/)) {
+  for (const name of names) {
     const file = path.join(incoming, name);
     const text = await readFile(file, 'utf8');
     let data: unknown;
@@ -205,6 +216,29 @@ export async function refreshPorts(options: RefreshPortsOptions): Promise<Refres
       );
     }
     implOwner.set(impl, input.repo);
+  }
+
+  // A committed snapshot's `# snapshot: owner/repo@sha` header records who wrote
+  // it. A partial refresh that supplies a different repository for the same
+  // implementation must not overwrite (and delete) an existing snapshot from
+  // another source; reject the owner mismatch before any mutation.
+  const existingPortsDir = path.join(root, 'docs', 'ports');
+  for (const { input } of inputs) {
+    const impl = input.manifest.implementation;
+    const existingPath = path.join(existingPortsDir, `${impl}.yaml`);
+    let existingText: string;
+    try {
+      existingText = await readFile(existingPath, 'utf8');
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw cause;
+    }
+    const existing = parsePortManifest(existingText);
+    if (existing.snapshot !== undefined && existing.snapshot.source !== input.repo) {
+      throw new Error(
+        `existing snapshot for '${impl}' records source ${existing.snapshot.source}, but ${input.repo} claims it; refusing to overwrite`,
+      );
+    }
   }
 
   // Phase 2: write manifests, reports and provenance.

@@ -30,11 +30,13 @@ fetch_file() {
   printf '%s' "$payload" | base64 -d > "$dest"
 }
 
-# List successful main push runs of the CI workflow, oldest first, with their
-# head SHA and URL, one `run_id	head_sha	html_url` record per line.
+# List successful main push runs of the CI workflow, newest first, with their
+# head SHA and URL, one `run_id	head_sha	html_url` record per line. `--paginate`
+# exhausts every page (not just the first 30 runs) so a qualifying run far back
+# in history is still found.
 list_successful_main_runs() {
   local repo="$1" workflow_id="$2"
-  gh api "repos/ianlintner/$repo/actions/workflows/$workflow_id/runs?branch=main&status=success&event=push&per_page=30" \
+  gh api --paginate "repos/ianlintner/$repo/actions/workflows/$workflow_id/runs?branch=main&status=success&event=push&per_page=100" \
     --jq '.workflow_runs[] | [.id, .head_sha, .html_url] | @tsv' \
     || { echo "ERROR: failed to list runs for $repo" >&2; return 1; }
 }
@@ -45,9 +47,11 @@ list_successful_main_runs() {
 select_run_with_artifact() {
   local repo="$1"
   local candidate sha url artifact_ids
-  while IFS=$'\t' read -r candidate sha url; do
+  while IFS=$'	' read -r candidate sha url; do
     [[ -n "$candidate" ]] || continue
-    artifact_ids="$(gh api "repos/ianlintner/$repo/actions/runs/$candidate/artifacts" \
+    # `--paginate` walks all artifact pages; the default page size can hide a
+    # matching artifact on page two, which would be misread as "missing".
+    artifact_ids="$(gh api --paginate "repos/ianlintner/$repo/actions/runs/$candidate/artifacts?per_page=100" \
       --jq '.artifacts[] | select(.name == "conformance-report" and .expired == false) | .id')" \
       || { echo "ERROR: failed to list artifacts for run $candidate of $repo" >&2; return 1; }
     if [[ -n "$artifact_ids" ]]; then
@@ -58,6 +62,21 @@ select_run_with_artifact() {
   return 0
 }
 
+# Write a claims-only run.json + conformance.yaml snapshot refreshed from main,
+# for a repo with no qualifying conformance-report artifact (or no CI workflow).
+# This keeps the manifest snapshot fresh without any measured results, so
+# refresh-ports has a complete input (conformance.yaml + run.json) and never
+# exits ENOENT on a repo that lacks an artifact.
+write_claims_only() {
+  local repo="$1" target="$2"
+  local main_sha
+  main_sha="$(gh api "repos/ianlintner/$repo/commits/main" --jq .sha)" \
+    || { echo "ERROR: failed to read main head for $repo" >&2; return 1; }
+  fetch_file "$repo" conformance.yaml "$main_sha" "$target/conformance.yaml" || return 1
+  printf '{"head_sha":"%s","repository":"ianlintner/%s","run_id":null,"run_url":null}\n' \
+    "$main_sha" "$repo" > "$target/run.json"
+}
+
 for repo in "${REPOS[@]}"; do
   target="$WORK/ianlintner/$repo"
   mkdir -p "$target/reports"
@@ -66,6 +85,9 @@ for repo in "${REPOS[@]}"; do
     --jq '.workflows[] | select(.path == ".github/workflows/ci.yml") | .id' | head -n 1)" \
     || { echo "ERROR: failed to list workflows for $repo" >&2; exit 1; }
   if [[ -z "$workflow_id" ]]; then
+    # No CI workflow still gets a claims-only manifest snapshot from main, so a
+    # later refresh has a complete input rather than failing on a missing file.
+    write_claims_only "$repo" "$target" || exit 1
     echo "missing: $repo (no CI workflow)"
     continue
   fi
@@ -96,11 +118,7 @@ for repo in "${REPOS[@]}"; do
       "$head_sha" "$repo" "$run_id" "$run_url" > "$target/run.json"
     echo "collected: $repo run=$run_id head=$head_sha"
   else
-    main_sha="$(gh api "repos/ianlintner/$repo/commits/main" --jq .sha)" \
-      || { echo "ERROR: failed to read main head for $repo" >&2; exit 1; }
-    fetch_file "$repo" conformance.yaml "$main_sha" "$target/conformance.yaml" || exit 1
-    printf '{"head_sha":"%s","repository":"ianlintner/%s","run_id":null,"run_url":null}\n' \
-      "$main_sha" "$repo" > "$target/run.json"
+    write_claims_only "$repo" "$target" || exit 1
     echo "missing: $repo (no successful main push run with a conformance-report artifact)"
   fi
 done

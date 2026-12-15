@@ -204,7 +204,19 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
         }
         return 1;
       }
-      reports.push(data as PortReport);
+      const record = data as PortReport;
+      // The committed layout is <reportsDir>/<implementation>/<profile>.json; the
+      // directory a report is filed under is the implementation it belongs to. Bind
+      // the report to that directory so a mislabeled artifact (e.g. a Python report
+      // committed under rust-oauth2-server/) cannot populate another port's counts.
+      const reportedImpl = path.basename(path.dirname(file));
+      if (reportedImpl !== record.implementation) {
+        console.error(
+          `INVALID ${file}: declares implementation ${JSON.stringify(record.implementation)} but is filed under ${reportedImpl}`,
+        );
+        return 1;
+      }
+      reports.push(record);
     }
   }
   manifests.sort((a, b) => a.implementation.localeCompare(b.implementation));
