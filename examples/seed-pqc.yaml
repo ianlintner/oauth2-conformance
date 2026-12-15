@@ -4,6 +4,13 @@
 # test-only; no private key material appears here. The SUT generates or loads
 # its own keys and publishes only their public side (contract sections 2d,
 # 7.15 and 7.16).
+#
+# NOT LOADABLE YET: no port under test may load this fixture (or pin to the
+# optional `pqc` profile) until R-PQ. A port that does not recognize an
+# ML-DSA-* signing alg or client id_token_signed_response_alg must fail closed
+# and abort startup (contract section 5), so pointing an unmodified port at
+# this seed today aborts rather than exercising anything. ML-DSA-65/87 alg
+# values appear here only to lock the shape of the future R-PQ seed surface.
 issuer: http://localhost:8080
 signingKeys:
   - kid: test-mldsa65

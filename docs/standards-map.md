@@ -145,7 +145,7 @@ RFC 9964 (*ML-DSA for JOSE and COSE*, Proposed Standard, May 2026) registers `ML
 | OIDC Registration 2; RFC 9701 6; D-ALG-2 | `PQ-CLIENT-id-token-signed-response-alg-ml-dsa` | MUST | draft (C-PQ tickets 2-5) | Per-client registered ML-DSA alg; no invented parameter for JWT access tokens/introspection. |
 | Local PQ policy | `PQ-FALLBACK-classical-published-and-selectable` | SHOULD | draft (C-PQ tickets 2-5) | ES384 or RSA ≥3072 always published; per-client choice, never per deployment. |
 | Local PQ policy | `PQ-DEFAULT-local-policy-server-created` | SHOULD | draft (C-PQ ticket 5) | Server-created defaults under `seed-pqc-default.yaml`; also a `hardening` SHOULD (Branch B). |
-| Local PQ policy; RFC 9964 Table 1 | `PQ-SIZE-encoded-token-budget` | SHOULD | draft (C-PQ ticket 5) | 3309 raw bytes / 4412 base64url chars for ML-DSA-65; ML-DSA-44 is the header-constrained opt-in; no port byte limit imposed. |
+| Local PQ policy; RFC 9964 Table 1 | `PQ-SIZE-encoded-token-budget` | SHOULD | draft (C-PQ ticket 5) | 3309 raw signature bytes (RFC 9964 Table 1) → 4412 base64url chars (RFC 7515 Annex C) for ML-DSA-65; ML-DSA-44 is the header-constrained opt-in; no port byte limit imposed. |
 
 D-ALG-2 (server-created client defaults) is mirrored here: OIDC Registration 2 says the `id_token_signed_response_alg` default, when omitted, is RS256, and RFC 9701 6 says the same for introspection. The owner's PQ-default policy therefore applies to **server-created** keysets and admin-API clients only (ID token / JWT access token / JWT introspection), not to DCR clients that omit the parameter. `examples/seed-pqc-default.yaml` has no ML-DSA signing keys so the `pq-default` probe cannot pass vacuously; the contract never swaps seeds inside the runner.
 

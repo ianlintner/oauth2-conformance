@@ -2,6 +2,9 @@
 # 7.16). It deliberately contains ZERO ML-DSA-* signingKeys: an ML-DSA-65 AKP
 # key appearing in JWKS/metadata can only come from the server-created default.
 # All values are synthetic and test-only; no private key material appears here.
+# NOT LOADABLE YET: no port may load this fixture (or advertise the
+# `pq-default` capability) until R-PQ; it exists only to pin the seed shape so
+# the §7.16 probe cannot pass vacuously on the future R-PQ surface.
 issuer: http://localhost:8080
 signingKeys:
   - kid: test-es384

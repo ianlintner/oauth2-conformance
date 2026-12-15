@@ -58,6 +58,6 @@
   clause: "n/a"
   level: SHOULD
   profile: pqc
-  summary: "The encoded ML-DSA-65 JWS signature is exactly 3309 raw bytes (4412 base64url chars) per RFC 9964 Table 1; ML-DSA-44 is the opt-in for header-constrained deployments, and the contract imposes no fixed byte limit on any port."
+  summary: "The ML-DSA-65 signature is exactly 3309 raw bytes (RFC 9964 Table 1), which base64url-encodes without padding to 4412 characters (RFC 7515 Annex C); ML-DSA-44 is the opt-in for header-constrained deployments, and the contract imposes no fixed byte limit on any port."
   link: https://www.rfc-editor.org/rfc/rfc9964#section-5
   notes: "RFC 9964 Table 1 gives raw signature sizes 2420 / 3309 / 4627 bytes for ML-DSA-44/65/87; the base64url length 4412 follows from 3309 bytes. Local PQ policy (owner decision 2026-12-07): ML-DSA-44 is only an opt-in for header-constrained deployments, never the default, and pairs with opaque access tokens. The contract states no fixed byte limit; this SHOULD is never attributed to an RFC as a token-size rule."
