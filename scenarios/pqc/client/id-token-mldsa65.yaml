@@ -14,11 +14,18 @@ note: |
   reads the public JWKS directly and never calls check-alg-jwks. The exchange
   returns state and carries a nonce, and the ID token payload is asserted for
   the intended audience, issuer and nonce (OIDC Core 3.1.3.7/3.1.3.9), so a
-  token minted for a different client or exchange cannot pass. verify-jws
-  restricted to algs: [ML-DSA-65] with expected_typ: JWT and require_kid: true
-  checks the RFC 9964 Table 1 3309-byte signature against the JWKS and resolves
-  the header kid against that published JWKS. No port loads this seed or signs
-  ML-DSA ID tokens yet (R-PQ/T-PQ/G-PQ work), so it stays draft.
+  token minted for a different client or exchange cannot pass. The audience is
+  matched on the ORIGINAL decoded payload via `source: jwt.<var>.payload` with
+  an exact anchored `$regex` (^client-mldsa65$), never a `$includes` substring:
+  a scalar `aud` of `client-mldsa65-other`, or a serialized array string, is
+  rejected, while the correct scalar `client-mldsa65` or an array containing it
+  is accepted (OIDC Core 3.1.3.7 requires the client_id itself). The signing
+  header kid is asserted nonempty before verification so a token with an empty
+  kid cannot pass `require_kid`. verify-jws restricted to algs: [ML-DSA-65]
+  with expected_typ: JWT and require_kid: true checks the RFC 9964 Table 1
+  3309-byte signature against the JWKS and resolves the header kid against that
+  published JWKS. No port loads this seed or signs ML-DSA ID tokens yet
+  (R-PQ/T-PQ/G-PQ work), so it stays draft.
 steps:
   - id: discovery
     request:
@@ -67,14 +74,21 @@ steps:
       idt: body.id_token
       id_alg: jwt.idt.header.alg
       id_kid: jwt.idt.header.kid
-      aud: jwt.idt.payload.aud
-      iss: jwt.idt.payload.iss
-      nonce: jwt.idt.payload.nonce
   - id: alg-is-mldsa65
     assert:
       json:
         id_alg: ML-DSA-65
-        aud: { $includes: client-mldsa65 }
+        id_kid: { $nonempty: true }
+  - id: claims-match
+    # Assert on the ORIGINAL decoded JWT payload (source: jwt.<var>.payload),
+    # not a JSON-round-tripped capture, so `aud` is the raw scalar-or-array
+    # claim. The anchored $regex requires the client_id itself (OIDC Core
+    # 3.1.3.7): a scalar `client-mldsa65-other` or a serialized array string is
+    # rejected, while the exact scalar or an array containing it is accepted.
+    source: jwt.idt.payload
+    assert:
+      json:
+        aud: { $regex: '^client-mldsa65$' }
         iss: "{{issuer}}"
         nonce: n-pqc-client-mldsa65
   - id: verify-id-token

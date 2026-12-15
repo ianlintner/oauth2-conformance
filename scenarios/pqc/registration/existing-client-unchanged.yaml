@@ -19,10 +19,15 @@ note: |
   must be signed with the unchanged pre-rotation kid and ES384 alg. Each
   authorization exchange asserts the returned `state` on the redirect (where
   OIDC Core carries it) and each ID token payload asserts intended audience,
-  issuer and its own distinct nonce; cross-nonce inequality steps exclude a
-  replayed pre-rotation token even if a SUT fabricates a matching kid. No port
-  loads this seed or exposes key rotation yet (R-PQ/T-PQ/G-PQ work), so it stays
-  draft.
+  issuer and its own distinct nonce; the audience is matched on the ORIGINAL
+  decoded JWT payload (source: jwt.<var>.payload) with an exact anchored
+  `$regex` (^client-mldsa65$ / ^client-es384-pq$), never a `$includes`
+  substring, so a scalar `-other` audience or a serialized array string is
+  rejected. Every signing kid used in a token is asserted nonempty before
+  verification. Cross-nonce equality is implied by the distinct exact nonce
+  assertions (a replayed pre-rotation token carries the OLD nonce and fails)
+  even if a SUT fabricates a matching kid. No port loads this seed or exposes
+  key rotation yet (R-PQ/T-PQ/G-PQ work), so it stays draft.
 steps:
   - id: discovery
     request:
@@ -69,15 +74,18 @@ steps:
     capture:
       idt_ml_before: body.id_token
       kid_ml_before: jwt.idt_ml_before.header.kid
-      aud_ml_before: jwt.idt_ml_before.payload.aud
-      iss_ml_before: jwt.idt_ml_before.payload.iss
       nonce_ml_before: jwt.idt_ml_before.payload.nonce
   - id: claims-ml-before
+    source: jwt.idt_ml_before.payload
     assert:
       json:
-        aud_ml_before: { $includes: client-mldsa65 }
-        iss_ml_before: "{{issuer}}"
-        nonce_ml_before: n-pqc-stable-ml-before
+        aud: { $regex: '^client-mldsa65$' }
+        iss: "{{issuer}}"
+        nonce: n-pqc-stable-ml-before
+  - id: kid-ml-before-nonempty
+    assert:
+      json:
+        kid_ml_before: { $nonempty: true }
   - id: verify-ml-before
     use: verify-jws
     with:
@@ -121,16 +129,19 @@ steps:
       idt_before: body.id_token
       alg_before: jwt.idt_before.header.alg
       kid_before: jwt.idt_before.header.kid
-      aud_before: jwt.idt_before.payload.aud
-      iss_before: jwt.idt_before.payload.iss
       nonce_before: jwt.idt_before.payload.nonce
   - id: claims-before
+    source: jwt.idt_before.payload
+    assert:
+      json:
+        aud: { $regex: '^client-es384-pq$' }
+        iss: "{{issuer}}"
+        nonce: n-pqc-stable-es384-before
+  - id: alg-and-kid-before
     assert:
       json:
         alg_before: ES384
-        aud_before: { $includes: client-es384-pq }
-        iss_before: "{{issuer}}"
-        nonce_before: n-pqc-stable-es384-before
+        kid_before: { $nonempty: true }
   - id: verify-before
     use: verify-jws
     with:
@@ -201,15 +212,14 @@ steps:
     expect: { status: 200, json: { id_token: "x" } }
     capture:
       idt_ml_after: body.id_token
-      aud_ml_after: jwt.idt_ml_after.payload.aud
-      iss_ml_after: jwt.idt_ml_after.payload.iss
       nonce_ml_after: jwt.idt_ml_after.payload.nonce
   - id: claims-ml-after
+    source: jwt.idt_ml_after.payload
     assert:
       json:
-        aud_ml_after: { $includes: client-mldsa65 }
-        iss_ml_after: "{{issuer}}"
-        nonce_ml_after: n-pqc-stable-ml-after
+        aud: { $regex: '^client-mldsa65$' }
+        iss: "{{issuer}}"
+        nonce: n-pqc-stable-ml-after
   - id: nonce-ml-changed
     # A replayed pre-rotation ML-DSA-65 token carries the OLD nonce claim and
     # fails here even if a SUT fabricates a matching kid in the rotation reply.
@@ -261,16 +271,19 @@ steps:
       idt_after: body.id_token
       alg_after: jwt.idt_after.header.alg
       kid_after: jwt.idt_after.header.kid
-      aud_after: jwt.idt_after.payload.aud
-      iss_after: jwt.idt_after.payload.iss
       nonce_after: jwt.idt_after.payload.nonce
   - id: claims-after
+    source: jwt.idt_after.payload
+    assert:
+      json:
+        aud: { $regex: '^client-es384-pq$' }
+        iss: "{{issuer}}"
+        nonce: n-pqc-stable-es384-after
+  - id: alg-and-kid-after
     assert:
       json:
         alg_after: ES384
-        aud_after: { $includes: client-es384-pq }
-        iss_after: "{{issuer}}"
-        nonce_after: n-pqc-stable-es384-after
+        kid_after: { $nonempty: true }
   - id: nonce-es384-changed
     # Together with verify-after's pre-rotation kid, this excludes replay of
     # the pre-rotation ES384 ID token even if its signature is still valid.

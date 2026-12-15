@@ -16,11 +16,17 @@ note: |
   scenario this proves per-client selection. The exchange carries a nonce and
   asserts returned state plus the intended audience, issuer and nonce in the
   ID token payload (OIDC Core 3.1.3.7/3.1.3.9), so another audience's token or
-  a mismatched exchange cannot pass. verify-jws restricted to
-  algs: [ML-DSA-87], expected_typ: JWT and require_kid: true enforces the
-  RFC 9964 Table 1 4627-byte signature / 2592-byte public key and resolves the
-  header kid against the published JWKS. No port loads this seed or signs
-  ML-DSA ID tokens yet (R-PQ/T-PQ/G-PQ work), so it stays draft.
+  a mismatched exchange cannot pass. The audience is matched on the ORIGINAL
+  decoded payload via `source: jwt.<var>.payload` with an exact anchored
+  `$regex` (^client-mldsa87$), never a `$includes` substring: a scalar
+  `client-mldsa87-other` or a serialized array string is rejected, while the
+  exact scalar or an array containing it is accepted. The signing header kid is
+  asserted nonempty before verification so an empty kid cannot pass
+  `require_kid`. verify-jws restricted to algs: [ML-DSA-87], expected_typ: JWT
+  and require_kid: true enforces the RFC 9964 Table 1 4627-byte signature /
+  2592-byte public key and resolves the header kid against the published JWKS.
+  No port loads this seed or signs ML-DSA ID tokens yet (R-PQ/T-PQ/G-PQ work),
+  so it stays draft.
 steps:
   - id: discovery
     request:
@@ -69,14 +75,19 @@ steps:
       idt: body.id_token
       id_alg: jwt.idt.header.alg
       id_kid: jwt.idt.header.kid
-      aud: jwt.idt.payload.aud
-      iss: jwt.idt.payload.iss
-      nonce: jwt.idt.payload.nonce
   - id: alg-is-mldsa87
     assert:
       json:
         id_alg: ML-DSA-87
-        aud: { $includes: client-mldsa87 }
+        id_kid: { $nonempty: true }
+  - id: claims-match
+    # Assert on the ORIGINAL decoded JWT payload, not a JSON-round-tripped
+    # capture; the anchored $regex requires the client_id itself (OIDC Core
+    # 3.1.3.7) and rejects `client-mldsa87-other` or a serialized array string.
+    source: jwt.idt.payload
+    assert:
+      json:
+        aud: { $regex: '^client-mldsa87$' }
         iss: "{{issuer}}"
         nonce: n-pqc-client-mldsa87
   - id: verify-id-token
