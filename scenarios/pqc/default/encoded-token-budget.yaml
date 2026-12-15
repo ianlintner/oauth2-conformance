@@ -1,0 +1,79 @@
+id: pqc.default.encoded-token-budget
+title: "An ML-DSA-65 ID token carries the RFC 9964 Table 1 signature size and resolves its kid in the published JWKS"
+requirements: [PQ-SIZE-encoded-token-budget]
+profile: pqc
+status: draft
+note: |
+  Local PQ policy (owner decision 2026-12-07), never an RFC token-size rule:
+  RFC 9964 Table 1 gives ML-DSA-65 a 3309-byte raw signature, which is 4412
+  base64url characters when encoded in a JWS (no padding). This scenario runs
+  the normal login-and-authorize exchange for client-mldsa65 (seeded with
+  examples/seed-pqc.yaml) with scope `openid`, then verifies the resulting ID
+  token with `expected_typ: JWT`, `algs: [ML-DSA-65]` and `require_kid: true`.
+  The helper enforces the exact 3309 decoded signature bytes and the 1952-byte
+  AKP `pub` before verifying against the published key, so a mis-sized or
+  wrong-key signature fails rather than being recorded as a pass. It also
+  records the observable encoded-token cost of an ML-DSA-65 ID token without
+  imposing a byte ceiling: the contract sets NO fixed byte limit on any port.
+  ML-DSA-44 (2420-byte signature) is the opt-in for header-constrained
+  deployments, paired with opaque access tokens; it is never the default and
+  seed-pqc.yaml does not provision it. Draft: no SUT loads seed-pqc.yaml or
+  signs ML-DSA ID tokens yet (R-PQ/T-PQ/G-PQ port work); no requirement level
+  or assertion was weakened to obtain a pass.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        issuer: { $nonempty: true }
+        id_token_signing_alg_values_supported: { $contains: ML-DSA-65 }
+    capture:
+      issuer: body.issuer
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-mldsa65
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-encoded-token-budget
+        nonce: n-pqc-encoded-token-budget
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect: { query: { state: s-pqc-encoded-token-budget } }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LW1sZHNhNjU6dGVzdC1vbmx5LW1sZHNhNjUtc2VjcmV0" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json: { id_token: "x" }
+    capture:
+      idt: body.id_token
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ML-DSA-65]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-65, kid: { $nonempty: true } } }

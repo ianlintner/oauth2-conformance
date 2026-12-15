@@ -1,0 +1,52 @@
+id: pqc.default.pq-default-server-created
+title: "A server started with no ML-DSA signingKeys creates its default ML-DSA-65 AKP key and advertises ML-DSA-65"
+requirements: [PQ-DEFAULT-local-policy-server-created]
+profile: pqc
+profiles: [hardening]
+status: draft
+note: |
+  Local PQ policy (owner decision 2026-12-07), also a `hardening` SHOULD under
+  the owner's 2026-12-14 Branch B choice: a server creating its own keyset must
+  default to ML-DSA-65 with an AKP public key even when its seed provisions no
+  ML-DSA-* signingKeys. Contract section 7.16 defines the additive, optional
+  `pq-default` capability: this probe REQUIRES the SUT to be started with
+  OAUTH2_CONFORMANCE_SEED=examples/seed-pqc-default.yaml (which has only ES384
+  and RS256 signingKeys, zero ML-DSA-* entries) and with --sut-config carrying
+  both `algAgility: {}` and `pqDefault: {}`. Run it separately with
+  `pnpm conformance run --base-url URL --scenarios ../scenarios/pqc/default
+  --requirements ../requirements --only PQ-DEFAULT-local-policy-server-created
+  --sut-config <config>`; the general pqc scenarios use seed-pqc.yaml instead
+  and the runner never loads or swaps seeds. The check-alg-jwks helper fails
+  closed unless pqDefault is configured, both documents are captured from real
+  SUT HTTP responses this run, and discovery's issuer exactly equals the SUT
+  base URL, so a literal or foreign-issuer document cannot satisfy it. It then
+  asserts ML-DSA-65 in id_token_signing_alg_values_supported (and in
+  introspection_signing_alg_values_supported when that member is present) plus
+  a keyed AKP ML-DSA-65 JWK in /.well-known/jwks.json. Because the seed has no
+  ML-DSA key, a server that merely echoes seeded material cannot pass. Draft:
+  no port advertises `pq-default` yet (R-PQ/T-PQ/G-PQ port work); never
+  attributed to an RFC (RFC 9964 registers every ML-DSA alg as Optional).
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json: { issuer: { $nonempty: true } }
+    capture:
+      metadata: text.body
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { keys: { $nonempty: true } } }
+    capture:
+      jwks: text.body
+  - id: check-server-created-pq-default
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks}}"
+      require_pq_default: true
+    expect: { status: 200, json: { checked: true } }
