@@ -21,6 +21,15 @@ The checked-in PQ seeds cannot be parsed by this Rust SHA: `OAUTH2_CONFORMANCE_S
 | `pnpm conformance run --base-url http://localhost:18093 --scenarios ../scenarios/pqc/default --requirements ../requirements --only PQ-DEFAULT-local-policy-server-created --implementation rust-oauth2-server --sut-config <scratch>/sut-pqc-default.yaml --report <scratch>/pq-default-rust-2.json` (seed-pqc-default shape, trimmed as above, issuer exactly the base URL) | **1** | 1 executed, **0 pass, 0 fail, 1 deferred**: `check-alg-jwks: pq-default requires ML-DSA-65 to be advertised in id_token_signing_alg_values_supported (and introspection_signing_alg_values_supported when present)` — the probe detects the missing server-created PQ default instead of passing vacuously |
 | Same `--only` probe against base URL `http://127.0.0.1:18092` (seed issuer `http://localhost:8080`, i.e. a different SUT directory) | **1** | 1 deferred: `metadata issuer does not exactly match the SUT base URL` (§7.16 provenance check, C-PQ/2 review fix) |
 
+### Runner regression coverage for the two new fixtures
+
+The Rust reference cannot exercise an ML-DSA pass path, so this change adds `runner/test/pqc-default-scenarios.test.ts`, which loads the **checked-in YAML files** (not copies) and runs them through the real runner against compliant fake SUT HTTP responses:
+
+- `pq-default-server-created.yaml` passes when discovery/JWKS are HTTP captures of a server-created ML-DSA-65 AKP key and the harness supplies `algAgility: {}` + `pqDefault: {}`. The same fixture defers both without `pqDefault` (fails closed) and with classical-only metadata (no ML-DSA-65 advertised) — proving the assertion is not vacuous.
+- `encoded-token-budget.yaml` passes against a real ML-DSA-65-signed ID token: the test asserts the raw signature is 3309 bytes and its base64url segment 4412 chars, and that truncating the decoded signature by 16 bytes makes this fixture defer with `bad ML-DSA signature length: got 3293 bytes, expected 3309`. The scenario's `verify-jws` check is on the signature length and key; it does not measure a whole-token byte budget and asserts no ceiling, per the local policy.
+
+These are runner-side fixture-behaviour tests, not port results: the checked-in scenarios remain `draft`, and the honest Rust results above are unchanged.
+
 ## Scenario inventory
 
 Observations are from the pinned Rust run above. A scenario is promoted to `stable` only on a Rust pass that isolates the asserted behaviour; a real capability-independent behaviour contradiction becomes `reference-deviation`; a scenario blocked by an unimplemented seed/capability stays `draft`. **No scenario was promoted, and no requirement level or assertion was weakened.** All 12 stay `draft`.
