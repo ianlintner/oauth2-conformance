@@ -16,11 +16,13 @@ note: |
   and the new ID must be published in the post-rotation JWKS (check-alg-jwks
   cross-check) and used by a freshly issued ML-DSA-65 ID token (verify-jws
   resolves that kid against the public JWKS). The ES384 client's token after rotation
-  must be signed with the unchanged pre-rotation kid and ES384 alg. Both
-  exchanges assert returned state, intended audience, issuer and distinct
-  nonces (OIDC Core 3.1.3.7/3.1.3.9), so replayed tokens and mismatched
-  redirect state fail. No port loads this seed or exposes key rotation yet
-  (R-PQ/T-PQ/G-PQ work), so it stays draft.
+  must be signed with the unchanged pre-rotation kid and ES384 alg. Each
+  authorization exchange asserts the returned `state` on the redirect (where
+  OIDC Core carries it) and each ID token payload asserts intended audience,
+  issuer and its own distinct nonce; cross-nonce inequality steps exclude a
+  replayed pre-rotation token even if a SUT fabricates a matching kid. No port
+  loads this seed or exposes key rotation yet (R-PQ/T-PQ/G-PQ work), so it stays
+  draft.
 steps:
   - id: discovery
     request:
@@ -208,6 +210,12 @@ steps:
         aud_ml_after: { $includes: client-mldsa65 }
         iss_ml_after: "{{issuer}}"
         nonce_ml_after: n-pqc-stable-ml-after
+  - id: nonce-ml-changed
+    # A replayed pre-rotation ML-DSA-65 token carries the OLD nonce claim and
+    # fails here even if a SUT fabricates a matching kid in the rotation reply.
+    assert:
+      json:
+        nonce_ml_after: { $notContains: ["{{nonce_ml_before}}"] }
   - id: verify-ml-uses-new-kid
     use: verify-jws
     with:
@@ -263,6 +271,12 @@ steps:
         aud_after: { $includes: client-es384-pq }
         iss_after: "{{issuer}}"
         nonce_after: n-pqc-stable-es384-after
+  - id: nonce-es384-changed
+    # Together with verify-after's pre-rotation kid, this excludes replay of
+    # the pre-rotation ES384 ID token even if its signature is still valid.
+    assert:
+      json:
+        nonce_after: { $notContains: ["{{nonce_before}}"] }
   - id: verify-after
     use: verify-jws
     with:

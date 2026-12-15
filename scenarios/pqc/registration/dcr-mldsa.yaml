@@ -13,7 +13,11 @@ note: |
   LOCAL EXPECTATION is stricter than RFC 7591 section 3.2.2, which generally
   permits an AS to substitute a valid value: the 201 response must echo
   id_token_signed_response_alg: ML-DSA-65, so a 201 carrying only client_id,
-  an omitted member or a substituted RS256 fails. The negative POST is
+  an omitted member or a substituted RS256 fails. This exact echo is mandated
+  by ticket t_983d14f3 for this draft and is recorded here as a LOCAL profile
+  expectation, not an RFC requirement: PQ-CLIENT-id-token-signed-response-alg-ml-dsa
+  governs the algorithm of the ID token issued to the registered client, and
+  this DCR step is the registration half of that contract. The negative POST is
   identical except for the alg value (ML-DSA-999), so a server rejecting the
   request for another reason cannot pass; it must answer 400
   invalid_client_metadata. Rejecting an unsupported alg is a local SHOULD of
