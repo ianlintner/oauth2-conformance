@@ -169,7 +169,7 @@ test('a non-canonical base64url tail on an ML-DSA signature or pub is rejected, 
   // A trailing `!` is not base64url: a permissive decoder drops it and would
   // still yield a Table 1-length signature, so strict decoding must reject it
   // before verify (RFC 7515 section 5.2 step 7).
-  await assert.rejects(verifyJws(context(`${h}.${p}.${s}!`, { keys: [jwk] }).ctx), /not canonical base64url/);
+  await assert.rejects(verifyJws(context(`${h}.${p}.${s}!`, { keys: [jwk] }).ctx), /not canonical compact serialization/);
   // Same for the published AKP `pub`: a trailing `!` must make the key
   // incompatible rather than pass with the still-valid decoded length.
   const badPub = { ...jwk, pub: `${String(jwk.pub)}!` };
@@ -205,6 +205,46 @@ test('an AKP key without use:sig is rejected, consistently with check-alg-jwks',
   await assert.rejects(verifyJws(context(token, { keys: [noUse] }).ctx), /not compatible/);
   const wrongUse = { ...pub, kid: 'pq-1', use: 'enc' };
   await assert.rejects(verifyJws(context(token, { keys: [wrongUse] }).ctx), /not compatible/);
+});
+
+test('a padded/whitespace compact serialization is rejected, including ML-DSA whitespace tails and padded segments', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const jwk = { ...pq.publicKey.export({ format: 'jwk' }), kid: 'pq-1', use: 'sig' };
+  const token = makeJws({ alg: 'ML-DSA-65', typ: 'JWT', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  const [h, p, s] = token.split('.');
+  const options = { expected_typ: 'JWT', algs: ['ML-DSA-65'] };
+  // The exact 4412-character signature must be checked on the ORIGINAL token:
+  // appending a whitespace character to any segment or to the token must not
+  // be trimmed into a passing verification.
+  for (const padded of [`${token} `, `${token}\t`, `${token}\n`, ` ${token}`, `${h} .${p}.${s}`, `${h}.${p} .${s}`, `${h}.${p}.${s} `]) {
+    await assert.rejects(
+      verifyJws(context(padded, { keys: [jwk] }, options).ctx),
+      /not canonical compact serialization/,
+      `padded token must fail: ${JSON.stringify(padded.slice(-8))}`,
+    );
+  }
+  // Base64 `=` padding in any segment is noncanonical compact serialization.
+  await assert.rejects(verifyJws(context(`${h}=.${p}.${s}`, { keys: [jwk] }, options).ctx), /not canonical compact serialization/);
+  await assert.rejects(verifyJws(context(`${h}.${p}=.${s}`, { keys: [jwk] }, options).ctx), /not canonical compact serialization/);
+  await assert.rejects(verifyJws(context(`${h}.${p}.${s}=`, { keys: [jwk] }, options).ctx), /not canonical compact serialization/);
+  // A canonical token still passes: the check is on serialization, not a
+  // whole-token length ceiling.
+  assert.equal((await verifyJws(context(token, { keys: [jwk] }, options).ctx)).status, 200);
+});
+
+test('an ML-DSA-65 compact signature segment is exactly 4412 canonical characters', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const jwk = { ...pq.publicKey.export({ format: 'jwk' }), kid: 'pq-1', use: 'sig' };
+  const token = makeJws({ alg: 'ML-DSA-65', typ: 'JWT', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  const [h, p, s] = token.split('.');
+  assert.equal(s!.length, 4412, 'RFC 9964 Table 1: 3309 bytes in canonical base64url');
+  // A one-character-short segment cannot be canonical base64url of 3309 bytes
+  // and must fail before verification, never be padded into a pass.
+  const short = `${h}.${p}.${s!.slice(0, -1)}`;
+  await assert.rejects(
+    verifyJws(context(short, { keys: [jwk] }, { expected_typ: 'JWT', algs: ['ML-DSA-65'] }).ctx),
+    /bad ML-DSA signature length|not canonical base64url/,
+  );
 });
 
 test('a JWT response body captured as text.body decodes through jwt.<var> capture', () => {

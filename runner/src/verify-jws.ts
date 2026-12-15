@@ -125,8 +125,23 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   const allowed = Array.isArray(context.with.algs) ? context.with.algs.map(String) : DEFAULT_ALGS;
   const requireKid = context.with.require_kid === true;
 
-  const parts = token.trim().split('.');
+  // RFC 7515 section 4: compact serialization is exactly three base64url
+  // segments joined by dots. Never `trim()`: whitespace before/after a
+  // segment (or a base64 `=` tail) would be silently accepted by a permissive
+  // decoder, changing the bytes the SUT actually returned. This matters most
+  // for RFC 9964 Table 1: a 4412-char ML-DSA-65 signature must be exactly
+  // 4412 characters on the ORIGINAL token, not after normalization.
+  if (token !== token.trim() || /[^A-Za-z0-9._-]/.test(token)) {
+    fail('token is not canonical compact serialization (whitespace, padding or non-base64url characters are not accepted)');
+  }
+  const parts = token.split('.');
   if (parts.length !== 3) fail(`token is not a compact JWS (expected 3 segments, got ${parts.length})`);
+  for (const [index, name] of [[0, 'header'], [1, 'payload']] as const) {
+    if (decodeBase64urlStrict(parts[index]!) === undefined) fail(`${name} segment is not canonical base64url`);
+  }
+  // An empty signature is legal compact serialization for `alg: none`, which
+  // is rejected explicitly below; any nonempty segment must be canonical.
+  if (parts[2] !== '' && decodeBase64urlStrict(parts[2]!) === undefined) fail('signature segment is not canonical base64url');
   const header = parseSegment(parts[0]!, 'header');
   parseSegment(parts[1]!, 'payload');
 
@@ -166,6 +181,15 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   // truncated (or otherwise mis-sized) signature is rejected before verify.
   if (spec.akp !== undefined && signature.length !== spec.akp.sigBytes) {
     fail(`signature verification failed (bad ML-DSA signature length: got ${signature.length} bytes, expected ${spec.akp.sigBytes})`);
+  }
+  // The encoded token budget is observable on the original segment: canonical
+  // base64url of the Table 1 byte length has a fixed character count (3309 ->
+  // 4412, 2420 -> 3227, 4627 -> 6170). Strict decoding above already implies
+  // this, but assert it explicitly so a noncanonical representation cannot be
+  // mistaken for a Table 1-sized signature. No whole-token ceiling is imposed.
+  const expectedChars = Math.ceil((spec.akp?.sigBytes ?? 0) * 4 / 3);
+  if (spec.akp !== undefined && parts[2]!.length !== expectedChars) {
+    fail(`signature verification failed (bad ML-DSA encoded signature length: got ${parts[2]!.length} characters, expected ${expectedChars})`);
   }
   for (const jwk of candidates) {
     let key: KeyObject;
