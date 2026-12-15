@@ -26,11 +26,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { interpolate } from './scenario.js';
-import { b64url, loadRsaSigningKey, loadSigningKey, signEs256, signRs256 } from './signing-key.js';
+import { b64url, loadMlDsaSigningKey, loadRsaSigningKey, loadSigningKey, signEs256, signMlDsa, signRs256 } from './signing-key.js';
 import type { HelperContext } from './runner.js';
 
 const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'jti', 'iat'] as const;
-const TAMPER = ['bad_sig', 'alg_none'] as const;
+const TAMPER = ['bad_sig', 'alg_none', 'wrong_sig_length'] as const;
+const KEY_KTYS = ['EC', 'RSA', 'AKP'] as const;
+const ML_DSA_ALGS = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const;
 
 function str(context: HelperContext, name: string): string | undefined {
   const value = context.with[name];
@@ -52,17 +54,27 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
 
   const kid = str(context, 'kid') ?? 'client-assertion';
   const keyKty = with_.key_kty ?? 'EC';
-  if (keyKty !== 'EC' && keyKty !== 'RSA') throw new Error('client-assertion: with.key_kty must be EC or RSA');
+  if (!(KEY_KTYS as readonly unknown[]).includes(keyKty)) {
+    throw new Error(`client-assertion: with.key_kty must be one of ${KEY_KTYS.join(', ')}`);
+  }
+  // For an AKP key the signing alg must be an ML-DSA alg (default ML-DSA-65);
+  // the header alg and the published JWK alg are the same value.
+  const alg = str(context, 'alg') ?? (keyKty === 'AKP' ? 'ML-DSA-65' : 'ES256');
+  if (keyKty === 'AKP' && !(ML_DSA_ALGS as readonly string[]).includes(alg)) {
+    throw new Error(`client-assertion: with.alg for key_kty AKP must be one of ${ML_DSA_ALGS.join(', ')}`);
+  }
   const { privateKey, publicJwk } = keyKty === 'RSA'
     ? loadRsaSigningKey(context.scope, kid)
-    : loadSigningKey(context.scope, kid);
+    : keyKty === 'AKP'
+      ? loadMlDsaSigningKey(context.scope, kid, alg as 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87')
+      : loadSigningKey(context.scope, kid);
 
   const exp = with_.exp;
   if (exp !== undefined && (typeof exp !== 'number' || !Number.isFinite(exp))) {
     throw new Error('client-assertion: with.exp must be a number (seconds from now)');
   }
 
-  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'JWT', alg: str(context, 'alg') ?? 'ES256', jwk: publicJwk };
+  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'JWT', alg, jwk: publicJwk };
   const claims: Record<string, unknown> = {
     iss: str(context, 'iss'),
     sub: str(context, 'sub'),
@@ -74,7 +86,11 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
   for (const name of omit as string[]) delete claims[name];
 
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(claims))}`;
-  let signature = keyKty === 'RSA' ? signRs256(privateKey, signingInput) : signEs256(privateKey, signingInput);
+  let signature = keyKty === 'RSA'
+    ? signRs256(privateKey, signingInput)
+    : keyKty === 'AKP'
+      ? signMlDsa(privateKey, signingInput)
+      : signEs256(privateKey, signingInput);
   if (tamper === 'alg_none') {
     header.alg = 'none';
     delete header.jwk;
@@ -82,6 +98,13 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
     return { status: 200, headers: {}, body: { assertion: `${noneInput}.`, kid, jwk: publicJwk } };
   }
   if (tamper === 'bad_sig') signature = signature.startsWith('A') ? `B${signature.slice(1)}` : `A${signature.slice(1)}`;
+  if (tamper === 'wrong_sig_length') {
+    // Decode the signature, drop 16 decoded bytes (keeping at least one), and
+    // re-encode: a sig that is structurally mis-sized fails the verify-jws
+    // Table 1 length check on any key type.
+    const raw = Buffer.from(signature, 'base64url');
+    signature = raw.subarray(0, Math.max(1, raw.length - 16)).toString('base64url');
+  }
 
   return { status: 200, headers: {}, body: { assertion: `${signingInput}.${signature}`, kid, jwk: publicJwk } };
 }

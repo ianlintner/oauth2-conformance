@@ -89,6 +89,43 @@ test('omit drops a named claim', async () => {
   assert.equal(a.payload.jti, undefined);
 });
 
+test('an AKP (ML-DSA) client assertion signs with ML-DSA and publishes an AKP public JWK', async () => {
+  const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP' });
+  assert.equal(a.header.alg, 'ML-DSA-65');
+  assert.equal(a.jwk.kty, 'AKP');
+  assert.deepEqual(Object.keys(a.jwk), ['kty', 'alg', 'pub'], 'public JWK is a strict {kty,alg,pub} subset');
+  assert.equal(a.jwk.alg, 'ML-DSA-65');
+  assert.equal((a.jwk as Record<string, unknown>).priv, undefined, 'no private key material');
+  assert.equal((a.jwk as Record<string, unknown>).d, undefined);
+  // The ML-DSA-65 signature is exactly 3309 raw bytes (RFC 9964 Table 1).
+  assert.equal(Buffer.from(a.assertion.split('.')[2]!, 'base64url').length, 3309);
+});
+
+test('an AKP assertion requires an ML-DSA alg (defaults to ML-DSA-65)', async () => {
+  await assert.rejects(
+    clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', key_kty: 'AKP', alg: 'ES256' })),
+    /with\.alg for key_kty AKP must be one of/,
+  );
+  const a = await assertionOf({ iss: 'c', sub: 'c', aud: 'u', key_kty: 'AKP', alg: 'ML-DSA-44' });
+  assert.equal(a.header.alg, 'ML-DSA-44');
+  assert.equal(a.jwk.alg, 'ML-DSA-44');
+});
+
+test('tamper: wrong_sig_length truncates the signature and fails verify-jws on any key type', async () => {
+  for (const key_kty of ['EC', 'AKP']) {
+    const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty, tamper: 'wrong_sig_length' });
+    const [h, pl, sig] = a.assertion.split('.');
+    const raw = Buffer.from(sig!, 'base64url');
+    const expectedFull = key_kty === 'AKP' ? 3309 : 64; // ES256 (IEEE P-1363) is 64 bytes
+    assert.ok(raw.length < expectedFull, `wrong_sig_length must shorten the ${key_kty} signature (got ${raw.length})`);
+    assert.ok(raw.length >= 1, 'at least one byte remains');
+    // A shortened signature must not verify against the published public key.
+    const key = createPublicKey({ key: a.jwk as never, format: 'jwk' });
+    const alg = a.header.alg as string;
+    assert.equal(verify(alg === 'ML-DSA-65' ? null : 'sha256', Buffer.from(`${h}.${pl}`), alg === 'ML-DSA-65' ? key : { key, dsaEncoding: 'ieee-p1363' as const }, raw), false);
+  }
+});
+
 test('rejects unknown tamper and omit entries', async () => {
   await assert.rejects(clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', tamper: 'nope' })), /tamper/);
   await assert.rejects(clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', omit: ['nope'] })), /omit/);

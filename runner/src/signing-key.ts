@@ -15,9 +15,15 @@
 import { createPrivateKey, generateKeyPairSync, sign, type KeyObject, webcrypto } from 'node:crypto';
 
 export interface SigningKey {
-  /** ES256 private key (never returned in helper output). */
+  /**
+   * Signing private key (member name varies per key family: ES256 / RSA /
+   * ML-DSA). Never returned in helper output.
+   */
   privateKey: KeyObject;
-  /** Public JWK subset safe to publish: kty/crv/x/y only. */
+  /**
+   * Public JWK subset safe to publish. For EC: kty/crv/x/y only. For RSA:
+   * kty/n/e only. For AKP (ML-DSA): kty/alg/pub only, never priv/d.
+   */
   publicJwk: Record<string, string>;
 }
 
@@ -71,4 +77,37 @@ export function loadRsaSigningKey(scope: Map<string, string>, kid: string): Sign
 /** Sign a signing input with the given RSA private key (RS256). */
 export function signRs256(privateKey: KeyObject, signingInput: string): string {
   return b64url(sign('sha256', Buffer.from(signingInput), { key: privateKey }));
+}
+
+/**
+ * Load (or create) an ML-DSA test key for a named slot. Key material is
+ * ephemeral and runner-side only; the public JWK subset is returned for the
+ * helper body, strictly as `{ kty: 'AKP', alg, pub }` (RFC 9964: the `priv`
+ * seed MUST NOT appear in a public key).
+ */
+export function loadMlDsaSigningKey(
+  scope: Map<string, string>,
+  kid: string,
+  alg: 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87' = 'ML-DSA-65',
+): SigningKey {
+  const slot = `__mldsa_signing_key:${alg}:${kid}`;
+  let stored = scope.get(slot);
+  if (stored === undefined) {
+    const { privateKey } = generateKeyPairSync(alg.toLowerCase() as 'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87');
+    stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
+    scope.set(slot, stored);
+  }
+  const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey & { pub?: string };
+  const privateKey = createPrivateKey({ key: privateJwk, format: 'jwk' });
+  return {
+    privateKey,
+    // The public JWK is a strict {kty, alg, pub} subset: `priv` (the FIPS 204
+    // seed) is private key material and must never be published.
+    publicJwk: { kty: 'AKP', alg, pub: privateJwk.pub ?? '' },
+  };
+}
+
+/** Sign a signing input with the given ML-DSA private key (`sign(null, ...)`). */
+export function signMlDsa(privateKey: KeyObject, signingInput: string): string {
+  return b64url(sign(null, Buffer.from(signingInput), privateKey));
 }

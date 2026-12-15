@@ -57,6 +57,40 @@ async function scenarioDir(): Promise<string> {
   return path.join(dir, 'scenarios');
 }
 
+async function twoScenarioDir(): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'conf2-'));
+  await mkdir(path.join(dir, 'scenarios'), { recursive: true });
+  await writeFile(
+    path.join(dir, 'scenarios', 'only.yaml'),
+    [
+      'id: selftest.pq-default',
+      'requirements: [PQ-DEFAULT-local-policy-server-created]',
+      'profile: pqc',
+      'status: stable',
+      'steps:',
+      '  - id: probe',
+      '    request: { method: GET, path: /health }',
+      '    expect: { status: 200 }',
+      '',
+    ].join('\n'),
+  );
+  await writeFile(
+    path.join(dir, 'scenarios', 'other.yaml'),
+    [
+      'id: selftest.other',
+      'requirements: [OTHER-requirement-id]',
+      'profile: pqc',
+      'status: stable',
+      'steps:',
+      '  - id: probe',
+      '    request: { method: GET, path: /health }',
+      '    expect: { status: 200 }',
+      '',
+    ].join('\n'),
+  );
+  return path.join(dir, 'scenarios');
+}
+
 test('CLI exits 0 when the SUT matches the scenario (known match)', async () => {
   const { server, url } = await listen(401, { error: 'invalid_client' });
   try {
@@ -93,6 +127,34 @@ test('CLI validate passes on the repository data files', async () => {
 test('CLI usage error exits 2', async () => {
   const result = await cli(['bogus']);
   assert.equal(result.code, 2);
+});
+
+test('CLI --only selects exactly the named requirement scenarios', async () => {
+  const { server, url } = await listen(200, {});
+  try {
+    const scenarios = await twoScenarioDir();
+    // No --only: both scenarios run.
+    const all = await cli(['run', '--base-url', url, '--scenarios', scenarios]);
+    assert.equal(all.code, 0, all.stdout + all.stderr);
+    assert.match(all.stdout, /PASS selftest\.pq-default/);
+    assert.match(all.stdout, /PASS selftest\.other/);
+
+    // --only selects exactly the PQ-DEFAULT requirement scenario.
+    const pq = await cli(['run', '--base-url', url, '--scenarios', scenarios, '--only', 'PQ-DEFAULT-local-policy-server-created']);
+    assert.equal(pq.code, 0, pq.stdout + pq.stderr);
+    assert.match(pq.stdout, /PASS selftest\.pq-default/);
+    assert.doesNotMatch(pq.stdout, /selftest\.other/, 'an unselected scenario must not run');
+    const executed = (pq.stdout.match(/executed=(\d+)/) ?? [])[1];
+    assert.equal(executed, '1', 'exactly one scenario executes under --only');
+
+    // An unknown requirement id selects nothing: exit 1 (no stable scenario
+    // executed is not conformance evidence), but no crash.
+    const unknown = await cli(['run', '--base-url', url, '--scenarios', scenarios, '--only', 'NOPE-not-a-requirement']);
+    assert.equal(unknown.code, 1);
+    assert.match(unknown.stdout, /executed=0/);
+  } finally {
+    server.close();
+  }
 });
 
 test('CLI status --check passes on the checked-in docs/STATUS.md', async () => {

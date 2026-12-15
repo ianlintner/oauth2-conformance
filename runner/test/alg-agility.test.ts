@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormatsModule from 'ajv-formats';
 import { parse as parseYaml } from 'yaml';
-import { algJwksProblems, checkAlgJwks, jwkAlgConsistent, keyCompatibleWithAlg, ASYMMETRIC_ALGS } from '../src/alg-agility.js';
+import { algJwksProblems, checkAlgJwks, jwkAlgConsistent, keyCompatibleWithAlg, ASYMMETRIC_ALGS, AKP_PUB_BYTES, ML_DSA_ALGS } from '../src/alg-agility.js';
 import { clientAssertion } from '../src/client-assertion.js';
 import { decodeJwtSegments } from '../src/jwt.js';
 import { parseSutConfig } from '../src/sut-runtime.js';
@@ -33,22 +33,26 @@ function keyJwk(alg: string): Record<string, unknown> {
     const { publicKey } = generateKeyPairSync('ec', { namedCurve: curve });
     return { ...publicKey.export({ format: 'jwk' }), kid: `k-${alg}`, alg, use: 'sig' } as Record<string, unknown>;
   }
+  if (alg.startsWith('ML-DSA-')) {
+    const { publicKey } = generateKeyPairSync(alg.toLowerCase() as 'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87');
+    return { ...publicKey.export({ format: 'jwk' }), kid: `k-${alg}`, use: 'sig' } as Record<string, unknown>;
+  }
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   return { ...publicKey.export({ format: 'jwk' }), kid: `k-${alg}`, alg, use: 'sig' } as Record<string, unknown>;
 }
 
 const jwks = { keys: ASYMMETRIC_ALGS.map((alg) => keyJwk(alg)) };
 const metadata = {
-  id_token_signing_alg_values_supported: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA'],
+  id_token_signing_alg_values_supported: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
   introspection_signing_alg_values_supported: ['RS256', 'PS256'],
 };
 
-function helperCtx(withArgs: Record<string, unknown>, configured = true, scope = new Map<string, string>()): HelperContext {
+function helperCtx(withArgs: Record<string, unknown>, configured = true, scope = new Map<string, string>(), pqDefault = false): HelperContext {
   return {
     with: withArgs,
     scope,
     send: async () => ({ status: 0, headers: {} }),
-    ...(configured ? { sut: { algAgility: {} } } : {}),
+    ...(configured ? { sut: { algAgility: {}, ...(pqDefault ? { pqDefault: {} } : {}) } } : {}),
   } as unknown as HelperContext;
 }
 
@@ -97,17 +101,66 @@ test('a JWK missing for an advertised alg fails; unconfigured harness capability
   await assert.rejects(checkAlgJwks(helperCtx({ metadata: '{{unbound}}', jwks })), /unbound variable/);
 });
 
-test('require_pq_default is rejected, not ignored, until C-PQ Ticket 2', async () => {
+test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metadata, and without an AKP ML-DSA-65 JWKS key', async () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' } as Record<string, unknown>;
+  const pqMetadata = {
+    id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'],
+    introspection_signing_alg_values_supported: [...metadata.introspection_signing_alg_values_supported, 'ML-DSA-65'],
+  };
+  const pqJwks = { keys: [...jwks.keys, akp] };
+  // Missing sutConfig.pqDefault throws before anything else.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: true })),
-    /require_pq_default is not implemented yet/,
+    checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: true })),
+    /pq-default is not configured \(set sutConfig\.pqDefault\)/,
   );
-  // A non-boolean value (e.g. the string "true") must fail closed too, never
-  // be silently ignored: an unsupported option passing vacuously is the bug.
+  // A non-boolean value must fail closed too, never be silently ignored.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: 'true' })),
-    /require_pq_default is not implemented yet/,
+    checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: 'true' }, true, new Map(), true)),
+    /require_pq_default must be boolean true/,
   );
+  // Metadata that fails to advertise ML-DSA-65 (and, when present, the
+  // introspection list too) fails.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata, jwks: pqJwks, require_pq_default: true }, true, new Map(), true)),
+    /ML-DSA-65 to be advertised/,
+  );
+  const noIntrospection = { id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'] };
+  // JWKS without an AKP ML-DSA-65 key fails.
+  const classicalOnlyJwks = { keys: jwks.keys.filter((key) => key.kty !== 'AKP') };
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: classicalOnlyJwks, require_pq_default: true }, true, new Map(), true)),
+    /AKP ML-DSA-65 key in the JWKS/,
+  );
+  // The good case passes (and the AKP key is also checked as consistent).
+  const goodJwks = { keys: [...jwks.keys, akp] };
+  const result = await checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: goodJwks, require_pq_default: true }, true, new Map(), true));
+  assert.equal(result.status, 200);
+});
+
+test('jwkAlgConsistent rejects AKP keys missing alg/pub, with wrong pub length, or carrying priv', () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const good = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  assert.equal(jwkAlgConsistent(good), true, 'a well-formed AKP key is consistent');
+  // AKP requires alg (RFC 9964: `alg` is REQUIRED).
+  assert.equal(jwkAlgConsistent({ ...good, alg: undefined }), false, 'AKP key missing alg fails');
+  // AKP requires pub.
+  assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'ML-DSA-65' }), false, 'AKP key missing pub fails');
+  // Wrong pub length (a truncated pub) fails.
+  assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'ML-DSA-65', pub: (good.pub as string).slice(0, 16) }), false, 'wrong pub length fails');
+  // Carrying priv fails (RFC 9964: priv MUST NOT appear in a public key).
+  assert.equal(jwkAlgConsistent({ ...good, priv: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }), false, 'priv in a public AKP key fails');
+  assert.equal(jwkAlgConsistent({ ...good, d: 'x' }), false, 'd in a public AKP key fails');
+  // An AKP key whose alg is a non-ML-DSA/JWS value fails.
+  assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'RS256', pub: good.pub }), false, 'AKP key with a non-ML-DSA alg fails');
+});
+
+test('ML-DSA algs and AKP pub byte sizes match RFC 9964 Table 1', () => {
+  assert.deepEqual([...ML_DSA_ALGS], ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
+  assert.equal(AKP_PUB_BYTES['ML-DSA-44'], 1312);
+  assert.equal(AKP_PUB_BYTES['ML-DSA-65'], 1952);
+  assert.equal(AKP_PUB_BYTES['ML-DSA-87'], 2592);
+  assert.ok(ASYMMETRIC_ALGS.includes('ML-DSA-65'));
 });
 
 test('client-assertion with key_kty RSA signs with RSA while the header says ES256', async () => {
@@ -234,9 +287,13 @@ test('seed schema rejects private key material (priv / d) in a client public JWK
   assert.equal(valid(pqc), true, 'the checked-in seed-pqc.yaml fixture stays schema-valid');
 });
 
-test('sut-config algAgility is optional, rejects unknown keys, and needs no companion values', async () => {
+test('sut-config algAgility/pqDefault are optional, reject unknown keys, and need no companion values', async () => {
   assert.deepEqual(await parseSutConfig('{}', '/tmp'), {});
   assert.deepEqual((await parseSutConfig('algAgility: {}', '/tmp')).algAgility, {});
   await assert.rejects(parseSutConfig('algAgility: { path: /x }', '/tmp'), /algAgility: unknown key/);
   await assert.rejects(parseSutConfig('algAgility: 7', '/tmp'), /algAgility must be an object/);
+  assert.deepEqual((await parseSutConfig('pqDefault: {}', '/tmp')).pqDefault, {});
+  await assert.rejects(parseSutConfig('pqDefault: { path: /x }', '/tmp'), /pqDefault: unknown key/);
+  await assert.rejects(parseSutConfig('pqDefault: 7', '/tmp'), /pqDefault must be an object/);
+  assert.deepEqual(await parseSutConfig('algAgility: {}\npqDefault: {}', '/tmp'), { algAgility: {}, pqDefault: {} });
 });

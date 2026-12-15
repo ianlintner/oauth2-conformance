@@ -17,10 +17,17 @@ import { base64urlDecode } from './jwt.js';
 import type { HelperContext } from './runner.js';
 import { interpolate } from './scenario.js';
 
-const DEFAULT_ALGS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA'];
+const DEFAULT_ALGS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
 const DEFAULT_TYP = 'token-introspection+jwt';
 
-interface AlgSpec { kty: string; hash: string | null; padding?: 'pss'; ec?: { crv: string; size: number } }
+interface AlgSpec {
+  kty: string;
+  hash: string | null;
+  padding?: 'pss';
+  ec?: { crv: string; size: number };
+  /** RFC 9964 ML-DSA: fixed encoded pub/sig sizes (Table 1). */
+  akp?: { pubBytes: number; sigBytes: number };
+}
 
 const ALGS: Record<string, AlgSpec> = {
   RS256: { kty: 'RSA', hash: 'sha256' }, RS384: { kty: 'RSA', hash: 'sha384' }, RS512: { kty: 'RSA', hash: 'sha512' },
@@ -29,6 +36,9 @@ const ALGS: Record<string, AlgSpec> = {
   ES384: { kty: 'EC', hash: 'sha384', ec: { crv: 'P-384', size: 96 } },
   ES512: { kty: 'EC', hash: 'sha512', ec: { crv: 'P-521', size: 132 } },
   EdDSA: { kty: 'OKP', hash: null },
+  'ML-DSA-44': { kty: 'AKP', hash: null, akp: { pubBytes: 1312, sigBytes: 2420 } },
+  'ML-DSA-65': { kty: 'AKP', hash: null, akp: { pubBytes: 1952, sigBytes: 3309 } },
+  'ML-DSA-87': { kty: 'AKP', hash: null, akp: { pubBytes: 2592, sigBytes: 4627 } },
 };
 
 function fail(message: string): never {
@@ -76,6 +86,13 @@ function compatible(jwk: Record<string, unknown>, alg: string, spec: AlgSpec): b
   if (jwk.use !== undefined && jwk.use !== 'sig') return false;
   if (spec.ec !== undefined && jwk.crv !== spec.ec.crv) return false;
   if (spec.kty === 'OKP' && jwk.crv !== 'Ed25519' && jwk.crv !== 'Ed448') return false;
+  if (spec.akp !== undefined) {
+    // RFC 9964: `pub` is REQUIRED, its encoded length is fixed by Table 1,
+    // and `priv`/`d` MUST NOT appear in a public key.
+    if (typeof jwk.pub !== 'string') return false;
+    if (Buffer.from(jwk.pub, 'base64url').length !== spec.akp.pubBytes) return false;
+    if (jwk.priv !== undefined || jwk.d !== undefined) return false;
+  }
   return true;
 }
 
@@ -132,6 +149,11 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`);
   const signature = Buffer.from(parts[2]!, 'base64url');
   if (spec.ec !== undefined && signature.length !== spec.ec.size) fail('signature verification failed (bad ECDSA signature length)');
+  // RFC 9964 §7.3: an ML-DSA signature is exactly the Table 1 length; a
+  // truncated (or otherwise mis-sized) signature is rejected before verify.
+  if (spec.akp !== undefined && signature.length !== spec.akp.sigBytes) {
+    fail(`signature verification failed (bad ML-DSA signature length: got ${signature.length} bytes, expected ${spec.akp.sigBytes})`);
+  }
   for (const jwk of candidates) {
     let key: KeyObject;
     try {

@@ -74,7 +74,7 @@ export function usage(): string {
     'oauth2-conformance <command> [options]',
     '',
     'Commands:',
-    '  run       --base-url URL --scenarios DIR [--requirements DIR] [--profile ID] [--report FILE] [--sut-config FILE]',
+    '  run       --base-url URL --scenarios DIR [--requirements DIR] [--profile ID] [--only REQUIREMENT[,REQUIREMENT]] [--report FILE] [--sut-config FILE]',
     '  validate  --scenarios DIR [--requirements DIR] [--profiles DIR]',
     '  validate-schemas  [--root DIR]   JSON Schema 2020-12 check of every data file',
     '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--min PERCENT] [--json]',
@@ -228,6 +228,9 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
       implementation: stringFlag(flags, 'implementation', 'system-under-test'),
       contract: contractRef.value,
       ...(flags.profile !== undefined ? { profile: stringFlag(flags, 'profile') } : {}),
+      ...(flags.only !== undefined
+        ? { only: stringFlag(flags, 'only').split(',').map((entry) => entry.trim()).filter((entry) => entry !== '') }
+        : {}),
       helpers: {
         'login-and-authorize': loginAndAuthorize,
         'logout': logout,
