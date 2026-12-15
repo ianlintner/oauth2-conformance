@@ -112,12 +112,31 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const requested = (expected as { $hasKeyType: string | string[] }).$hasKeyType;
     const accepted = Array.isArray(requested) ? requested : [requested];
     const keys = Array.isArray(actual) ? actual : (actual && typeof actual === 'object' ? (actual as { keys?: unknown }).keys : undefined);
+    // Summarize the JWK set by key type and count rather than echoing the raw
+    // JWKs: a full JWK dump in a failure report can carry synthetic key
+    // material (including a private-material sentinel in a fixture), which must
+    // not be printed or serialized by the CLI report. Key-type/count is enough
+    // to diagnose a missing requested kty without leaking key bytes.
+    const summarize = (set: unknown): string => {
+      if (!Array.isArray(set)) return '<no JWK set>';
+      if (set.length === 0) return '<empty JWK set>';
+      const counts = new Map<string, number>();
+      for (const key of set) {
+        // Use a fixed placeholder for non-string kty values: a malformed JWK
+        // whose `kty` is `{"toString":null}` (or any non-string) must not throw
+        // while summarizing, and must not leak unexpected material.
+        const raw = key !== null && typeof key === 'object' ? (key as { kty?: unknown }).kty : undefined;
+        const kty = typeof raw === 'string' && raw !== '' ? raw : '<non-string kty>';
+        counts.set(kty, (counts.get(kty) ?? 0) + 1);
+      }
+      return Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([kty, n]) => `${kty} x${n}`).join(', ');
+    };
     if (!Array.isArray(keys) || keys.length === 0) {
-      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual, reason: 'missing JWK set' });
+      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual: summarize(keys), reason: 'missing JWK set' });
       return;
     }
     if (!keys.some((key) => key !== null && typeof key === 'object' && accepted.includes((key as { kty?: unknown }).kty as string))) {
-      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual: keys, reason: `no JWK with kty ${accepted.join(' or ')}` });
+      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual: summarize(keys), reason: `no JWK with kty ${accepted.join(' or ')}` });
     }
     return;
   }
