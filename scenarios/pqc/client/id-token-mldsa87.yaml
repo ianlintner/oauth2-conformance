@@ -1,0 +1,103 @@
+id: pqc.client.id-token-mldsa87
+title: "An ID token for an ML-DSA-87-pinned client has alg ML-DSA-87, resolves its kid, and verifies under the published AKP key"
+requirements: [PQ-CLIENT-id-token-signed-response-alg-ml-dsa]
+profile: pqc
+status: draft
+note: |
+  Local pqc-profile draft (RFC 9964 registers ML-DSA-44/65/87 as Optional,
+  never a MUST). OIDC Registration 1.0 section 2 defines
+  id_token_signed_response_alg as the "JWS alg algorithm REQUIRED for signing
+  the ID Token issued to this Client". Prerequisites: SUT started with
+  examples/seed-pqc.yaml; client-mldsa87 pins ML-DSA-87 (the CNSA 2.0 level-5
+  option from the owner's 2026-12-07 policy) and test-mldsa87 is its AKP key.
+  `pqc` is a conformance profile id, not an advertised capability; this
+  scenario needs no harness --sut-config -- verify-jws reads the public JWKS
+  directly and never calls check-alg-jwks. Together with the ML-DSA-65 client
+  scenario this proves per-client selection. The exchange carries a nonce and
+  asserts returned state plus the intended audience, issuer and nonce in the
+  ID token payload (OIDC Core 3.1.3.7/3.1.3.9), so another audience's token or
+  a mismatched exchange cannot pass. The audience is matched on the ORIGINAL
+  decoded payload via `source: jwt.<var>.payload` with an exact anchored
+  `$regex` (^client-mldsa87$), never a `$includes` substring: a scalar
+  `client-mldsa87-other` or a serialized array string is rejected, while the
+  exact scalar or an array containing it is accepted. The signing kid's
+  nonemptiness is asserted on the verify-jws RESULT (kid: $nonempty), not on an
+  assert-step capture — the assert path numeric-coerces a numeric-looking
+  string kid ("123") and would wrongly reject it, while verify-jws returns the
+  kid as a literal string; an empty kid cannot resolve to a published JWK and
+  fails require_kid. verify-jws restricted to algs: [ML-DSA-87], expected_typ:
+  JWT
+  and require_kid: true enforces the RFC 9964 Table 1 4627-byte signature /
+  2592-byte public key and resolves the header kid against the published JWKS.
+  No port loads this seed or signs ML-DSA ID tokens yet (R-PQ/T-PQ/G-PQ work),
+  so it stays draft.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        issuer: { $nonempty: true }
+        id_token_signing_alg_values_supported: { $contains: ML-DSA-87 }
+    capture:
+      issuer: body.issuer
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-mldsa87
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-client-mldsa87
+        nonce: n-pqc-client-mldsa87
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect: { query: { state: s-pqc-client-mldsa87 } }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LW1sZHNhODc6dGVzdC1vbmx5LW1sZHNhODctc2VjcmV0" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt: body.id_token
+      id_alg: jwt.idt.header.alg
+  - id: alg-is-mldsa87
+    assert:
+      json:
+        id_alg: ML-DSA-87
+  - id: claims-match
+    # Assert on the ORIGINAL decoded JWT payload, not a JSON-round-tripped
+    # capture; the anchored $regex requires the client_id itself (OIDC Core
+    # 3.1.3.7) and rejects `client-mldsa87-other` or a serialized array string.
+    source: jwt.idt.payload
+    assert:
+      json:
+        aud: { $regex: '^client-mldsa87$' }
+        iss: "{{issuer}}"
+        nonce: n-pqc-client-mldsa87
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ML-DSA-87]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-87, kid: { $nonempty: true } } }

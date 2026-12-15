@@ -1,0 +1,158 @@
+id: pqc.client.classical-pin-es384
+title: "A client pinned to ES384 receives an ES384 ID token while the AKP key stays published"
+requirements: [PQ-FALLBACK-classical-published-and-selectable]
+profile: pqc
+status: draft
+note: |
+  Local PQ policy (owner decision 2026-12-07, D-ALG-2 per-client selection):
+  "clients that cannot verify ML-DSA pick classical via
+  id_token_signed_response_alg" and the classical fallback key is always
+  published alongside the AKP key. This SHOULD in the optional pqc profile is
+  never attributed to an RFC. Prerequisites: SUT started with
+  examples/seed-pqc.yaml (client-es384-pq pins ES384; test-mldsa65/test-mldsa87
+  are AKP keys; test-es384 is the EC key). `pqc` is a profile id, not a capability. The post-issuance JWKS is
+  checked so BOTH a shape-valid AKP key AND a *usable* keyed classical ES384
+  (or >=3072-bit RSA) fallback must be published at the same time: discovery
+  asserts ML-DSA-65 is advertised (id_token_signing_alg_values_supported
+  contains ML-DSA-65) and check-alg-jwks (require_classical_fallback: true)
+  then requires (a) a keyed AKP JWK for that advertised ML-DSA-65 alg and (b) a
+  keyed ES384/P-384 EC key or >=3072-bit RSA key in the SAME captured JWKS.
+  The `$hasKeyType` matcher's `[AKP, EC]` form is an OR (compare.ts:111-140) —
+  it passes on AKP-only or EC-only — so it is NOT used (compare
+  scenarios/pqc/jwks/classical-fallback-published.yaml); instead the AKP key is
+  asserted independently with `$hasKeyType: [AKP]` and the classical fallback
+  by require_classical_fallback. This helper does require harness --sut-config
+  algAgility: {} and fails closed without it. The `metadata` fed to
+  check-alg-jwks is captured from the discovery response that ALSO asserts
+  ML-DSA-65 is advertised, so the same captured metadata+JWKS snapshot must
+  carry both the AKP key and the classical key: alternating discovery/JWKS
+  responses (one advertising ES384, another ML-DSA-65; one serving EC, another
+  AKP) cannot pass. The audience is matched on the
+  ORIGINAL decoded payload with an exact anchored `$regex` (^client-es384-pq$),
+  never a `$includes` substring. The signing kid's nonemptiness is asserted on
+  the verify-jws RESULT (kid: $nonempty), not on an assert-step capture — the
+  assert path numeric-coerces a numeric-looking string kid ("123") and would
+  wrongly reject it, while verify-jws returns the kid as a literal string.
+  verify-jws resolves the issued token's kid against that JWKS after issuance,
+  and the exchange binds audience, issuer, state and nonce, so a token for
+  another client or a key removed at issuance cannot pass. No port loads this
+  seed or exposes the alg-agility helper surface yet (R-PQ/T-PQ/G-PQ work), so
+  it stays draft.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        issuer: { $nonempty: true }
+        id_token_signing_alg_values_supported: { $contains: ES384 }
+    capture:
+      issuer: body.issuer
+  - id: discovery-advertises-mldsa65
+    # The classical fallback (PQ-FALLBACK) only has meaning beside a
+    # post-quantum key: assert ML-DSA-65 is advertised and CAPTURE the metadata
+    # from THIS response (the one that carries ML-DSA-65) so check-alg-jwks
+    # below must find a keyed AKP JWK in the SAME captured metadata + JWKS
+    # snapshot. Capturing metadata from the ES384-only discovery response would
+    # let alternating discovery responses (one advertising ES384, another
+    # ML-DSA-65) pass without ever publishing AKP and classical together.
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        id_token_signing_alg_values_supported: { $contains: ML-DSA-65 }
+    capture:
+      metadata: text.body
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384-pq
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-classical-pin-es384
+        nonce: n-pqc-classical-pin-es384
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+      redirect: { query: { state: s-pqc-classical-pin-es384 } }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0LXBxOnRlc3Qtb25seS1lczM4NC1wcS1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt: body.id_token
+      id_alg: jwt.idt.header.alg
+  - id: alg-is-es384
+    assert:
+      json:
+        id_alg: ES384
+  - id: claims-match
+    # Assert on the ORIGINAL decoded JWT payload; the anchored $regex requires
+    # the client_id itself (OIDC Core 3.1.3.7) and rejects `client-es384-pq-other`
+    # or a serialized array string, while accepting the exact scalar or an
+    # array containing it.
+    source: jwt.idt.payload
+    assert:
+      json:
+        aud: { $regex: '^client-es384-pq$' }
+        iss: "{{issuer}}"
+        nonce: n-pqc-classical-pin-es384
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: { $nonempty: true } } }
+  - id: jwks-after-issuance
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { keys: { $nonempty: true } } }
+    capture:
+      jwks_text: text.body
+  - id: jwks-has-pq-and-classical-key-types
+    # $hasKeyType: [AKP, EC] is an OR (compare.ts:111-140): it passes on
+    # AKP-only or EC-only. Assert the AKP key independently here; the usable
+    # classical fallback material is enforced by usable-pq-and-classical-keys-
+    # together (require_classical_fallback), which needs ML-DSA-65 advertised
+    # (asserted in discovery-advertises-mldsa65) to force a keyed AKP JWK.
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { $hasKeyType: [AKP] } }
+  - id: jwks-has-classical-key-type
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { $hasKeyType: [EC] } }
+  - id: usable-pq-and-classical-keys-together
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks_text}}"
+      algs: [id_token_signing_alg_values_supported]
+      require_classical_fallback: true
+    expect: { status: 200, json: { checked: true } }
