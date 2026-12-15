@@ -26,6 +26,17 @@ import { decodeJwtSegments, fieldAt } from './jwt.js';
 /** Upper bound on a `$regex` pattern length, after `{{var}}` substitution. */
 const MAX_REGEX_LENGTH = 512;
 
+/**
+ * `actual` value recorded for a failed `$absent` matcher. `$absent` asserts a
+ * secret/credential/private-key member is NOT published, so when it is present
+ * the present value is the very material the check exists to keep private and
+ * must never be echoed into a diff. A diff with `expected: '$absent'` whose
+ * `actual` is anything else was produced by an older runner that predates the
+ * redaction; ingestion (refresh-ports) rejects such a diff rather than commit
+ * the secret, and this constant is the single source of the marker string.
+ */
+export const ABSENT_REDACTED = '<redacted: forbidden member present>';
+
 /** A `{{name}}` reference (same grammar as `scenario.ts` `VAR_PATTERN`). */
 const VAR_REF = /\{\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}\}/g;
 
@@ -298,7 +309,7 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
           // exists to keep private, so it must never be echoed into the diff
           // (`diff.actual` flows into the committed conformance report and the
           // docs/ports snapshot). Record only that a forbidden member was present.
-          diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: '$absent', actual: '<redacted: forbidden member present>', reason: 'unexpected field present' });
+          diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: '$absent', actual: ABSENT_REDACTED, reason: 'unexpected field present' });
         }
         continue;
       }

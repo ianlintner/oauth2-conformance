@@ -15,7 +15,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { captureValue, compareResponse, type ActualResponse } from '../src/compare.js';
+import { captureValue, compareResponse, ABSENT_REDACTED, type ActualResponse } from '../src/compare.js';
 
 const runnerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -147,7 +147,7 @@ test('$absent diff redacts the present value so a secret never reaches a committ
     assert.notEqual(diff.actual, 'private-key-material');
   }
   // The redacted marker states that a forbidden member was present, without the value.
-  assert.ok(diffs.every((diff) => diff.actual === '<redacted: forbidden member present>'));
+  assert.ok(diffs.every((diff) => diff.actual === ABSENT_REDACTED));
 });
 
 test('expect.json interpolates {{var}} string leaves against the capture scope', () => {

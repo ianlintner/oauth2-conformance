@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile, readdir, chmod } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, chmod, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -460,6 +460,86 @@ test('refresh-ports rejects a report with a result profile that disagrees with t
   );
 
   await assert.rejects(refreshPorts({ from, root }), /report profile is "core" but a result declares profile "other"/);
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
+});
+
+test('refresh-ports rejects an unredacted $absent diff (older runner) instead of committing the secret', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  // A report whose result carries a failed `$absent` diff with the RAW value
+  // (e.g. produced by a runner pinned before the redaction): ingestion must not
+  // copy the secret verbatim into docs/reports.
+  const unredacted = {
+    ...fullReport('alpha', 'core'),
+    results: [
+      {
+        id: 'a.s1',
+        status: 'stable',
+        outcome: 'fail' as const,
+        profile: 'core',
+        diffs: [{ path: 'client_secret', expected: '$absent', actual: 'hunter2-token', reason: 'unexpected field present' }],
+      },
+    ],
+  };
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(unredacted));
+
+  await assert.rejects(refreshPorts({ from, root }), /\$absent diff whose actual value is not redacted/);
+  // Nothing was written, so the secret never reaches docs/reports.
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
+  await assert.rejects(readFile(path.join(root, 'docs', 'reports', 'alpha', 'core.json')));
+});
+
+test('refresh-ports accepts a redacted $absent diff', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  const redacted = {
+    ...fullReport('alpha', 'core'),
+    results: [
+      {
+        id: 'a.s1',
+        status: 'stable',
+        outcome: 'fail' as const,
+        profile: 'core',
+        diffs: [{ path: 'client_secret', expected: '$absent', actual: '<redacted: forbidden member present>', reason: 'unexpected field present' }],
+      },
+    ],
+  };
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(redacted));
+
+  const result = await refreshPorts({ from, root });
+  assert.deepEqual(result.updated, ['alpha']);
+  const written = await readFile(path.join(root, 'docs', 'reports', 'alpha', 'core.json'), 'utf8');
+  // The redaction marker, not the raw value, is what gets committed.
+  assert.ok(written.includes('<redacted: forbidden member present>'));
+  assert.ok(!written.includes('hunter2-token'));
+});
+
+test('refresh-ports rejects a symlinked report JSON (fail closed, never silently skip)', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  // A real report file, symlinked into reports/ under a .json name: readdir's
+  // withFileTypes reports it as neither file nor directory, so without the
+  // guard it would be silently dropped (never ingested, never flagged nested).
+  const real = path.join(repoDir, 'real-core.json');
+  await writeFile(real, JSON.stringify(fullReport('alpha', 'core')));
+  await symlink(real, path.join(repoDir, 'reports', 'core.json'));
+
+  await assert.rejects(refreshPorts({ from, root }), /unexpected symlink in report input/);
   await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
 });
 
