@@ -70,6 +70,12 @@ test('both checked-in pqc/default drafts are wired to their contract assertions'
   assert.equal(authorizeQuery?.scope, 'openid');
   const token = budget.steps.find((step) => step.request?.path === '/oauth/token');
   assert.equal(token?.request?.method, 'POST');
+  const authorizeExpect = budget.steps.find((step) => step.use === 'login-and-authorize');
+  assert.equal((authorizeExpect?.expect?.redirect as { locationPrefix?: string } | undefined)?.locationPrefix, 'https://client.example/callback');
+  const claims = budget.steps.find((step) => step.source === 'jwt.idt.payload');
+  assert.deepEqual(claims?.assert?.json?.iss, '{{issuer}}');
+  assert.deepEqual(claims?.assert?.json?.aud, { $regex: '^client-mldsa65$' });
+  assert.equal(claims?.assert?.json?.nonce, 'n-pqc-encoded-token-budget');
   const verify = budget.steps.find((step) => step.use === 'verify-jws');
   assert.deepEqual(verify?.with?.algs, ['ML-DSA-65']);
   assert.equal(verify?.with?.expected_typ, 'JWT');
@@ -114,42 +120,83 @@ test('the checked-in pq-default probe passes only against a SUT with the ML-DSA-
   assert.match(JSON.stringify(classicalOnly.results[0]?.diffs), /requires ML-DSA-65 to be advertised/);
 });
 
-test('the checked-in encoded-token-budget scenario exercises the Table 1 signature length', async () => {
+test('the checked-in encoded-token-budget scenario binds the exchange and enforces the Table 1 signature', async () => {
   const scenario = await load('encoded-token-budget.yaml');
   const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
   const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'server-mldsa65', alg: 'ML-DSA-65', use: 'sig' };
   const header = { alg: 'ML-DSA-65', typ: 'JWT', kid: akp.kid };
-  const payload = { iss: baseUrl, aud: 'client-mldsa65', nonce: 'n-pqc-encoded-token-budget' };
-  const signingInput = `${b64(JSON.stringify(header))}.${b64(JSON.stringify(payload))}`;
-  const signature = sign(null, Buffer.from(signingInput), privateKey);
-  assert.equal(signature.length, 3309, 'RFC 9964 Table 1 ML-DSA-65 signature');
-  const token = `${signingInput}.${b64(signature)}`;
-  assert.equal(token.split('.')[2]?.length, 4412, '3309 bytes in canonical base64url');
-  let misSized = false;
+  const goodPayload = { iss: baseUrl, aud: 'client-mldsa65', nonce: 'n-pqc-encoded-token-budget' };
+  // variant changes exactly one aspect of the returned token / exchange; the
+  // checked-in scenario is run unmodified in every case.
+  type Variant = 'good' | 'mis-sized' | 'whitespace-sig' | 'padded-header' | 'wrong-iss' | 'wrong-aud'
+    | 'wrong-nonce' | 'empty-payload' | 'wrong-redirect' | 'empty-code';
+  let variant: Variant = 'good';
+  const code = 'code-pqc-budget';
+  const b64header = b64(JSON.stringify(header));
+  const signingInputFor = (payload: Record<string, unknown>): string => `${b64header}.${b64(JSON.stringify(payload))}`;
+  const expectedAuthorization = new URLSearchParams({
+    response_type: 'code', client_id: 'client-mldsa65', redirect_uri: 'https://client.example/callback',
+    scope: 'openid', state: 's-pqc-encoded-token-budget', nonce: 'n-pqc-encoded-token-budget',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256',
+  });
+  const expectedTokenForm = new URLSearchParams({
+    grant_type: 'authorization_code', code, redirect_uri: 'https://client.example/callback',
+    code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
+  });
+  const seen: string[] = [];
+  const reject = (reason: string): never => { throw new Error(`fake SUT: ${reason}`); };
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
+    seen.push(`${init?.method ?? 'GET'} ${url.pathname}`);
     if (url.pathname === '/.well-known/openid-configuration') {
       return Response.json({ issuer: baseUrl, id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'] });
     }
     if (url.pathname === '/.well-known/jwks.json') return Response.json({ keys: [akp] });
     if (url.pathname === '/oauth/authorize') {
+      if (init?.method !== 'GET') reject('authorize must be GET');
+      for (const [key, value] of expectedAuthorization) {
+        if (url.searchParams.get(key) !== value) reject(`authorize ${key} mismatch: ${url.searchParams.get(key)}`);
+      }
       if (url.searchParams.has('logged_in')) {
-        return new Response(null, {
-          status: 302,
-          headers: { location: `https://client.example/callback?code=code-pqc-budget&state=${url.searchParams.get('state')}` },
-        });
+        if (!String(new Headers(init?.headers).get('cookie') ?? '').includes('sid=pqc')) reject('authorize after login lacks session cookie');
+        const location = variant === 'wrong-redirect'
+          ? `https://attacker.example/callback?code=${code}&state=${url.searchParams.get('state')}`
+          : `https://client.example/callback?code=${variant === 'empty-code' ? '' : code}&state=${url.searchParams.get('state')}`;
+        return new Response(null, { status: 302, headers: { location } });
       }
       return new Response(null, { status: 302, headers: { location: `/auth/login?next=${encodeURIComponent(url.pathname + url.search)}`, 'set-cookie': 'sid=pqc' } });
     }
     if (url.pathname === '/auth/login' && init?.method === 'POST') {
+      const form = new URLSearchParams(String(init.body));
+      if (form.get('username') !== 'alice' || form.get('password') !== 'test-only-password') reject('login credentials mismatch');
+      if (!String(new Headers(init?.headers).get('cookie') ?? '').includes('sid=pqc')) reject('login POST lacks session cookie');
       const authorize = new URL('/oauth/authorize', baseUrl);
+      for (const [key, value] of expectedAuthorization) authorize.searchParams.set(key, value);
       authorize.searchParams.set('logged_in', '1');
-      authorize.searchParams.set('state', 's-pqc-encoded-token-budget');
       return new Response(null, { status: 302, headers: { location: `${authorize.pathname}${authorize.search}`, 'set-cookie': 'sid=pqc' } });
     }
     if (url.pathname === '/oauth/token' && init?.method === 'POST') {
-      const body = misSized ? Buffer.concat([signature.subarray(0, signature.length - 16)]).toString('base64url') : b64(signature);
-      return Response.json({ id_token: `${signingInput}.${body}` });
+      const headers = new Headers(init?.headers);
+      const expectedBasic = `Basic ${Buffer.from('client-mldsa65:test-only-mldsa65-secret').toString('base64')}`;
+      if (headers.get('authorization') !== expectedBasic) reject('token request basic credentials mismatch');
+      const form = new URLSearchParams(String(init.body));
+      for (const [key, value] of expectedTokenForm) {
+        if (form.get(key) !== value) reject(`token form ${key} mismatch: ${form.get(key)}`);
+      }
+      if (variant === 'empty-code') reject('token endpoint must not be called with an empty code');
+      const payload = variant === 'wrong-iss' ? { ...goodPayload, iss: 'https://attacker.example' }
+        : variant === 'wrong-aud' ? { ...goodPayload, aud: 'client-other' }
+        : variant === 'wrong-nonce' ? { ...goodPayload, nonce: 'n-other' }
+        : variant === 'empty-payload' ? {} : goodPayload;
+      const input = signingInputFor(payload);
+      const raw = sign(null, Buffer.from(input), privateKey);
+      assert.equal(raw.length, 3309, 'RFC 9964 Table 1 ML-DSA-65 signature');
+      const sig = raw.toString('base64url');
+      const signatureSegment = variant === 'mis-sized' ? Buffer.concat([raw.subarray(0, raw.length - 16)]).toString('base64url')
+        : variant === 'whitespace-sig' ? `${sig} `
+        : sig;
+      const headerSegment = variant === 'padded-header' ? `${b64header}=` : b64header;
+      return Response.json({ id_token: `${headerSegment}.${input.split('.')[1]}.${signatureSegment}` });
     }
     return new Response('not found', { status: 404 });
   }) as typeof fetch;
@@ -159,8 +206,27 @@ test('the checked-in encoded-token-budget scenario exercises the Table 1 signatu
   });
 
   assertClean((await run()).results[0]!, 'encoded-token-budget against a real ML-DSA-65 ID token');
-  misSized = true;
-  const badSignature = await run();
-  assert.equal(badSignature.results[0]?.outcome, 'deferred');
-  assert.match(JSON.stringify(badSignature.results[0]?.diffs), /bad ML-DSA signature length: got 3293 bytes, expected 3309/);
+  assert.deepEqual(seen, ['GET /.well-known/openid-configuration', 'GET /oauth/authorize', 'POST /auth/login', 'GET /oauth/authorize', 'POST /oauth/token', 'GET /.well-known/jwks.json']);
+
+  const deferral = async (v: Variant, pattern: RegExp): Promise<void> => {
+    variant = v;
+    const result = (await run()).results[0]!;
+    assert.equal(result.outcome, 'deferred', `${v} must not pass`);
+    assert.match(JSON.stringify(result.diffs), pattern, `${v} diff`);
+  };
+  await deferral('mis-sized', /bad ML-DSA signature length: got 3293 bytes, expected 3309/);
+  await deferral('whitespace-sig', /not canonical compact serialization/);
+  await deferral('padded-header', /not canonical compact serialization/);
+  await deferral('wrong-iss', /claims-match\.iss/);
+  await deferral('wrong-aud', /claims-match\.aud/);
+  await deferral('wrong-nonce', /claims-match\.nonce/);
+  await deferral('empty-payload', /claims-match\.(iss|aud|nonce)/);
+  // A wrong callback fails the scenario's locationPrefix assertion; an empty
+  // code is rejected by the fake SUT's token-request validation before any
+  // token can be issued.
+  variant = 'wrong-redirect';
+  await deferral('wrong-redirect', /redirect\.location/);
+  variant = 'empty-code';
+  await deferral('empty-code', /token form code mismatch/);
+  variant = 'good';
 });

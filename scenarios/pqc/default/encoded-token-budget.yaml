@@ -10,10 +10,15 @@ note: |
   the normal login-and-authorize exchange for client-mldsa65 (seeded with
   examples/seed-pqc.yaml) with scope `openid`, then verifies the resulting ID
   token with `expected_typ: JWT`, `algs: [ML-DSA-65]` and `require_kid: true`.
-  The helper enforces the exact 3309 decoded signature bytes and the 1952-byte
-  AKP `pub` before verifying against the published key, so a mis-sized or
-  wrong-key signature fails rather than being recorded as a pass. It gives
-  an observable encoded-token cost (the JWT carries a 4412-character base64url
+  The helper requires canonical compact serialization: no whitespace or
+  base64 `=` padding in any segment, and exactly 4412 characters in the
+  original signature segment, in addition to the decoded 3309-byte Table 1
+  length and 1952-byte AKP `pub` check before verifying against the published
+  key. A mis-sized or noncanonical token fails rather than being recorded as
+  a pass. The ID token payload is bound to this exchange (issuer captured from
+  discovery, `aud: client-mldsa65`, and the nonce sent in the authorization
+  request), so a separately signed token cannot satisfy the size assertion.
+  It gives an observable encoded-token cost (the JWT carries a 4412-character base64url
   signature segment) but the scenario deliberately sets no byte ceiling and
   records no measured total length: `verify-jws` enforces the decoded 3309-byte
   signature and returns only `{verified, alg, kid, typ}`, so the check is on
@@ -54,7 +59,7 @@ steps:
         code_challenge_method: S256
     expect:
       status: 302
-      redirect: { query: { state: s-pqc-encoded-token-budget } }
+      redirect: { locationPrefix: "https://client.example/callback", query: { state: s-pqc-encoded-token-budget } }
     capture:
       code: redirect.query.code
   - id: token
@@ -72,6 +77,16 @@ steps:
       json: { id_token: "x" }
     capture:
       idt: body.id_token
+  - id: claims-match
+    # Bind the signed token to THIS exchange: assert the original decoded JWT
+    # payload (not a JSON-round-tripped capture), so a token minted for a
+    # different client, issuer or nonce cannot satisfy the size assertion.
+    source: jwt.idt.payload
+    assert:
+      json:
+        iss: "{{issuer}}"
+        aud: { $regex: '^client-mldsa65$' }
+        nonce: n-pqc-encoded-token-budget
   - id: verify-id-token
     use: verify-jws
     with:
