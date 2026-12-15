@@ -234,6 +234,18 @@ function referencedCapture(value: unknown): string | undefined {
   return match?.[1];
 }
 
+/**
+ * Strip trailing '/' characters from an already-validated absolute URL string
+ * for exact issuer-vs-base-URL comparison. A linear scan, not a regex, so an
+ * attacker-controlled `issuer` string cannot drive a polynomial-traversal
+ * regular expression (CodeQL: the `/\/+$/` nested-quantifier form is flagged).
+ */
+function trimTrailingSlash(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') end -= 1;
+  return value.slice(0, end);
+}
+
 export async function checkAlgJwks(context: HelperContext): Promise<ActualResponse> {
   if (context.sut?.algAgility === undefined) {
     throw new Error('check-alg-jwks: alg-agility is not configured (set sutConfig.algAgility)');
@@ -285,7 +297,7 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
     } catch {
       throw new Error('check-alg-jwks: pq-default metadata issuer (or the SUT base URL) is not an absolute URL');
     }
-    if (baseOrigin !== issuerOrigin || context.baseUrl.replace(/\/+$/, '') !== issuer.replace(/\/+$/, '')) {
+    if (baseOrigin !== issuerOrigin || trimTrailingSlash(context.baseUrl) !== trimTrailingSlash(issuer)) {
       throw new Error('check-alg-jwks: pq-default metadata issuer does not exactly match the SUT base URL (captured document is from a different SUT)');
     }
     // Require the pq-default assertions: ML-DSA-65 is advertised and an AKP
