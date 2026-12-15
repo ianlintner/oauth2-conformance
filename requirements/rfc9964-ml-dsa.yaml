@@ -1,0 +1,63 @@
+# Post-quantum signing (RFC 9964 ML-DSA) — C-PQ ticket 1.
+#
+# This is an OPTIONAL profile. RFC 9964 registers ML-DSA-44/65/87 as
+# "JOSE Implementation Requirements: Optional": no MUST below attributes the
+# algorithm choice to an RFC. RFC MUSTs quoted here are key-shape and
+# validation rules only. Local-policy entries are attributed to "Local PQ
+# policy" and are never attributed to an RFC.
+- id: PQ-JWKS-akp-key-shape
+  spec: RFC 9964
+  clause: "3 (AKP key type: alg, pub, priv); RFC 7517 4.2 (use), 4.4 (alg), 4.5 (kid)"
+  level: MUST
+  profile: pqc
+  summary: "Published AKP JWKs carry kty AKP, alg in ML-DSA-65/87 (44 only where the profile allows it), kid, use sig and pub, and never priv or d."
+  link: https://www.rfc-editor.org/rfc/rfc9964#section-3
+  notes: "RFC 9964 section 3 says of the AKP key type: \\\"alg\\\" is REQUIRED for all AKP keys; \\\"pub\\\" is REQUIRED; \\\"priv\\\" MUST NOT be present in public keys (it is the 32-byte FIPS 204 seed when present in a private key). RFC 7517 section 4.2 defines use: sig, 4.4 defines alg and 4.5 defines kid. The requirement to publish kid/use alongside a keyed JWK is local profile policy at MUST and is not an RFC MUST."
+- id: PQ-METADATA-ml-dsa-advertised-issuable
+  spec: OIDC Discovery 1.0
+  clause: "3 (id_token_signing_alg_values_supported); RFC 9701 7 (introspection_signing_alg_values_supported)"
+  level: MUST
+  profile: pqc
+  summary: "Every ML-DSA-* value advertised in id_token_signing_alg_values_supported (and introspection_signing_alg_values_supported where present) is issuable; RS256 stays advertised, and none/HS* never appear beside asymmetric algs."
+  link: https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata
+  notes: "OIDC Discovery section 3: \\\"id_token_signing_alg_values_supported — REQUIRED. JSON array containing a list of the JWS signing algorithms (alg values) supported by the OP for the ID Token to encode the Claims in a JWT. The algorithm RS256 MUST be included.\\\" RFC 9701 section 7: \\\"Authorization servers SHOULD publish the supported algorithms for signing and encrypting the JWT of an introspection response by utilizing OAuth 2.0 Authorization Server Metadata parameters\\\" and defines introspection_signing_alg_values_supported as the optional list of JWS signing algorithms supported by the introspection endpoint. The no-none/no-HS*-alongside-asymmetric correlation is local profile policy, not an RFC statement. Runner side: check-alg-jwks (contract section 7.15) accepts AKP keys."
+- id: PQ-JWKS-akp-pub-matches-sig
+  spec: RFC 9964
+  clause: "7.3 (parameter validation), 7.4 (mismatched parameters), Table 1 (key and signature sizes)"
+  level: MUST
+  profile: pqc
+  summary: "An ML-DSA-* token verifies against exactly the published pub/kid; a signature not of the Table 1 length (2420 / 3309 / 4627 bytes), an AKP key missing pub or alg, or an RSA/EC key used for an ML-DSA token is rejected."
+  link: https://www.rfc-editor.org/rfc/rfc9964#section-7.3
+  notes: "RFC 9964 section 7.3: \\\"all algorithm-related key parameters MUST be validated\\\"; section 7.4 records the hazard of mismatched parameters. Table 1 gives ML-DSA-44 pub 1312 / sig 2420, ML-DSA-65 pub 1952 / sig 3309 and ML-DSA-87 pub 2592 / sig 4627 bytes; ctx MUST be the empty string. Byte lengths alone are not a consistency check, so this profile requires one pub/signature match rule. The PQ counterpart of ALG-VERIFY-alg-kty-mismatch-rejected is runner-mintable (OpenSSL 3.5 on Node >= 24)."
+- id: PQ-CLIENT-id-token-signed-response-alg-ml-dsa
+  spec: OIDC Registration 1.0
+  clause: "2 (id_token_signed_response_alg), RFC 9701 6 (introspection_signed_response_alg)"
+  level: MUST
+  profile: pqc
+  summary: "A client registered with id_token_signed_response_alg: ML-DSA-65 receives an ML-DSA-65 ID token with a kid resolvable in the AS JWKS; JWT access-token and introspection equivalents follow D-ALG-2 without an invented parameter."
+  link: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
+  notes: "OIDC Registration section 2: \\\"id_token_signed_response_alg — OPTIONAL. JWS alg algorithm REQUIRED for signing the ID Token issued to this Client. ... The default, if omitted, is RS256.\\\" RFC 9701 section 6 defines introspection_signed_response_alg with the same RS256 default. Neither spec registers ML-DSA-65 as an alg value to require; using it is a local profile choice at MUST, never an RFC MUST. Per D-ALG-2 the same registered-alg rule covers JWT access tokens and introspection responses; no new metadata parameter is invented."
+- id: PQ-FALLBACK-classical-published-and-selectable
+  spec: Local PQ policy
+  clause: "n/a"
+  level: SHOULD
+  profile: pqc
+  summary: "A classical key (ES384, or RSA of at least 3072 bits) is always published next to the AKP key, and a client pinned ES384 gets ES384 while a client pinned ML-DSA-65 gets ML-DSA — per client, never per deployment."
+  link: https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final
+  notes: "Local PQ policy (owner decision 2026-12-07): a classical fallback key — ES384, or RSA at least 3072 bits — is always published alongside any non-classical key; clients that cannot verify ML-DSA choose classical via id_token_signed_response_alg (D-ALG-2, per-client selection kept). This SHOULD is attributed to Local PQ policy and never to RFC 9964."
+- id: PQ-DEFAULT-local-policy-server-created
+  spec: Local PQ policy
+  clause: "n/a"
+  level: SHOULD
+  profile: pqc
+  summary: "A server started with a seed containing no ML-DSA-* signingKeys still provisions an ML-DSA-65 AKP signing key in JWKS and advertises ML-DSA-65 in id_token_signing_alg_values_supported (and introspection_signing_alg_values_supported when advertised); server-created admin-API client defaults are documented in docs/standards-map.md."
+  link: https://openid.net/specs/openid-connect-registration-1_0.html#ClientMetadata
+  notes: "Local PQ policy (owner decision 2026-12-07): new keysets and server-created admin-API clients default to ML-DSA-65 with an AKP public key, while DCR clients that omit the parameter keep the OIDC Registration 2 / RFC 9701 6 RS256 default (D-ALG-2). This SHOULD is also a member of the hardening profile (owner's 2026-12-14 Branch B choice); no port must implement the pq-default capability until R-PQ. Never attributed to an RFC: RFC 9964 registers all three algorithms as Optional."
+- id: PQ-SIZE-encoded-token-budget
+  spec: Local PQ policy
+  clause: "n/a"
+  level: SHOULD
+  profile: pqc
+  summary: "The encoded ML-DSA-65 JWS signature is exactly 3309 raw bytes (4412 base64url chars) per RFC 9964 Table 1; ML-DSA-44 is the opt-in for header-constrained deployments, and the contract imposes no fixed byte limit on any port."
+  link: https://www.rfc-editor.org/rfc/rfc9964#section-5
+  notes: "RFC 9964 Table 1 gives raw signature sizes 2420 / 3309 / 4627 bytes for ML-DSA-44/65/87; the base64url length 4412 follows from 3309 bytes. Local PQ policy (owner decision 2026-12-07): ML-DSA-44 is only an opt-in for header-constrained deployments, never the default, and pairs with opaque access tokens. The contract states no fixed byte limit; this SHOULD is never attributed to an RFC as a token-size rule."

@@ -1,0 +1,25 @@
+# Deterministic seed fixture for the pq-default probe (C-PQ, contract section
+# 7.16). It deliberately contains ZERO ML-DSA-* signingKeys: an ML-DSA-65 AKP
+# key appearing in JWKS/metadata can only come from the server-created default.
+# All values are synthetic and test-only; no private key material appears here.
+issuer: http://localhost:8080
+signingKeys:
+  - kid: test-es384
+    alg: ES384
+    use: sig
+  - kid: test-rs256
+    alg: RS256
+    use: sig
+clients:
+  # Basic header: base64("client-es384-pq:test-only-es384-pq-secret").
+  - client_id: client-es384-pq
+    client_secret: test-only-es384-pq-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid]
+    id_token_signed_response_alg: ES384
+users:
+  - username: alice
+    password: test-only-password
+    auto_approve_clients: [client-es384-pq]
