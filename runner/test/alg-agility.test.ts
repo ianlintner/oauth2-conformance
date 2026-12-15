@@ -102,6 +102,12 @@ test('require_pq_default is rejected, not ignored, until C-PQ Ticket 2', async (
     checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: true })),
     /require_pq_default is not implemented yet/,
   );
+  // A non-boolean value (e.g. the string "true") must fail closed too, never
+  // be silently ignored: an unsupported option passing vacuously is the bug.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: 'true' })),
+    /require_pq_default is not implemented yet/,
+  );
 });
 
 test('client-assertion with key_kty RSA signs with RSA while the header says ES256', async () => {

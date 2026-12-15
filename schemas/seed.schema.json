@@ -140,7 +140,7 @@
                 }
               }
             },
-            "description": "Public-only JWK set (RFC 7517) the SUT uses to verify this client's private_key_jwt assertions and JAR request-object signatures. Values are synthetic test fixtures carrying no private key material: a seeded public JWK MUST NOT contain `priv` (RFC 9964 section 3 AKP private seed) or `d`/`p`/`q` etc. RFC 7518 private fields, and the schema rejects exactly `priv` and `d`. The runner-side signing helper generates the matching private key per run and publishes the public side via the helper output and the assertion `jwk` header; the seed applied once at startup is never mutated by the runner after readiness (contract section 2, D-SEED-4)."
+            "description": "Public-only JWK set (RFC 7517) the SUT uses to verify this client's private_key_jwt assertions and JAR request-object signatures. Values are synthetic test fixtures carrying no private key material: a seeded public JWK MUST NOT contain `priv` (RFC 9964 section 3 AKP private seed) or `d`/`p`/`q` etc. RFC 7518 private fields, and the schema rejects exactly `priv` and `d`. The seed is applied once at startup and never mutated by the runner after readiness (contract section 2, D-SEED-4): no scenario copies a per-run key into it, and the SUT must not trust a client-supplied `jwk` header as the credential (RFC 8725 section 3.10). A positive private_key_jwt control whose matching private half the runner holds is deferred to the C-PQ runner/scenario tickets; the static JWK placeholders in fixtures such as client-jwt / client-jwt-pqc keep each seed schema-valid and are not the verification credential for any scenario until that path lands."
           },
           "redirect_uris": {
             "type": "array",
