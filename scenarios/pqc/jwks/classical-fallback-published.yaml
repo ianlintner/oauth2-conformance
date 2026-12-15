@@ -11,15 +11,19 @@ note: |
   examples/seed-pqc.yaml (which seeds test-mldsa65 ML-DSA-65, test-mldsa87
   ML-DSA-87, test-es384 ES384 and test-rs256 RS256 signing keys), so the JWKS
   must contain at least one AKP key AND at least one classical ES384 EC key.
-  It asserts both key types via the runner's `$hasKeyType` matcher (an EC key
-  for ES384 and an AKP key for ML-DSA), then check-alg-jwks confirms both the
-  AKP and ES384 keys are keyed, well-formed and consistent with their alg in
-  the advertised set. The alternative RSA-3072 arm is exercised by
-  alg-agility.key.rsa-3072-new-keys with `$rsaModulusBitsAtLeast`; the runner
-  has no disjunctive body matcher, so a single scenario cannot express the
-  ES384-or-RSA-3072 OR. Draft: no SUT advertises `pqc` or loads
-  examples/seed-pqc.yaml yet; needs that capability and the harness
-  `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks`.
+  The two key types are asserted independently, not as one OR matcher (the
+  runner's `$hasKeyType: [AKP, EC]` is an OR — it would pass on AKP-only or
+  EC-only, so it is not used here): `$hasKeyType: [AKP]` asserts the AKP key,
+  and check-alg-jwks then runs against a synthetic metadata object advertising
+  ES384, which forces a usable, keyed ES384 (P-384 EC) signing key in that
+  SAME JWKS — not merely any EC key (a P-256 fallback fails the crv==P-384
+  check) and not a JWKS from another profile. The alternative RSA-3072 arm is
+  left to alg-agility.key.rsa-3072-new-keys with `$rsaModulusBitsAtLeast`; the
+  runner has no disjunctive body matcher, so a single scenario cannot express
+  the ES384-or-RSA-3072 OR, and this scenario pins the seeded ES384 arm.
+  Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet; needs
+  that capability and the harness `--sut-config` `algAgility: {}` entry that
+  enables `check-alg-jwks`.
 steps:
   - id: discovery
     request:
@@ -34,13 +38,13 @@ steps:
       path: /.well-known/jwks.json
     expect:
       status: 200
-      json: { $hasKeyType: [AKP, EC] }
+      json: { $hasKeyType: AKP }
     capture:
       jwks: text.body
   - id: fallback-check
     use: check-alg-jwks
     with:
-      metadata: "{{metadata}}"
+      metadata: { id_token_signing_alg_values_supported: [ES384] }
       jwks: "{{jwks}}"
       algs: [id_token_signing_alg_values_supported]
     expect: { status: 200, json: { checked: true } }

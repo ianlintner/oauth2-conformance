@@ -14,7 +14,15 @@ note: |
   ML-DSA-87, test-es384 ES384, test-rs256 RS256). It asserts the JWKS exposes
   at least one AKP key via `$hasKeyType: [AKP]`, then check-alg-jwks enforces
   the full AKP publication shape (alg, kid, use: sig, pub, no priv/d) on every
-  AKP key in the set, independent of which algs the metadata advertises.
+  AKP key in the set, independent of which algs the metadata advertises. The
+  seeded levels are required independently of self-reported discovery: the
+  AKP-shape cross-check runs against a synthetic metadata object advertising
+  exactly ML-DSA-65 and ML-DSA-87, so a SUT that silently drops either seeded
+  PQ key (contract section 2d: no silent drop, no default substitution) fails
+  the check, and an ML-DSA-44-only JWKS — 44 is opt-in, RFC 9964 registers all
+  three levels Optional and the local profile makes 44 a non-default opt-in —
+  does not satisfy the seeded 65/87 baseline. RS256 need not be re-asserted
+  here; it is covered by pqc.metadata.ml-dsa-advertised-issuable.
   Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet; needs
   that capability and the harness `--sut-config` `algAgility: {}` entry that
   enables `check-alg-jwks` (which fails closed otherwise).
@@ -38,7 +46,7 @@ steps:
   - id: check-akp-shape
     use: check-alg-jwks
     with:
-      metadata: "{{metadata}}"
+      metadata: { id_token_signing_alg_values_supported: [ML-DSA-65, ML-DSA-87] }
       jwks: "{{jwks}}"
       algs: [id_token_signing_alg_values_supported]
     expect: { status: 200, json: { checked: true } }

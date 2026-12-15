@@ -99,3 +99,20 @@ test('$rsaModulusBitsAtLeast fails closed on a malformed RSA modulus', () => {
   assert.equal(diffs.length, 1);
   assert.match(diffs[0]!.reason, /invalid RSA modulus/);
 });
+
+test('$hasKeyType failure reports key types/counts and never raw JWK bytes', () => {
+  const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
+  const keys = [
+    { kty: 'RSA', n: 'PRIVATE-SENTINEL', e: 'AQAB' },
+    { kty: 'EC', crv: 'P-256', x: 'AAAASEED', y: 'BBBBSEED', d: 'PRIVATE-SENTINEL' },
+  ];
+  const diffs = compareResponse(expect, jwksResponse(keys));
+  assert.equal(diffs.length, 1);
+  assert.match(diffs[0]!.reason, /no JWK with kty AKP/);
+  // The summary must name the key types and counts, not echo key material.
+  assert.equal(diffs[0]!.actual, 'EC x1, RSA x1');
+  const serialized = JSON.stringify(diffs[0]);
+  assert.ok(!serialized.includes('PRIVATE-SENTINEL'));
+  assert.ok(!serialized.includes('AAAASEED'));
+  assert.ok(!serialized.includes('BBBBSEED'));
+});

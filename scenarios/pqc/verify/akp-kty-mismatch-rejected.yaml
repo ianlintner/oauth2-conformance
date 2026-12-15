@@ -11,26 +11,31 @@ note: |
   alg-agility.verify.alg-kty-mismatch-rejected cross-type negative, exercising
   the two ML-DSA failure arms with the seeded client client-jwt-pqc
   (token_endpoint_auth_method private_key_jwt). The first assertion signs with
-  an RSA key while the header claims ML-DSA-65, so both the registered-key type
-  and the header alg disagree with the signing key; the second signs with a
-  real AKP ML-DSA-65 key but tampers the signature to a structurally mis-sized
-  length (wrong_sig_length, dropping decoded bytes), which fails the RFC 9964
-  Table 1 3309-byte length check before verification. This scenario assumes the
-  SUT runs with examples/seed-pqc.yaml. Draft: needs a SUT that applies the
-  seed-pqc fixture and validates client-assertion alg against JWK kty and the
-  ML-DSA Table 1 signature length; no port advertises `pqc` yet. A 401 with an
-  untrusted-key cause alone would not isolate alg/kty validation. On the Rust
-  reference this scenario returns 401 invalid_client, but the runner generates
-  a fresh signing key that the server has never seen (client-assertion embeds
-  an ephemeral `jwk` header): every server that verifies signatures rejects the
-  assertion regardless of whether it checks alg against kty or the ML-DSA
-  signature length. The control hardening.jwt-bcp.header-key-injection also
-  expects 401 from a throwaway key, so it is not a positive control. Promotion
-  to stable is withheld: no scenario in this repository authenticates
-  client-jwt successfully, and a real run showing the mismatch is the rejection
-  reason (a registered AKP/RSA JWK with a disagreeing header, or a seeded key
-  whose private half the runner holds, plus a 200 assertion control) is
-  required first. No requirement level or assertion was weakened.
+  an RSA key (key_kty: RSA, matching the seeded RSA registration key type) but
+  claims ML-DSA-65 in the header, so the CLAIMED alg disagrees with the RSA key
+  material — a key-type/alg confusion, not a key-type mismatch; the second
+  signs with a real AKP ML-DSA-65 key but tampers the signature to a
+  structurally mis-sized length (wrong_sig_length, dropping decoded bytes),
+  which fails the RFC 9964 Table 1 3309-byte length check before verification.
+  This scenario assumes the SUT runs with examples/seed-pqc.yaml. Draft: needs
+  a SUT that applies the seed-pqc fixture and validates client-assertion alg
+  against JWK kty and the ML-DSA Table 1 signature length; no port advertises
+  `pqc` yet. A 401 with an untrusted-key cause alone would not isolate
+  alg/kty validation.
+  D-SEED-3 (contract section 2e) applies: both negative arms expect
+  401 invalid_client, and are therefore only meaningful when the SUT has
+  actually PROVISIONED client-jwt-pqc. A SUT that skips the seeded
+  private_key_jwt client whole (D-SEED-3) would still answer 401, so these
+  arms would pass vacuously — the scenario does not distinguish that. Positive
+  credential provisioning is not built (contract section 2a): the runner's
+  client-assertion helper signs with an ephemeral `jwk` header key the server
+  has never seen, so no step here can establish that client-jwt-pqc was
+  provisioned, and the scenario cannot be promoted to a live run (or to
+  stable) until a registered-key positive control exists. A real run showing
+  the mismatch is the rejection reason (a registered AKP/RSA JWK with a
+  disagreeing header, or a seeded key whose private half the runner holds,
+  plus a 200 assertion control) is required first. No requirement level or
+  assertion was weakened.
 steps:
   - id: discovery
     request:
