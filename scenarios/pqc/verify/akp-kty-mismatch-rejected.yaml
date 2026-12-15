@@ -1,0 +1,88 @@
+id: pqc.verify.akp-kty-mismatch-rejected
+title: "A client assertion whose header alg disagrees with the registered JWK key type, or whose ML-DSA signature is mis-sized, is rejected"
+requirements: [PQ-JWKS-akp-pub-matches-sig]
+profile: pqc
+status: draft
+note: |
+  RFC 9964 section 7.3 requires "all algorithm-related key parameters MUST be
+  validated" and section 7.4 records the hazard of mismatched parameters; RFC
+  7523 section 3 / RFC 6749 section 5.2 define invalid_client for a rejected
+  client assertion. This is the post-quantum counterpart of the
+  alg-agility.verify.alg-kty-mismatch-rejected cross-type negative, exercising
+  the two ML-DSA failure arms with the seeded client client-jwt-pqc
+  (token_endpoint_auth_method private_key_jwt). The first assertion signs with
+  an RSA key while the header claims ML-DSA-65, so both the registered-key type
+  and the header alg disagree with the signing key; the second signs with a
+  real AKP ML-DSA-65 key but tampers the signature to a structurally mis-sized
+  length (wrong_sig_length, dropping decoded bytes), which fails the RFC 9964
+  Table 1 3309-byte length check before verification. This scenario assumes the
+  SUT runs with examples/seed-pqc.yaml. Draft: needs a SUT that applies the
+  seed-pqc fixture and validates client-assertion alg against JWK kty and the
+  ML-DSA Table 1 signature length; no port advertises `pqc` yet. A 401 with an
+  untrusted-key cause alone would not isolate alg/kty validation. On the Rust
+  reference this scenario returns 401 invalid_client, but the runner generates
+  a fresh signing key that the server has never seen (client-assertion embeds
+  an ephemeral `jwk` header): every server that verifies signatures rejects the
+  assertion regardless of whether it checks alg against kty or the ML-DSA
+  signature length. The control hardening.jwt-bcp.header-key-injection also
+  expects 401 from a throwaway key, so it is not a positive control. Promotion
+  to stable is withheld: no scenario in this repository authenticates
+  client-jwt successfully, and a real run showing the mismatch is the rejection
+  reason (a registered AKP/RSA JWK with a disagreeing header, or a seeded key
+  whose private half the runner holds, plus a 200 assertion control) is
+  required first. No requirement level or assertion was weakened.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      token_endpoint: body.token_endpoint
+  - id: rsa-key-mldsa-alg-assertion
+    use: client-assertion
+    with:
+      iss: client-jwt-pqc
+      sub: client-jwt-pqc
+      aud: "{{token_endpoint}}"
+      exp: 300
+      kid: client-assertion-rsa
+      alg: ML-DSA-65
+      key_kty: RSA
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture:
+      rsa_assertion: body.assertion
+  - id: token-rejects-rsa-mldsa-mismatch
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt-pqc
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: "{{rsa_assertion}}"
+    expect: { status: 401, json: { error: invalid_client } }
+  - id: akp-wrong-sig-length-assertion
+    use: client-assertion
+    with:
+      iss: client-jwt-pqc
+      sub: client-jwt-pqc
+      aud: "{{token_endpoint}}"
+      exp: 300
+      kid: client-assertion-akp
+      alg: ML-DSA-65
+      key_kty: AKP
+      tamper: wrong_sig_length
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture:
+      wrong_len_assertion: body.assertion
+  - id: token-rejects-wrong-sig-length
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt-pqc
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: "{{wrong_len_assertion}}"
+    expect: { status: 401, json: { error: invalid_client } }

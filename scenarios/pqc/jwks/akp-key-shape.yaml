@@ -1,0 +1,44 @@
+id: pqc.jwks.akp-key-shape
+title: "Every published AKP JWK carries alg in ML-DSA-65/87, kid, use sig and pub, and never priv or d"
+requirements: [PQ-JWKS-akp-key-shape]
+profile: pqc
+status: draft
+note: |
+  RFC 9964 section 3 defines the AKP (Algorithm Key Pair) key type: `alg` "is
+  REQUIRED for all AKP keys", `pub` "is REQUIRED", and `priv` "MUST NOT be
+  present in public keys" (it is the 32-byte FIPS 204 seed when present in a
+  private key). RFC 7517 sections 4.2/4.4/4.5 define `use: sig`, `alg` and
+  `kid`; requiring every PUBLISHED AKP key to be keyed and a signing key is
+  local profile policy at MUST. This scenario assumes the SUT runs with
+  examples/seed-pqc.yaml (signing keys test-mldsa65 ML-DSA-65, test-mldsa87
+  ML-DSA-87, test-es384 ES384, test-rs256 RS256). It asserts the JWKS exposes
+  at least one AKP key via `$hasKeyType: [AKP]`, then check-alg-jwks enforces
+  the full AKP publication shape (alg, kid, use: sig, pub, no priv/d) on every
+  AKP key in the set, independent of which algs the metadata advertises.
+  Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet; needs
+  that capability and the harness `--sut-config` `algAgility: {}` entry that
+  enables `check-alg-jwks` (which fails closed otherwise).
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      metadata: text.body
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $hasKeyType: [AKP] }
+    capture:
+      jwks: text.body
+  - id: check-akp-shape
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks}}"
+      algs: [id_token_signing_alg_values_supported]
+    expect: { status: 200, json: { checked: true } }

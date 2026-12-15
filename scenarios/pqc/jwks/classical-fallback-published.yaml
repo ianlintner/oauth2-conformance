@@ -1,0 +1,46 @@
+id: pqc.jwks.classical-fallback-published
+title: "A classical ES384 (or RSA-3072) fallback key is published alongside the AKP key"
+requirements: [PQ-FALLBACK-classical-published-and-selectable]
+profile: pqc
+status: draft
+note: |
+  Local PQ policy (owner decision 2026-12-07): "A classical fallback key --
+  ES384, or RSA at least 3072 bits -- is always published alongside any
+  non-classical key." This SHOULD inside the optional pqc profile is never
+  attributed to an RFC. This scenario assumes the SUT runs with
+  examples/seed-pqc.yaml (which seeds test-mldsa65 ML-DSA-65, test-mldsa87
+  ML-DSA-87, test-es384 ES384 and test-rs256 RS256 signing keys), so the JWKS
+  must contain at least one AKP key AND at least one classical ES384 EC key.
+  It asserts both key types via the runner's `$hasKeyType` matcher (an EC key
+  for ES384 and an AKP key for ML-DSA), then check-alg-jwks confirms both the
+  AKP and ES384 keys are keyed, well-formed and consistent with their alg in
+  the advertised set. The alternative RSA-3072 arm is exercised by
+  alg-agility.key.rsa-3072-new-keys with `$rsaModulusBitsAtLeast`; the runner
+  has no disjunctive body matcher, so a single scenario cannot express the
+  ES384-or-RSA-3072 OR. Draft: no SUT advertises `pqc` or loads
+  examples/seed-pqc.yaml yet; needs that capability and the harness
+  `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks`.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect: { status: 200, json: { issuer: { $nonempty: true } } }
+    capture:
+      metadata: text.body
+  - id: jwks
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect:
+      status: 200
+      json: { $hasKeyType: [AKP, EC] }
+    capture:
+      jwks: text.body
+  - id: fallback-check
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks}}"
+      algs: [id_token_signing_alg_values_supported]
+    expect: { status: 200, json: { checked: true } }
