@@ -6,23 +6,22 @@ status: draft
 note: |
   OIDC Registration 1.0 section 2 defines id_token_signed_response_alg as the
   "JWS alg algorithm REQUIRED for signing the ID Token issued to this Client";
-  registering ML-DSA-65 as that value is a local pqc-profile choice (RFC 9964
-  registers the algorithm as Optional, never a MUST). This scenario assumes
-  the SUT runs with examples/seed-pqc.yaml, which seeds the ML-DSA-65 signing
-  key test-mldsa65 alongside a classical ES384 fallback. The positive POST to
-  /connect/register must answer 201 with a client_id: accepting the supported
-  ML-DSA-65 value is what the profile requires. RFC 7591 section 3.2.2 says the
-  AS "MAY choose to substitute a valid value for any requested parameter", so
-  the response member is deliberately NOT asserted: a server that answers 201
-  with a different valid value is not failed here. The negative POST with the
-  unregistered ML-DSA-999 must answer 400 invalid_client_metadata; rejecting an
-  unsupported alg is a local SHOULD in this optional profile, the same policy
-  used in scenarios/alg-agility/registration/unsupported-alg-rejected.yaml for
-  ES512 (again not an RFC MUST). Per C-ALG D-ALG-2 this scenario invents no new
-  access-token or introspection registration parameter. Needs the SUT to
-  advertise `pqc`, load examples/seed-pqc.yaml and expose DCR in conformance
-  mode; no port does yet
-  (R-PQ/T-PQ/G-PQ work), so it stays draft.
+  registering ML-DSA-65 is a local pqc-profile choice (RFC 9964 registers the
+  algorithm as Optional, never a MUST). Prerequisite: SUT started with
+  examples/seed-pqc.yaml (ML-DSA-65 signing key test-mldsa65 plus the ES384
+  fallback). `pqc` is a profile id, not an advertised capability. THIS DRAFT
+  LOCAL EXPECTATION is stricter than RFC 7591 section 3.2.2, which generally
+  permits an AS to substitute a valid value: the 201 response must echo
+  id_token_signed_response_alg: ML-DSA-65, so a 201 carrying only client_id,
+  an omitted member or a substituted RS256 fails. The negative POST is
+  identical except for the alg value (ML-DSA-999), so a server rejecting the
+  request for another reason cannot pass; it must answer 400
+  invalid_client_metadata. Rejecting an unsupported alg is a local SHOULD of
+  this optional profile (compare
+  scenarios/alg-agility/registration/unsupported-alg-rejected.yaml), again
+  not an RFC MUST. Per C-ALG D-ALG-2 this scenario invents no new access-token
+  or introspection registration parameter. Needs DCR in conformance mode; no
+  port implements ML-DSA DCR yet (R-PQ/T-PQ/G-PQ work), so it stays draft.
 steps:
   - id: discovery
     request:
@@ -31,15 +30,14 @@ steps:
     expect:
       status: 200
       json:
-        id_token_signing_alg_values_supported:
-          $contains: ML-DSA-65
+        id_token_signing_alg_values_supported: { $contains: ML-DSA-65 }
   - id: register-mldsa65
     request:
       method: POST
       path: /connect/register
       json:
         redirect_uris: ["https://client.example/dyn-pqc"]
-        client_name: conformance-pqc-mldsa65
+        client_name: conformance-pqc-dcr
         token_endpoint_auth_method: client_secret_basic
         grant_types: [authorization_code]
         response_types: [code]
@@ -48,6 +46,7 @@ steps:
       status: 201
       json:
         client_id: { $nonempty: true }
+        id_token_signed_response_alg: ML-DSA-65
     capture:
       cid: body.client_id
   - id: reject-unknown-mldsa999
@@ -55,8 +54,8 @@ steps:
       method: POST
       path: /connect/register
       json:
-        redirect_uris: ["https://client.example/dyn-pqc-invalid"]
-        client_name: conformance-pqc-mldsa999
+        redirect_uris: ["https://client.example/dyn-pqc"]
+        client_name: conformance-pqc-dcr
         token_endpoint_auth_method: client_secret_basic
         grant_types: [authorization_code]
         response_types: [code]

@@ -5,20 +5,86 @@ profile: pqc
 status: draft
 note: |
   Owner policy of 2026-12-07 (D-ALG-2): "Already-registered clients keep their
-  current algorithm; no silent switch." This scenario assumes the SUT runs
-  with examples/seed-pqc.yaml, whose client-es384-pq pins ES384 while the
-  signing keys include test-mldsa65 (ML-DSA-65). It mirrors
-  scenarios/alg-agility/registration/existing-client-alg-stable.yaml: an
-  authorization-code + PKCE exchange before and after a rotate-signing-key
-  call for ML-DSA-65 must give client-es384-pq the identical ES384 alg and
-  byte-for-byte identical kid, both verifying via verify-jws with
-  expected_typ: JWT and algs: [ES384]. rotate-signing-key is a fail-closed
-  helper needing harness --sut-config rotateSigningKey.path and the SUT's
-  `key-rotation` capability; the SUT must also advertise `pqc` and load
-  examples/seed-pqc.yaml. No port does yet (R-PQ/T-PQ/G-PQ work), so this stays
-  draft. A server that rotates PQ keys but silently re-signs existing clients'
-  tokens with the new default cannot pass.
+  current algorithm; no silent switch." Prerequisite: SUT started with
+  examples/seed-pqc.yaml (client-es384-pq pins ES384; client-mldsa65 pins
+  ML-DSA-65; test-mldsa65 is the AKP key). `pqc` is a profile id, not an
+  advertised capability. The harness must supply --sut-config
+  rotateSigningKey.path and the SUT's key-rotation capability for the rotation
+  helper; check-alg-jwks additionally needs algAgility: {}. Both fail closed.
+  This draft proves an ACTUAL rotation, not a no-op: the old and new ML-DSA-65
+  IDs must differ, the old ID must match the pre-rotation signing token's kid,
+  and the new ID must be published in the post-rotation JWKS (check-alg-jwks
+  cross-check) and used by a freshly issued ML-DSA-65 ID token (verify-jws
+  resolves that kid against the public JWKS). The ES384 client's token after rotation
+  must be signed with the unchanged pre-rotation kid and ES384 alg. Both
+  exchanges assert returned state, intended audience, issuer and distinct
+  nonces (OIDC Core 3.1.3.7/3.1.3.9), so replayed tokens and mismatched
+  redirect state fail. No port loads this seed or exposes key rotation yet
+  (R-PQ/T-PQ/G-PQ work), so it stays draft.
 steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        issuer: { $nonempty: true }
+        id_token_signing_alg_values_supported: { $contains: ML-DSA-65 }
+    capture:
+      issuer: body.issuer
+      metadata: text.body
+  - id: auth-ml-before
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-mldsa65
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-stable-ml-before
+        nonce: n-pqc-stable-ml-before
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302, redirect: { query: { state: s-pqc-stable-ml-before } } }
+    capture:
+      code_ml_before: redirect.query.code
+  - id: token-ml-before
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LW1sZHNhNjU6dGVzdC1vbmx5LW1sZHNhNjUtc2VjcmV0" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_ml_before}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_ml_before: body.id_token
+      kid_ml_before: jwt.idt_ml_before.header.kid
+      aud_ml_before: jwt.idt_ml_before.payload.aud
+      iss_ml_before: jwt.idt_ml_before.payload.iss
+      nonce_ml_before: jwt.idt_ml_before.payload.nonce
+  - id: claims-ml-before
+    assert:
+      json:
+        aud_ml_before: { $includes: client-mldsa65 }
+        iss_ml_before: "{{issuer}}"
+        nonce_ml_before: n-pqc-stable-ml-before
+  - id: verify-ml-before
+    use: verify-jws
+    with:
+      token: "{{idt_ml_before}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ML-DSA-65]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-65, kid: "{{kid_ml_before}}" } }
   - id: auth-before
     use: login-and-authorize
     with:
@@ -32,9 +98,10 @@ steps:
         redirect_uri: https://client.example/callback
         scope: openid
         state: s-pqc-stable-before
+        nonce: n-pqc-stable-es384-before
         code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
         code_challenge_method: S256
-    expect: { status: 302 }
+    expect: { status: 302, redirect: { query: { state: s-pqc-stable-before } } }
     capture:
       code_before: redirect.query.code
   - id: token-before
@@ -52,6 +119,16 @@ steps:
       idt_before: body.id_token
       alg_before: jwt.idt_before.header.alg
       kid_before: jwt.idt_before.header.kid
+      aud_before: jwt.idt_before.payload.aud
+      iss_before: jwt.idt_before.payload.iss
+      nonce_before: jwt.idt_before.payload.nonce
+  - id: claims-before
+    assert:
+      json:
+        alg_before: ES384
+        aud_before: { $includes: client-es384-pq }
+        iss_before: "{{issuer}}"
+        nonce_before: n-pqc-stable-es384-before
   - id: verify-before
     use: verify-jws
     with:
@@ -64,8 +141,84 @@ steps:
   - id: rotate-mldsa65
     use: rotate-signing-key
     with: { alg: ML-DSA-65, grace_seconds: 3600 }
-    expect: { status: 200, json: { new_kid: { $nonempty: true }, previous_kid: { $nonempty: true } } }
-    capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }
+    # expect.json string leaves are compared after interpolation, without the
+    # numeric coercion of assert-only steps. `previous_kid` must be the key
+    # that actually signed the pre-rotation ML-DSA-65 token; the negative
+    # lookahead on `new_kid` forbids a no-op rotation (captures are escaped).
+    expect:
+      status: 200
+      json:
+        previous_kid: "{{kid_ml_before}}"
+        new_kid: { $regex: '^(?!{{kid_ml_before}}$).+$' }
+    capture:
+      new_kid: body.new_kid
+      previous_kid: body.previous_kid
+  - id: jwks-after
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { keys: { $nonempty: true } } }
+    capture:
+      jwks_after: text.body
+  - id: ml-keys-issuable-after
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks_after}}"
+      algs: [id_token_signing_alg_values_supported]
+    expect: { status: 200, json: { checked: true } }
+  - id: auth-ml-after
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-mldsa65
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-stable-ml-after
+        nonce: n-pqc-stable-ml-after
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302, redirect: { query: { state: s-pqc-stable-ml-after } } }
+    capture:
+      code_ml_after: redirect.query.code
+  - id: token-ml-after
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LW1sZHNhNjU6dGVzdC1vbmx5LW1sZHNhNjUtc2VjcmV0" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_ml_after}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_ml_after: body.id_token
+      aud_ml_after: jwt.idt_ml_after.payload.aud
+      iss_ml_after: jwt.idt_ml_after.payload.iss
+      nonce_ml_after: jwt.idt_ml_after.payload.nonce
+  - id: claims-ml-after
+    assert:
+      json:
+        aud_ml_after: { $includes: client-mldsa65 }
+        iss_ml_after: "{{issuer}}"
+        nonce_ml_after: n-pqc-stable-ml-after
+  - id: verify-ml-uses-new-kid
+    use: verify-jws
+    with:
+      token: "{{idt_ml_after}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ML-DSA-65]
+      require_kid: true
+    # The helper's response is not numeric-coerced: binding kid to the rotation
+    # response proves the NEW key is actively signing after rotation.
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-65, kid: "{{new_kid}}" } }
   - id: auth-after
     use: login-and-authorize
     with:
@@ -79,9 +232,10 @@ steps:
         redirect_uri: https://client.example/callback
         scope: openid
         state: s-pqc-stable-after
+        nonce: n-pqc-stable-es384-after
         code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
         code_challenge_method: S256
-    expect: { status: 302 }
+    expect: { status: 302, redirect: { query: { state: s-pqc-stable-after } } }
     capture:
       code_after: redirect.query.code
   - id: token-after
@@ -99,6 +253,16 @@ steps:
       idt_after: body.id_token
       alg_after: jwt.idt_after.header.alg
       kid_after: jwt.idt_after.header.kid
+      aud_after: jwt.idt_after.payload.aud
+      iss_after: jwt.idt_after.payload.iss
+      nonce_after: jwt.idt_after.payload.nonce
+  - id: claims-after
+    assert:
+      json:
+        alg_after: ES384
+        aud_after: { $includes: client-es384-pq }
+        iss_after: "{{issuer}}"
+        nonce_after: n-pqc-stable-es384-after
   - id: verify-after
     use: verify-jws
     with:
@@ -107,10 +271,6 @@ steps:
       expected_typ: JWT
       algs: [ES384]
       require_kid: true
-    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_after}}" } }
-  - id: alg-and-kid-unchanged
-    assert:
-      json:
-        alg_before: ES384
-        alg_after: ES384
-        kid_after: "{{kid_before}}"
+    # Compare against the PRE-ROTATION kid, not a fresh capture: replaying the
+    # pre-rotation token or switching to a new ES384 key both fail here.
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_before}}" } }

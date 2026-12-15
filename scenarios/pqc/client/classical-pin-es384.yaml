@@ -8,23 +8,31 @@ note: |
   "clients that cannot verify ML-DSA pick classical via
   id_token_signed_response_alg" and the classical fallback key is always
   published alongside the AKP key. This SHOULD in the optional pqc profile is
-  never attributed to an RFC. This scenario assumes the SUT runs with
-  examples/seed-pqc.yaml: client-es384-pq pins ES384, and the same JWKS seeds
-  test-mldsa65/test-mldsa87 (AKP) plus test-es384 (ES384). It proves the
-  classical pin is actually honoured for the ID token via verify-jws with
-  expected_typ: JWT and algs: [ES384], and proves the AKP key is published at
-  the same time with $hasKeyType: AKP (the fallback publication itself is also
-  checked in pqc.jwks.classical-fallback-published). A deployment-wide "PQ
-  only" or "classical only" switch cannot pass both halves. Needs the SUT to
-  advertise `pqc`, load examples/seed-pqc.yaml and support the helper's
-  capability gating (harness --sut-config algAgility: {}); no port does yet
-  (R-PQ/T-PQ/G-PQ work), so this stays draft.
+  never attributed to an RFC. Prerequisites: SUT started with
+  examples/seed-pqc.yaml (client-es384-pq pins ES384; test-mldsa65/test-mldsa87
+  are AKP keys; test-es384 is the EC key). `pqc` is a profile id, not a
+  capability. The post-issuance JWKS is checked with check-alg-jwks
+  (require_classical_fallback: true) so BOTH a shape-valid AKP key and a
+  *usable* keyed ES384/P-384 EC key (or >=3072-bit RSA signing key) must be
+  published at the same time; this helper does require harness --sut-config
+  algAgility: {} and fails closed without it. verify-jws resolves the issued
+  token's kid against that JWKS after issuance, and the exchange binds
+  audience, issuer, state and nonce, so a token for another client or a key
+  removed at issuance cannot pass. No port loads this seed or exposes the
+  alg-agility helper surface yet (R-PQ/T-PQ/G-PQ work), so it stays draft.
 steps:
-  - id: jwks-has-akp
+  - id: discovery
     request:
       method: GET
-      path: /.well-known/jwks.json
-    expect: { status: 200, json: { $hasKeyType: AKP } }
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        issuer: { $nonempty: true }
+        id_token_signing_alg_values_supported: { $contains: ES384 }
+    capture:
+      issuer: body.issuer
+      metadata: text.body
   - id: auth
     use: login-and-authorize
     with:
@@ -38,9 +46,12 @@ steps:
         redirect_uri: https://client.example/callback
         scope: openid
         state: s-pqc-classical-pin-es384
+        nonce: n-pqc-classical-pin-es384
         code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
         code_challenge_method: S256
-    expect: { status: 302 }
+    expect:
+      status: 302
+      redirect: { query: { state: s-pqc-classical-pin-es384 } }
     capture:
       code: redirect.query.code
   - id: token
@@ -58,11 +69,16 @@ steps:
       idt: body.id_token
       id_alg: jwt.idt.header.alg
       id_kid: jwt.idt.header.kid
+      aud: jwt.idt.payload.aud
+      iss: jwt.idt.payload.iss
+      nonce: jwt.idt.payload.nonce
   - id: alg-is-es384
     assert:
       json:
         id_alg: ES384
-        id_kid: { $nonempty: true }
+        aud: { $includes: client-es384-pq }
+        iss: "{{issuer}}"
+        nonce: n-pqc-classical-pin-es384
   - id: verify-id-token
     use: verify-jws
     with:
@@ -72,3 +88,23 @@ steps:
       algs: [ES384]
       require_kid: true
     expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{id_kid}}" } }
+  - id: jwks-after-issuance
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { keys: { $nonempty: true } } }
+    capture:
+      jwks_text: text.body
+  - id: jwks-has-pq-and-classical-key-types
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { $hasKeyType: [AKP, EC] } }
+  - id: usable-pq-and-classical-keys-together
+    use: check-alg-jwks
+    with:
+      metadata: "{{metadata}}"
+      jwks: "{{jwks_text}}"
+      algs: [id_token_signing_alg_values_supported]
+      require_classical_fallback: true
+    expect: { status: 200, json: { checked: true } }
