@@ -1,0 +1,63 @@
+id: pqc.registration.dcr-mldsa
+title: "Dynamic registration accepts and echoes ML-DSA-65 but rejects an unknown ML-DSA-999 with 400 invalid_client_metadata"
+requirements: [PQ-CLIENT-id-token-signed-response-alg-ml-dsa]
+profile: pqc
+status: draft
+note: |
+  OIDC Registration 1.0 section 2 defines id_token_signed_response_alg as the
+  "JWS alg algorithm REQUIRED for signing the ID Token issued to this Client";
+  registering ML-DSA-65 as that value is a local pqc-profile choice (RFC 9964
+  registers the algorithm as Optional, never a MUST). This scenario assumes
+  the SUT runs with examples/seed-pqc.yaml, which seeds the ML-DSA-65 signing
+  key test-mldsa65 alongside a classical ES384 fallback. The positive POST to
+  /connect/register must answer 201 and echo the requested
+  id_token_signed_response_alg: ML-DSA-65, not substitute a classical default
+  (RFC 7591 section 3.2.2 permits substitution, so the echo assertion is what
+  makes the local profile requirement testable). The negative POST with the
+  unregistered ML-DSA-999 must answer 400 invalid_client_metadata, the same
+  local rejection policy used in
+  scenarios/alg-agility/registration/unsupported-alg-rejected.yaml for ES512.
+  Per C-ALG D-ALG-2 this scenario invents no new access-token or introspection
+  registration parameter. Needs the SUT to advertise `pqc`, load
+  examples/seed-pqc.yaml and expose DCR in conformance mode; no port does yet
+  (R-PQ/T-PQ/G-PQ work), so it stays draft.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        id_token_signing_alg_values_supported:
+          $contains: ML-DSA-65
+  - id: register-mldsa65
+    request:
+      method: POST
+      path: /connect/register
+      json:
+        redirect_uris: ["https://client.example/dyn-pqc"]
+        client_name: conformance-pqc-mldsa65
+        token_endpoint_auth_method: client_secret_basic
+        grant_types: [authorization_code]
+        response_types: [code]
+        id_token_signed_response_alg: ML-DSA-65
+    expect:
+      status: 201
+      json:
+        client_id: { $nonempty: true }
+        id_token_signed_response_alg: ML-DSA-65
+    capture:
+      cid: body.client_id
+  - id: reject-unknown-mldsa999
+    request:
+      method: POST
+      path: /connect/register
+      json:
+        redirect_uris: ["https://client.example/dyn-pqc-invalid"]
+        client_name: conformance-pqc-mldsa999
+        token_endpoint_auth_method: client_secret_basic
+        grant_types: [authorization_code]
+        response_types: [code]
+        id_token_signed_response_alg: ML-DSA-999
+    expect: { status: 400, json: { error: invalid_client_metadata } }

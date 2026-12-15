@@ -1,0 +1,74 @@
+id: pqc.client.classical-pin-es384
+title: "A client pinned to ES384 receives an ES384 ID token while the AKP key stays published"
+requirements: [PQ-FALLBACK-classical-published-and-selectable]
+profile: pqc
+status: draft
+note: |
+  Local PQ policy (owner decision 2026-12-07, D-ALG-2 per-client selection):
+  "clients that cannot verify ML-DSA pick classical via
+  id_token_signed_response_alg" and the classical fallback key is always
+  published alongside the AKP key. This SHOULD in the optional pqc profile is
+  never attributed to an RFC. This scenario assumes the SUT runs with
+  examples/seed-pqc.yaml: client-es384-pq pins ES384, and the same JWKS seeds
+  test-mldsa65/test-mldsa87 (AKP) plus test-es384 (ES384). It proves the
+  classical pin is actually honoured for the ID token via verify-jws with
+  expected_typ: JWT and algs: [ES384], and proves the AKP key is published at
+  the same time with $hasKeyType: AKP (the fallback publication itself is also
+  checked in pqc.jwks.classical-fallback-published). A deployment-wide "PQ
+  only" or "classical only" switch cannot pass both halves. Needs the SUT to
+  advertise `pqc`, load examples/seed-pqc.yaml and support the helper's
+  capability gating (harness --sut-config algAgility: {}); no port does yet
+  (R-PQ/T-PQ/G-PQ work), so this stays draft.
+steps:
+  - id: jwks-has-akp
+    request:
+      method: GET
+      path: /.well-known/jwks.json
+    expect: { status: 200, json: { $hasKeyType: AKP } }
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384-pq
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-classical-pin-es384
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0LXBxOnRlc3Qtb25seS1lczM4NC1wcS1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt: body.id_token
+      id_alg: jwt.idt.header.alg
+      id_kid: jwt.idt.header.kid
+  - id: alg-is-es384
+    assert:
+      json:
+        id_alg: ES384
+        id_kid: { $nonempty: true }
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{id_kid}}" } }

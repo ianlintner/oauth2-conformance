@@ -1,0 +1,116 @@
+id: pqc.registration.existing-client-unchanged
+title: "Rotating ML-DSA-65 leaves an already-registered ES384 client's alg and kid unchanged (no silent switch)"
+requirements: [PQ-CLIENT-id-token-signed-response-alg-ml-dsa]
+profile: pqc
+status: draft
+note: |
+  Owner policy of 2026-12-07 (D-ALG-2): "Already-registered clients keep their
+  current algorithm; no silent switch." This scenario assumes the SUT runs
+  with examples/seed-pqc.yaml, whose client-es384-pq pins ES384 while the
+  signing keys include test-mldsa65 (ML-DSA-65). It mirrors
+  scenarios/alg-agility/registration/existing-client-alg-stable.yaml: an
+  authorization-code + PKCE exchange before and after a rotate-signing-key
+  call for ML-DSA-65 must give client-es384-pq the identical ES384 alg and
+  byte-for-byte identical kid, both verifying via verify-jws with
+  expected_typ: JWT and algs: [ES384]. rotate-signing-key is a fail-closed
+  helper needing harness --sut-config rotateSigningKey.path and the SUT's
+  `key-rotation` capability; the SUT must also advertise `pqc` and load
+  examples/seed-pqc.yaml. No port does yet (R-PQ/T-PQ/G-PQ work), so this stays
+  draft. A server that rotates PQ keys but silently re-signs existing clients'
+  tokens with the new default cannot pass.
+steps:
+  - id: auth-before
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384-pq
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-stable-before
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_before: redirect.query.code
+  - id: token-before
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0LXBxOnRlc3Qtb25seS1lczM4NC1wcS1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_before}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_before: body.id_token
+      alg_before: jwt.idt_before.header.alg
+      kid_before: jwt.idt_before.header.kid
+  - id: verify-before
+    use: verify-jws
+    with:
+      token: "{{idt_before}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_before}}" } }
+  - id: rotate-mldsa65
+    use: rotate-signing-key
+    with: { alg: ML-DSA-65, grace_seconds: 3600 }
+    expect: { status: 200, json: { new_kid: { $nonempty: true }, previous_kid: { $nonempty: true } } }
+    capture: { new_kid: body.new_kid, previous_kid: body.previous_kid }
+  - id: auth-after
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-es384-pq
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-stable-after
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code_after: redirect.query.code
+  - id: token-after
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWVzMzg0LXBxOnRlc3Qtb25seS1lczM4NC1wcS1zZWNyZXQ=" }
+      form:
+        grant_type: authorization_code
+        code: "{{code_after}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect: { status: 200, json: { id_token: "x" } }
+    capture:
+      idt_after: body.id_token
+      alg_after: jwt.idt_after.header.alg
+      kid_after: jwt.idt_after.header.kid
+  - id: verify-after
+    use: verify-jws
+    with:
+      token: "{{idt_after}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ES384]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ES384, kid: "{{kid_after}}" } }
+  - id: alg-and-kid-unchanged
+    assert:
+      json:
+        alg_before: ES384
+        alg_after: ES384
+        kid_after: "{{kid_before}}"
