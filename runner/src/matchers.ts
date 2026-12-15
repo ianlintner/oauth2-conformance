@@ -159,7 +159,9 @@ export function isHasKeyTypeMatcher(value: unknown): boolean {
   if (key !== '$hasKeyType') return false;
   const kty = (value as Record<string, unknown>).$hasKeyType;
   const values = Array.isArray(kty) ? kty : [kty];
-  return values.length > 0 && values.every((entry) => typeof entry === 'string' && ['RSA', 'EC', 'OKP'].includes(entry));
+  // RSA / EC / OKP / AKP are the JWS signing key types in scope (RFC 7518 3.1,
+  // RFC 8037, RFC 9964).
+  return values.length > 0 && values.every((entry) => typeof entry === 'string' && ['RSA', 'EC', 'OKP', 'AKP'].includes(entry));
 }
 
 /** True when `value` is a `{ "$rsaModulusBitsAtLeast": { bits, any? } }` matcher. */

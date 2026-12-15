@@ -12,7 +12,7 @@ import type { HelperContext } from '../src/runner.js';
 
 const b64 = (value: Buffer | string): string => Buffer.from(value).toString('base64url');
 
-function makeJws(header: Record<string, unknown>, payload: Record<string, unknown>, key: KeyObject | undefined, alg: 'RS256' | 'ES256' | 'EdDSA'): string {
+function makeJws(header: Record<string, unknown>, payload: Record<string, unknown>, key: KeyObject | undefined, alg: 'RS256' | 'ES256' | 'EdDSA' | 'ML-DSA-65'): string {
   const signingInput = `${b64(JSON.stringify(header))}.${b64(JSON.stringify(payload))}`;
   const signature =
     alg === 'RS256' ? sign('sha256', Buffer.from(signingInput), key!)
@@ -140,6 +140,71 @@ test('malformed token, failed JWKS fetch, bad JWKS, absolute jwks_uri and missin
   await assert.rejects(verifyJws(context(token, { nokeys: 1 }).ctx), /keys array/);
   await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, { jwks_uri: 'https://evil.example/jwks' }).ctx), /relative path/);
   await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }, { token: '{{unbound}}' }).ctx), /with\.token/);
+});
+
+test('valid ML-DSA-65 signature passes', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const jwk = { ...pq.publicKey.export({ format: 'jwk' }), kid: 'pq-1', use: 'sig' };
+  const token = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  const result = await verifyJws(context(token, { keys: [jwk] }).ctx);
+  assert.equal(result.status, 200);
+  assert.equal((result.body as Record<string, unknown>).alg, 'ML-DSA-65');
+});
+
+test('a truncated ML-DSA signature fails the Table 1 length check', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const jwk = { ...pq.publicKey.export({ format: 'jwk' }), kid: 'pq-1', use: 'sig' };
+  const full = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  const [h, p, s] = full.split('.');
+  const raw = Buffer.from(s!, 'base64url');
+  const truncated = `${h}.${p}.${raw.subarray(0, Math.max(1, raw.length - 16)).toString('base64url')}`;
+  await assert.rejects(verifyJws(context(truncated, { keys: [jwk] }).ctx), /bad ML-DSA signature length/);
+});
+
+test('a non-canonical base64url tail on an ML-DSA signature or pub is rejected, not silently truncated', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const jwk = { ...pq.publicKey.export({ format: 'jwk' }), kid: 'pq-1', use: 'sig' } as Record<string, unknown>;
+  const full = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  const [h, p, s] = full.split('.');
+  // A trailing `!` is not base64url: a permissive decoder drops it and would
+  // still yield a Table 1-length signature, so strict decoding must reject it
+  // before verify (RFC 7515 section 5.2 step 7).
+  await assert.rejects(verifyJws(context(`${h}.${p}.${s}!`, { keys: [jwk] }).ctx), /not canonical base64url/);
+  // Same for the published AKP `pub`: a trailing `!` must make the key
+  // incompatible rather than pass with the still-valid decoded length.
+  const badPub = { ...jwk, pub: `${String(jwk.pub)}!` };
+  await assert.rejects(verifyJws(context(full, { keys: [badPub] }).ctx), /not compatible/);
+});
+
+test('an RSA/EC key used for an ML-DSA alg, and an AKP key without pub, are rejected', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const token = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'rsa-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  // The token names kid 'rsa-1' (an RSA key) → not compatible with AKP.
+  await assert.rejects(verifyJws(context(token, { keys: [rsaJwk] }).ctx), /not compatible/);
+  // A JWK with kty AKP but missing pub is rejected at the compatibility step.
+  const noPub = { kty: 'AKP', alg: 'ML-DSA-65', kid: 'pq-1', use: 'sig' };
+  await assert.rejects(verifyJws(context(makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65'), { keys: [noPub] }).ctx), /not compatible/);
+});
+
+test('an AKP key carrying priv is rejected', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const priv = pq.privateKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  const jwk = { kty: 'AKP', alg: 'ML-DSA-65', pub: priv.pub, priv: priv.priv, kid: 'pq-1', use: 'sig' } as Record<string, unknown>;
+  const token = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  await assert.rejects(verifyJws(context(token, { keys: [jwk] }).ctx), /not compatible/);
+});
+
+test('an AKP key without use:sig is rejected, consistently with check-alg-jwks', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const pub = pq.publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  // Omitting `use` (or a non-sig `use`) makes the AKP key incompatible for
+  // verify-jws, exactly as keyCompatibleWithAlg does for check-alg-jwks — the
+  // two JWKS consumers must agree (RFC 9964 §3: an AKP key is a signing key).
+  const noUse = { ...pub, kid: 'pq-1' };
+  const token = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  await assert.rejects(verifyJws(context(token, { keys: [noUse] }).ctx), /not compatible/);
+  const wrongUse = { ...pub, kid: 'pq-1', use: 'enc' };
+  await assert.rejects(verifyJws(context(token, { keys: [wrongUse] }).ctx), /not compatible/);
 });
 
 test('a JWT response body captured as text.body decodes through jwt.<var> capture', () => {

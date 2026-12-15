@@ -41,12 +41,19 @@ function str(context: HelperContext, name: string): string | undefined {
 }
 
 function loadKey(context: HelperContext, name: string): { privateKey: KeyObject; privateJwk: webcrypto.JsonWebKey; publicJwk: Record<string, string> } {
+  // DPoP keys MUST live in the run-wide signing-key store, never the scenario
+  // `scope`: the scope is scenario-addressable and serialized into report
+  // diffs, so a private JWK (`d`) stored there would leak on any failed
+  // comparison. We publish only the public subset in the proof's `jwk` header.
+  if (context.signingKeys === undefined) {
+    throw new Error('dpop-proof: no runner signing-key store (HelperContext.signingKeys) is configured');
+  }
   const slot = `__dpop_key:${name}`;
-  let stored = context.scope.get(slot);
+  let stored = context.signingKeys.get(slot);
   if (stored === undefined) {
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
-    context.scope.set(slot, stored);
+    context.signingKeys.set(slot, stored);
   }
   const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey;
   const { kty, crv, x, y } = privateJwk;

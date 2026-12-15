@@ -329,6 +329,14 @@ test('parseSutConfig rejects unknown keys and malformed instance, mtls and confi
   assert.deepEqual(await parseSutConfig('{}', dir), {});
 });
 
+test('parseSutConfig parses the pqDefault capability like algAgility', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cfg-'));
+  assert.deepEqual((await parseSutConfig('pqDefault: {}', dir)).pqDefault, {});
+  assert.deepEqual(await parseSutConfig('algAgility: {}\npqDefault: {}', dir), { algAgility: {}, pqDefault: {} });
+  await assert.rejects(parseSutConfig('pqDefault: { path: /x }', dir), /pqDefault: unknown key "path"/);
+  await assert.rejects(parseSutConfig('pqDefault: 7', dir), /pqDefault must be an object/);
+});
+
 // ---- step-up (contract 7.12 / 7.13) ----------------------------------------
 
 test('parseWwwAuthenticateAuthParams handles quoted commas, escaped quotes, tokens and multiple challenges', () => {

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormatsModule from 'ajv-formats';
 import { parse as parseYaml } from 'yaml';
-import { algJwksProblems, checkAlgJwks, jwkAlgConsistent, keyCompatibleWithAlg, ASYMMETRIC_ALGS } from '../src/alg-agility.js';
+import { algJwksProblems, checkAlgJwks, jwkAlgConsistent, keyCompatibleWithAlg, ASYMMETRIC_ALGS, AKP_PUB_BYTES, ML_DSA_ALGS } from '../src/alg-agility.js';
 import { clientAssertion } from '../src/client-assertion.js';
 import { decodeJwtSegments } from '../src/jwt.js';
 import { parseSutConfig } from '../src/sut-runtime.js';
@@ -33,23 +33,53 @@ function keyJwk(alg: string): Record<string, unknown> {
     const { publicKey } = generateKeyPairSync('ec', { namedCurve: curve });
     return { ...publicKey.export({ format: 'jwk' }), kid: `k-${alg}`, alg, use: 'sig' } as Record<string, unknown>;
   }
+  if (alg.startsWith('ML-DSA-')) {
+    const { publicKey } = generateKeyPairSync(alg.toLowerCase() as 'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87');
+    return { ...publicKey.export({ format: 'jwk' }), kid: `k-${alg}`, use: 'sig' } as Record<string, unknown>;
+  }
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   return { ...publicKey.export({ format: 'jwk' }), kid: `k-${alg}`, alg, use: 'sig' } as Record<string, unknown>;
 }
 
 const jwks = { keys: ASYMMETRIC_ALGS.map((alg) => keyJwk(alg)) };
 const metadata = {
-  id_token_signing_alg_values_supported: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA'],
+  id_token_signing_alg_values_supported: ['RS256', 'PS256', 'ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'],
   introspection_signing_alg_values_supported: ['RS256', 'PS256'],
 };
 
-function helperCtx(withArgs: Record<string, unknown>, configured = true, scope = new Map<string, string>()): HelperContext {
+function helperCtx(
+  withArgs: Record<string, unknown>,
+  configured = true,
+  scope = new Map<string, string>(),
+  pqDefault = false,
+  baseUrl?: string,
+  signingKeys?: Map<string, string>,
+  httpCaptures?: Set<string>,
+): HelperContext {
   return {
     with: withArgs,
     scope,
+    signingKeys: signingKeys ?? new Map<string, string>(),
+    ...(httpCaptures !== undefined ? { httpCaptures } : {}),
     send: async () => ({ status: 0, headers: {} }),
-    ...(configured ? { sut: { algAgility: {} } } : {}),
+    ...(configured ? { sut: { algAgility: {}, ...(pqDefault ? { pqDefault: {} } : {}) } } : {}),
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
   } as unknown as HelperContext;
+}
+
+// A scope carrying a metadata/JWKS pair as {{var}} capture references, mirroring
+// what a scenario captures from discovery/JWKS requests, plus the `httpCaptures`
+// set the runner populates when those values come from an actual HTTP response.
+// `checkAlgJwks`'s pq-default provenance check requires both documents to be
+// scope-bound captures from the SUT (never literal objects or helper output).
+function pqCaptureScope(metadataDoc: Record<string, unknown>, jwksDoc: Record<string, unknown>): { scope: Map<string, string>; httpCaptures: Set<string> } {
+  return {
+    scope: new Map<string, string>([
+      ['metadata', JSON.stringify(metadataDoc)],
+      ['jwks', JSON.stringify(jwksDoc)],
+    ]),
+    httpCaptures: new Set<string>(['metadata', 'jwks']),
+  };
 }
 
 test('the D-ALG-3 metadata/JWKS cross-check passes on a fully provisioned pair', async () => {
@@ -97,23 +127,220 @@ test('a JWK missing for an advertised alg fails; unconfigured harness capability
   await assert.rejects(checkAlgJwks(helperCtx({ metadata: '{{unbound}}', jwks })), /unbound variable/);
 });
 
-test('require_pq_default is rejected, not ignored, until C-PQ Ticket 2', async () => {
+test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metadata, and without an AKP ML-DSA-65 JWKS key', async () => {
+  const baseUrl = 'http://127.0.0.1:9002';
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' } as Record<string, unknown>;
+  const pqMetadata = {
+    issuer: baseUrl,
+    id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'],
+    introspection_signing_alg_values_supported: [...metadata.introspection_signing_alg_values_supported, 'ML-DSA-65'],
+  };
+  const noIntrospection = { issuer: baseUrl, id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'] };
+  const pqJwks = { keys: [...jwks.keys, akp] };
+  // pq-default must be bound to scope-bound captures, so build a context from
+  // {{var}} references + the documents captured in the scope.
+  const pqctx = (md: Record<string, unknown>, jk: Record<string, unknown>, opts: { pqDefault?: boolean; requirePq?: unknown } = {}): HelperContext => {
+    const { scope, httpCaptures } = pqCaptureScope(md, jk);
+    return helperCtx(
+      { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: opts.requirePq ?? true },
+      true,
+      scope,
+      opts.pqDefault ?? true,
+      baseUrl,
+      undefined,
+      httpCaptures,
+    );
+  };
+
+  // Missing sutConfig.pqDefault throws before anything else.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: true })),
-    /require_pq_default is not implemented yet/,
+    checkAlgJwks(pqctx(pqMetadata, pqJwks, { pqDefault: false })),
+    /pq-default is not configured/,
   );
-  // A non-boolean value (e.g. the string "true") must fail closed too, never
-  // be silently ignored: an unsupported option passing vacuously is the bug.
+  // A non-boolean value must fail closed too, never be silently ignored.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: 'true' })),
-    /require_pq_default is not implemented yet/,
+    checkAlgJwks(pqctx(pqMetadata, pqJwks, { requirePq: 'true' })),
+    /require_pq_default must be boolean true/,
   );
+  // Literal documents are rejected: pq-default must be proven against a SUT
+  // capture, not a forged object (no HTTP request needed to write one).
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
+    /single \{\{var\}\} reference/,
+  );
+  // Metadata that fails to advertise ML-DSA-65 (and, when present, the
+  // introspection list too) fails.
+  const noMlDsa = { issuer: baseUrl, id_token_signing_alg_values_supported: ['RS256'], introspection_signing_alg_values_supported: ['RS256'] };
+  await assert.rejects(
+    checkAlgJwks(pqctx(noMlDsa, pqJwks)),
+    /ML-DSA-65 to be advertised/,
+  );
+  // JWKS without an AKP ML-DSA-65 key fails.
+  const classicalOnlyJwks = { keys: jwks.keys.filter((key) => key.kty !== 'AKP') };
+  await assert.rejects(
+    checkAlgJwks(pqctx(noIntrospection, classicalOnlyJwks)),
+    /AKP ML-DSA-65 key in the JWKS/,
+  );
+  // An AKP key with the correct pub but no `alg` is NOT a conforming
+  // ML-DSA-65 key (RFC 9964 makes `alg` REQUIRED): require_pq_default's
+  // keyCompatibleWithAlg check must reject it, so it cannot satisfy the
+  // pq-default fail-closed path even though algJwksProblems would later.
+  const algLessAkp = { ...akp } as Record<string, unknown>;
+  delete algLessAkp.alg;
+  await assert.rejects(
+    checkAlgJwks(pqctx(noIntrospection, { keys: [...jwks.keys.filter((k) => k.kty !== 'AKP'), algLessAkp] })),
+    /AKP ML-DSA-65 key in the JWKS/,
+  );
+  // The good case passes and returns the checked members + key count.
+  const goodJwks = { keys: [...jwks.keys, akp] };
+  const result = await checkAlgJwks(pqctx(noIntrospection, goodJwks));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, {
+    checked: true,
+    members: ['id_token_signing_alg_values_supported', 'introspection_signing_alg_values_supported'],
+    keys: ASYMMETRIC_ALGS.length + 1,
+  });
+});
+
+test('require_pq_default checks the captured metadata comes from the SUT under test (issuer exactly matches the base URL)', async () => {
+  const baseUrl = 'http://127.0.0.1:9002';
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' };
+  const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'k-rs256', alg: 'RS256', use: 'sig' };
+  const selfMetadata = {
+    issuer: baseUrl,
+    id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+  };
+  const selfJwks = { keys: [rsa, akp] };
+  const pqCtx = (md: Record<string, unknown>, jk: Record<string, unknown>, captures = pqCaptureScope(md, jk)): HelperContext => {
+    return helperCtx(
+      { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true },
+      true,
+      captures.scope,
+      true,
+      baseUrl,
+      undefined,
+      captures.httpCaptures,
+    );
+  };
+  // Same-issuer (exact) passes (documents as {{var}} captures from HTTP).
+  const ok = await checkAlgJwks(pqCtx(selfMetadata, selfJwks));
+  assert.equal(ok.status, 200);
+  // A foreign issuer (another SUT's discovery document) fails closed.
+  const foreign = { ...selfMetadata, issuer: 'http://127.0.0.1:1' };
+  await assert.rejects(
+    checkAlgJwks(pqCtx(foreign, selfJwks)),
+    /issuer does not exactly match the SUT base URL/,
+  );
+  // A same-origin issuer on a different path fails closed (exact identity,
+  // not merely origin equality — a different directory is a different SUT).
+  const differentPath = { ...selfMetadata, issuer: 'http://127.0.0.1:9002/other' };
+  await assert.rejects(
+    checkAlgJwks(pqCtx(differentPath, selfJwks)),
+    /issuer does not exactly match the SUT base URL/,
+  );
+  // A non-URL issuer fails closed rather than being silently skipped.
+  await assert.rejects(
+    checkAlgJwks(pqCtx({ ...selfMetadata, issuer: 'not a url' }, selfJwks)),
+    /not an absolute URL/,
+  );
+  // A document reference that is not a single {{var}} (embedded literal text)
+  // is rejected: an inert `{{` marker beside literal content cannot name a
+  // capture unambiguously.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: '{"x":{{metadata}}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(selfMetadata, selfJwks).scope, true, baseUrl, undefined, pqCaptureScope(selfMetadata, selfJwks).httpCaptures)),
+    /single \{\{var\}\} reference/,
+  );
+  // A {{var}} reference that was NOT captured from an HTTP response (e.g. a
+  // helper output or harness-supplied value) is rejected: provenance requires
+  // the value came from the SUT this run.
+  const noHttpProvenance = helperCtx(
+    { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true },
+    true,
+    pqCaptureScope(selfMetadata, selfJwks).scope,
+    true,
+    baseUrl,
+    undefined,
+    // httpCaptures OMITTED entirely (and separately, not containing the refs).
+  );
+  await assert.rejects(checkAlgJwks(noHttpProvenance), /was not captured from the SUT/);
+  const partialProvenance = helperCtx(
+    { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true },
+    true,
+    pqCaptureScope(selfMetadata, selfJwks).scope,
+    true,
+    baseUrl,
+    undefined,
+    new Set<string>(['metadata']), // jwks missing
+  );
+  await assert.rejects(checkAlgJwks(partialProvenance), /was not captured from the SUT/);
+});
+
+test('jwkAlgConsistent rejects AKP keys missing alg/pub, with wrong pub length, or carrying priv', () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const good = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  assert.equal(jwkAlgConsistent(good), true, 'a well-formed AKP key is consistent');
+  // AKP requires alg (RFC 9964: `alg` is REQUIRED).
+  assert.equal(jwkAlgConsistent({ ...good, alg: undefined }), false, 'AKP key missing alg fails');
+  // AKP requires pub.
+  assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'ML-DSA-65' }), false, 'AKP key missing pub fails');
+  // Wrong pub length (a truncated pub) fails.
+  assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'ML-DSA-65', pub: (good.pub as string).slice(0, 16) }), false, 'wrong pub length fails');
+  // Carrying priv fails (RFC 9964: priv MUST NOT appear in a public key).
+  assert.equal(jwkAlgConsistent({ ...good, priv: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }), false, 'priv in a public AKP key fails');
+  assert.equal(jwkAlgConsistent({ ...good, d: 'x' }), false, 'd in a public AKP key fails');
+  // An AKP key whose alg is a non-ML-DSA/JWS value fails.
+  assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'RS256', pub: good.pub }), false, 'AKP key with a non-ML-DSA alg fails');
+});
+
+test('an AKP key must be published with use:sig, but classical keys may omit use', () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  // RFC 9964 §3: an AKP key is a signing key and MUST carry use:sig locally.
+  assert.equal(keyCompatibleWithAlg({ ...akp, kid: 'pq', use: 'sig' }, 'ML-DSA-65'), true);
+  assert.equal(keyCompatibleWithAlg({ ...akp, kid: 'pq' }, 'ML-DSA-65'), false, 'AKP without use:sig is rejected');
+  // Classical keys keep the RFC 7517 OPTIONAL use (compatibility is unchanged).
+  const rsa = (() => { const { publicKey: p } = generateKeyPairSync('rsa', { modulusLength: 2048 }); return p.export({ format: 'jwk' }) as Record<string, unknown>; })();
+  assert.equal(keyCompatibleWithAlg({ ...rsa, kid: 'rsa' }, 'RS256'), true, 'RSA without use stays compatible');
+});
+
+test('a mixed JWKS cannot smuggle a non-conforming AKP key past candidate selection', () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  const good = { ...akp, kid: 'k-good', use: 'sig' };
+  const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'k-rs256', alg: 'RS256', use: 'sig' };
+  const md = { id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'] };
+  // One good AKP plus another AKP missing use:sig / use:enc / kid must fail the
+  // per-key publication check, not pass on the strength of the good key.
+  const missingUse = { ...akp, kid: 'k-bad' };
+  const encUse = { ...akp, kid: 'k-enc', use: 'enc' };
+  const noKid = { ...akp, use: 'sig' };
+  for (const bad of [missingUse, encUse, noKid]) {
+    const keys = [rsa, good, bad] as Record<string, unknown>[];
+    assert.ok(algJwksProblems(md, { keys }).length > 0, `malformed AKP beside a good key must fail: ${JSON.stringify(bad)}`);
+  }
+  // A JWKS with only well-formed AKP keys passes.
+  assert.deepEqual(algJwksProblems(md, { keys: [rsa, good] }), []);
+});
+
+test('ML-DSA algs and AKP pub byte sizes match RFC 9964 Table 1', () => {
+  assert.deepEqual([...ML_DSA_ALGS], ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
+  assert.equal(AKP_PUB_BYTES['ML-DSA-44'], 1312);
+  assert.equal(AKP_PUB_BYTES['ML-DSA-65'], 1952);
+  assert.equal(AKP_PUB_BYTES['ML-DSA-87'], 2592);
+  assert.ok(ASYMMETRIC_ALGS.includes('ML-DSA-65'));
 });
 
 test('client-assertion with key_kty RSA signs with RSA while the header says ES256', async () => {
   const withArgs = { iss: 'c', sub: 'c', aud: 'u', alg: 'ES256', key_kty: 'RSA', kid: 'mismatch' };
   const scope = new Map<string, string>();
-  const response = await clientAssertion(helperCtx(withArgs, true, scope));
+  // Signing keys live in the run-wide HelperContext.signingKeys store, never in
+  // the scenario scope, so the store must be shared across the two assertions.
+  const signingKeys = new Map<string, string>();
+  const response = await clientAssertion(helperCtx(withArgs, true, scope, false, undefined, signingKeys));
   const body = response.body as { assertion: string; jwk: Record<string, string> };
   const { header } = decodeJwtSegments(body.assertion) as { header: Record<string, unknown> };
   assert.equal(header.alg, 'ES256');
@@ -122,7 +349,7 @@ test('client-assertion with key_kty RSA signs with RSA while the header says ES2
   const [h, p, s] = body.assertion.split('.');
   const key = createPublicKey({ key: body.jwk as never, format: 'jwk' });
   assert.equal(verify('sha256', Buffer.from(`${h}.${p}`), { key }, Buffer.from(s!, 'base64url')), true);
-  const second = await clientAssertion(helperCtx({ ...withArgs, alg: 'RS256' }, true, scope));
+  const second = await clientAssertion(helperCtx({ ...withArgs, alg: 'RS256' }, true, scope, false, undefined, signingKeys));
   assert.equal(((second.body as { jwk: Record<string, string> }).jwk.n), body.jwk.n, 'the named RSA key is reused');
 });
 
@@ -234,9 +461,35 @@ test('seed schema rejects private key material (priv / d) in a client public JWK
   assert.equal(valid(pqc), true, 'the checked-in seed-pqc.yaml fixture stays schema-valid');
 });
 
-test('sut-config algAgility is optional, rejects unknown keys, and needs no companion values', async () => {
+test('the private_key_jwt seed key is a static RSA placeholder with no runner-minted or AKP key (matches contract)', async () => {
+  // contract/sut-interface.md defers the positive private_key_jwt control to
+  // R-PQ (runner key provisioning + Ticket-3 scenarios). Until then the seed
+  // carries only a static, synthetic RSA placeholder for client-jwt-pqc: it is
+  // NOT an AKP key, contains no {{var}} interpolation, and is not the
+  // verification credential for any scenario. Pin the prose to the fixture.
+  type SeedClient = { client_id: string; jwks?: { keys: Record<string, unknown>[] } };
+  const pqc = parseYaml(await readFile(path.join(repoRoot, 'examples', 'seed-pqc.yaml'), 'utf8')) as { clients: SeedClient[] };
+  const jwtClient = pqc.clients.find((c: SeedClient) => c.client_id === 'client-jwt-pqc')!;
+  const key = jwtClient.jwks!.keys[0]!;
+  assert.equal(key.kty, 'RSA', 'the placeholder is a classical RSA key, not an AKP key');
+  assert.equal(key.kid, 'client-jwt-pqc-rsa');
+  assert.equal(key.alg, undefined, 'no alg is pinned on the static placeholder');
+  const serialized = JSON.stringify(key);
+  assert.doesNotMatch(serialized, /\{\{/, 'no {{var}} capture reference in the placeholder (it is not runner-minted)');
+  assert.equal((key as Record<string, unknown>).pub, undefined, 'no AKP pub field on the placeholder');
+  // The placeholder is never the runner ephemeral key: the runner's signing
+  // helpers mint their own keys in the run-wide store and publish only public
+  // material (see jwt-signing-helpers.test.ts), so the two never collide by kid.
+  assert.notEqual(key.kid, 'k1', 'the placeholder kid is not a runner key slot');
+});
+
+test('sut-config algAgility/pqDefault are optional, reject unknown keys, and need no companion values', async () => {
   assert.deepEqual(await parseSutConfig('{}', '/tmp'), {});
   assert.deepEqual((await parseSutConfig('algAgility: {}', '/tmp')).algAgility, {});
   await assert.rejects(parseSutConfig('algAgility: { path: /x }', '/tmp'), /algAgility: unknown key/);
   await assert.rejects(parseSutConfig('algAgility: 7', '/tmp'), /algAgility must be an object/);
+  assert.deepEqual((await parseSutConfig('pqDefault: {}', '/tmp')).pqDefault, {});
+  await assert.rejects(parseSutConfig('pqDefault: { path: /x }', '/tmp'), /pqDefault: unknown key/);
+  await assert.rejects(parseSutConfig('pqDefault: 7', '/tmp'), /pqDefault must be an object/);
+  assert.deepEqual(await parseSutConfig('algAgility: {}\npqDefault: {}', '/tmp'), { algAgility: {}, pqDefault: {} });
 });

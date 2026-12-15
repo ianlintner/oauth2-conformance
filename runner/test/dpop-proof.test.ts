@@ -5,12 +5,12 @@ import { dpopProof } from '../src/dpop.js';
 import { base64urlDecode, decodeJwtSegments } from '../src/jwt.js';
 import type { HelperContext } from '../src/runner.js';
 
-function ctx(withArgs: Record<string, unknown>, scope = new Map<string, string>()): HelperContext {
-  return { with: withArgs, scope, send: async () => ({ status: 0, headers: {} }) } as unknown as HelperContext;
+function ctx(withArgs: Record<string, unknown>, scope = new Map<string, string>(), signingKeys = new Map<string, string>()): HelperContext {
+  return { with: withArgs, scope, signingKeys, send: async () => ({ status: 0, headers: {} }) } as unknown as HelperContext;
 }
 
-async function proofOf(withArgs: Record<string, unknown>, scope = new Map<string, string>()) {
-  const response = await dpopProof(ctx(withArgs, scope));
+async function proofOf(withArgs: Record<string, unknown>, scope = new Map<string, string>(), signingKeys = new Map<string, string>()) {
+  const response = await dpopProof(ctx(withArgs, scope, signingKeys));
   assert.equal(response.status, 200);
   const body = response.body as { proof: string; jkt: string };
   return { ...body, ...decodeJwtSegments(body.proof) } as { proof: string; jkt: string; header: Record<string, unknown>; payload: Record<string, unknown> };
@@ -45,9 +45,10 @@ test('jkt is the RFC 7638 thumbprint of the embedded jwk', async () => {
 
 test('named key is reused across calls; distinct names give distinct keys', async () => {
   const scope = new Map<string, string>();
-  const a1 = await proofOf({ htm: 'GET', htu: 'u', key: 'a' }, scope);
-  const a2 = await proofOf({ htm: 'GET', htu: 'u', key: 'a' }, scope);
-  const b = await proofOf({ htm: 'GET', htu: 'u', key: 'b' }, scope);
+  const signingKeys = new Map<string, string>();
+  const a1 = await proofOf({ htm: 'GET', htu: 'u', key: 'a' }, scope, signingKeys);
+  const a2 = await proofOf({ htm: 'GET', htu: 'u', key: 'a' }, scope, signingKeys);
+  const b = await proofOf({ htm: 'GET', htu: 'u', key: 'b' }, scope, signingKeys);
   assert.equal(a1.jkt, a2.jkt);
   assert.notEqual(a1.jkt, b.jkt);
   assert.notEqual(a1.payload.jti, a2.payload.jti, 'each proof gets a fresh jti');
@@ -98,6 +99,25 @@ test('rejects missing htm/htu and unknown omit entries', async () => {
   await assert.rejects(dpopProof(ctx({ htu: 'u' })), /with\.htm/);
   await assert.rejects(dpopProof(ctx({ htm: 'GET' })), /with\.htu/);
   await assert.rejects(dpopProof(ctx({ htm: 'GET', htu: 'u', omit: ['nope'] })), /omit/);
+});
+
+test('the DPoP private key lives in the signing-key store, never the scenario scope', async () => {
+  const scope = new Map<string, string>();
+  const signingKeys = new Map<string, string>();
+  await proofOf({ htm: 'GET', htu: 'u', key: 'leak-check' }, scope, signingKeys);
+  // No private material visited the scenario scope (which is what a report
+  // diff would serialize on a failed comparison).
+  for (const [key, value] of scope.entries()) {
+    assert.doesNotMatch(key, /__dpop_key:/, 'private key slot must never be in scope');
+    assert.doesNotMatch(value, /"d"/, 'no JWK private member may be in scope');
+  }
+  assert.equal(scope.size, 0, 'the scenario scope stays empty after signing a proof');
+  // The private JWK is confined to the runner-owned store instead.
+  assert.ok([...signingKeys.keys()].some((k) => k.startsWith('__dpop_key:')), 'the private key is in the signing-key store');
+});
+
+test('a context without the signing-key store fails closed', async () => {
+  await assert.rejects(dpopProof({ with: { htm: 'GET', htu: 'u' }, scope: new Map(), send: async () => ({ status: 0, headers: {} }) } as unknown as HelperContext), /signing-key store/);
 });
 
 test('proof segments are valid base64url JSON', async () => {

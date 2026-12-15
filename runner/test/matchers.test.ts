@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureValue, compareResponse, type ActualResponse } from '../src/compare.js';
+import { isHasKeyTypeMatcher } from '../src/matchers.js';
 
 const runnerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -82,6 +83,20 @@ test('assert-only steps fail closed on a mismatched capture', () => {
   const scope = new Map<string, string>([['iat', '1700000000'], ['exp', '1700000000']]);
   const expect = { status: 200, json: { check: { $ltCapture: ['iat', 'exp'] } } } as never;
   assert.equal(compareResponse(expect, response(200, { check: true }), scope).length, 1);
+});
+
+test('$hasKeyType matcher accepts AKP alongside RSA/EC/OKP', () => {
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: 'AKP' }), true);
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: ['RSA', 'AKP'] }), true);
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: 'oct' }), false);
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: [] }), false);
+});
+
+test('$hasKeyType matches a published AKP key end-to-end', () => {
+  const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
+  const body = { keys: [{ kty: 'RSA', n: 'AAAA', e: 'AQAB' }, { kty: 'AKP', alg: 'ML-DSA-65', pub: 'AAAA' }] };
+  assert.deepEqual(compareResponse(expect, response(200, body)), []);
+  assert.equal(compareResponse(expect, response(200, { keys: [{ kty: 'RSA', n: 'AAAA', e: 'AQAB' }] })).length, 1);
 });
 
 test('$contains matcher passes when the array contains the value, fails otherwise', () => {
