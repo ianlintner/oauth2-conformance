@@ -387,6 +387,11 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
   const problems = explicit
     ? algJwksProblems(metadata, jwks, members, [], forbiddenAlgs ?? [])
     : algJwksProblems(metadata, jwks, members, DEFAULT_MEMBERS.slice(1), forbiddenAlgs ?? []);
+  // Surface the base diagnostic (missing/empty/malformed JWKS, missing
+  // members, non-asymmetric or forbidden advertised algs, key shape) before the
+  // fallback check, so a malformed JWKS reports "JWKS is missing or has no keys
+  // array" rather than a fallback-specific error (or a crash on `.keys.some`).
+  if (problems.length > 0) throw new Error(`check-alg-jwks: ${problems.join('; ')}`);
   // Local PQ fallback policy (PQ-FALLBACK): alongside a non-classical (AKP)
   // key the JWKS must also publish a usable classical signing key — an ES384
   // EC key with usable P-384 point material, or an RSA key of >= 3072 bits.
@@ -394,14 +399,21 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
   // lives here; it validates the classical key material (coordinates / modulus)
   // rather than only its advertised curve/metadata.
   if (rawFallback === true) {
-    const keys = (jwks as { keys: unknown[] }).keys as Record<string, unknown>[];
+    // The base check above guarantees `jwks.keys` is a nonempty array here, so
+    // `.some` is safe (no `.keys`-of-undefined crash on a non-JWKS object).
+    const keys = (jwks as { keys: Record<string, unknown>[] }).keys;
     const usableEs384 = keys.some((key) => keyCompatibleWithAlg(key, 'ES384'));
-    // The RSA arm mirrors keyCompatibleWithAlg's use/kid rules but additionally
-    // enforces the >= 3072-bit modulus (which that helper leaves to
-    // $rsaModulusBitsAtLeast). `use` must be absent or `sig` (never `enc`).
+    // Mirror keyCompatibleWithAlg's use/kid/alg rules for RSA, but additionally
+    // enforce the >= 3072-bit modulus (left to $rsaModulusBitsAtLeast there).
+    // `use` must be absent or `sig` (never `enc`), and a present `alg` must be
+    // an RSA JWS signing alg (RS*/PS*): an RSA-3072 key carrying only an
+    // encryption alg (e.g. RSA-OAEP) is not a usable signing fallback, matching
+    // how the ES384 arm rejects a mismatched `alg` via keyCompatibleWithAlg.
+    const rsaSigningAlgs: string[] = ASYMMETRIC_ALGS.filter((alg) => ALG_KEYS[alg].kty === 'RSA');
     const usableRsa3072 = keys.some((key) => isObject(key)
       && key.kty === 'RSA'
       && (key.use === undefined || key.use === 'sig')
+      && (key.alg === undefined || (typeof key.alg === 'string' && rsaSigningAlgs.includes(key.alg)))
       && typeof key.kid === 'string' && key.kid !== ''
       && rsaModulusBits(key.n) !== undefined
       && rsaModulusBits(key.n)! >= 3072);
@@ -409,7 +421,6 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
       throw new Error('check-alg-jwks: no usable classical fallback key (a keyed ES384/P-384 EC key, or a keyed RSA key of >= 3072 bits) beside the AKP key');
     }
   }
-  if (problems.length > 0) throw new Error(`check-alg-jwks: ${problems.join('; ')}`);
   return {
     status: 200,
     headers: {},

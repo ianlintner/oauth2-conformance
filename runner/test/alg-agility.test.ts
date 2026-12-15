@@ -561,3 +561,38 @@ test('require_classical_fallback requires a usable ES384 or RSA-3072 key beside 
   // A non-boolean value fails closed.
   await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, goodEs384] }, require_classical_fallback: 'yes' })), /require_classical_fallback must be boolean true/);
 });
+
+test('require_classical_fallback rejects an RSA key that cannot sign (encryption alg or absent-alg)', async () => {
+  const md = { id_token_signing_alg_values_supported: ['ML-DSA-65'] };
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' } as Record<string, unknown>;
+  const { publicKey: rsa } = generateKeyPairSync('rsa', { modulusLength: 3072 });
+  const base = rsa.export({ format: 'jwk' }) as { n: string; e: string };
+  // A keyed RSA-3072 key carrying only an encryption alg is not a usable
+  // signing fallback (asymmetric sibling of the ES384 arm's alg==alt rejection).
+  const rsaOaep = { ...base, kid: 'k-enc', alg: 'RSA-OAEP', use: 'sig' } as Record<string, unknown>;
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsaOaep] }, require_classical_fallback: true })), /no usable classical fallback key/);
+  // A symmetric/unknown alg is likewise rejected.
+  const rsaHs = { ...base, kid: 'k-hs', alg: 'HS256', use: 'sig' } as Record<string, unknown>;
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsaHs] }, require_classical_fallback: true })), /no usable classical fallback key/);
+  // A keyed RSA-3072 with use: sig and algs RS256/PS256 (signing algs) passes.
+  const rsaRs = { ...base, kid: 'k-rs', alg: 'RS256', use: 'sig' } as Record<string, unknown>;
+  const ok = await checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsaRs] }, require_classical_fallback: true }));
+  assert.equal(ok.status, 200);
+});
+
+test('require_classical_fallback reports the descriptive JWKS error instead of crashing on a missing keys array', async () => {
+  const md = { id_token_signing_alg_values_supported: ['RS256'] };
+  // A JWKS that resolves to an object without a keys array must surface the
+  // "JWKS is missing or has no keys array" diagnostic, not a TypeError from
+  // `.keys.some` in the fallback check.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: md, jwks: { nokeys: true }, require_classical_fallback: true })),
+    /JWKS is missing or has no keys array/,
+  );
+  // An empty keys array surfaces the parallel empty-JWKS diagnostic.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [] }, require_classical_fallback: true })),
+    /JWKS has no keys/,
+  );
+});
