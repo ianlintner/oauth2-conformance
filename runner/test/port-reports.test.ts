@@ -377,18 +377,36 @@ test('status rejects a report filed under a directory that does not match its im
   assert.match(result.stderr, /declares implementation "alpha" but is filed under rust-oauth2-server/);
 });
 
-test('a non-wildcard report attributes a mismatched result profile to the report profile (no silent drop)', () => {
-  const manifest = parsePortManifest(`implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+test('status rejects a non-wildcard report whose result profile disagrees with the report profile', async () => {
+  const root = await statusFixture();
   // A core report whose single failing result has a typo'd profile ("corre")
-  // must still count as a core failure, not be silently skipped.
-  const corrupt = {
-    contract: PIN,
-    implementation: 'alpha',
-    profile: 'core',
-    results: [{ id: 'a.s1', status: 'stable', outcome: 'fail', profile: 'corre' }],
-  };
-  const port = computePortStatus(manifest, [corrupt as unknown as PortReport], [] as Requirement[]);
-  assert.deepEqual(port.cells.core?.results, { passed: 0, failed: 1, deferred: 0 });
+  // must be rejected, not silently dropped (which would hide the failure).
+  const reportsDir = path.join(root, 'docs', 'reports', 'alpha');
+  await mkdir(reportsDir, { recursive: true });
+  await writeFile(
+    path.join(reportsDir, 'core.json'),
+    JSON.stringify({
+      ...fullReport('alpha', 'core'),
+      results: [{ id: 'a.s1', status: 'stable', outcome: 'fail', profile: 'corre' }],
+    }),
+  );
+
+  const result = await cli(['status', '--root', root]);
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /report profile is "core" but a result declares profile "corre"/);
+});
+
+test('status rejects a report at an unexpected depth (not <impl>/<report>.json)', async () => {
+  const root = await statusFixture();
+  // A nested custom layout (two levels below docs/reports) is not the canonical
+  // shape and must fail with a targeted layout error, not an impl mismatch.
+  const nestedDir = path.join(root, 'docs', 'reports', 'x', 'nested');
+  await mkdir(nestedDir, { recursive: true });
+  await writeFile(path.join(nestedDir, 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  const result = await cli(['status', '--root', root]);
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /expected reports layout/);
 });
 
 test('refresh-ports rejects an unrecognized artifact layout before mutation', async () => {
@@ -438,4 +456,20 @@ test('refresh-ports refuses to overwrite a snapshot written by a different repos
     /# snapshot: ianlintner\/python-oauth2-server@/,
   );
   assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'python-oauth2-server')), ['core.json']);
+});
+
+test('refresh-ports rejects a run.json repository that disagrees with its input directory', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  // The directory is ianlintner/alpha but run.json names a different repository;
+  // the provenance and overwrite guard would otherwise disagree on the source.
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA, repository: 'ianlintner/other' }));
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  await assert.rejects(refreshPorts({ from, root }), /repository ianlintner\/other, but the input directory is ianlintner\/alpha/);
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
 });

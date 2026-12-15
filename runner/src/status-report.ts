@@ -284,16 +284,13 @@ export function computePortStatus(manifest: PortManifest, reports: PortReport[],
     // while the rendered row still displays the pinned contract.
     if (report.contract !== manifest.contract) continue;
     for (const result of report.results) {
-      // A non-wildcard report ran a single profile, so every result belongs to
-      // `report.profile`; a result whose inner `profile` disagrees is a corrupt
-      // (hand-edited) entry and must not be silently dropped from the counts.
-      // Only a `*` report carries per-result profiles (one run across many
-      // profiles), so multi-profile handling is retained there.
-      const profile = report.profile === '*' ? result.profile : report.profile;
       // Later reports win; duplicate scenario ids collapse to the last one, but a
       // scenario run under different profiles stays distinct (keyed by profile + id)
       // so a shared fixture cannot overwrite one profile's result with another's.
-      resultsByScenario.set(`${profile}\u0000${result.id}`, { status: result.status, outcome: result.outcome, profile });
+      // Keep `result.profile` as the authorative attribution: a `*` report carries
+      // per-result profiles, and a single-profile report's results are uniform (the
+      // CLI rejects any disagreement before aggregation in `commandStatus`).
+      resultsByScenario.set(`${result.profile}\u0000${result.id}`, { status: result.status, outcome: result.outcome, profile: result.profile });
     }
   }
 

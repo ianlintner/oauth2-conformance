@@ -109,6 +109,15 @@ async function readInput(from: string, owner: string, name: string): Promise<Por
     throw new Error(`${repo}/run.json has an invalid run_id`);
   }
   const repository = typeof run.repository === 'string' && run.repository.length > 0 ? run.repository : repo;
+  // run.json's `repository` must agree with the directory the input was placed
+  // under (`<from>/<owner>/<name>`). Otherwise a caller could keep the directory
+  // name constant while slipping a different source repository into the snapshot
+  // provenance and the overwrite guard. The collector always emits them equal.
+  if (repository !== repo) {
+    throw new Error(
+      `${repo}/run.json declares repository ${repository}, but the input directory is ${repo}; they must match`,
+    );
+  }
   const runId = typeof run.run_id === 'number' ? run.run_id : null;
   const runUrl = typeof run.run_url === 'string' && run.run_url.length > 0 ? run.run_url : null;
 
@@ -119,12 +128,14 @@ async function readInput(from: string, owner: string, name: string): Promise<Por
 async function readReports(root: string, input: PortInput): Promise<ReportContent[]> {
   const incoming = path.join(input.dir, 'reports');
   const names = await filesWithSuffix(incoming, /\.json$/);
-  // A recorded run (run_url / run_id) means the collector downloaded a
-  // `conformance-report` artifact; if that produced no top-level `*.json`, the
-  // layout is unrecognized (e.g. the artifact nested JSON in a subdirectory).
-  // Treating it as "missing" here would delete committed measurements, so fail
-  // before any mutation instead.
-  if (names.length === 0 && (input.runUrl !== null || input.runId !== null)) {
+  // A recorded run (`run_url` set) means the collector found a run with a
+  // `conformance-report` artifact and downloaded it; if that produced no
+  // top-level `*.json`, the layout is unrecognized (e.g. the artifact nested its
+  // JSON in a subdirectory). Treating it as "missing" here would delete
+  // committed measurements, so fail before any mutation instead. A claims-only
+  // input has `run_url: null` and is the one case where "no reports" is the
+  // expected, non-fatal outcome.
+  if (names.length === 0 && input.runUrl !== null) {
     throw new Error(
       `unrecognized artifact layout in ${incoming} for ${input.repo}: a run was recorded but no top-level *.json reports found`,
     );

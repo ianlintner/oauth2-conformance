@@ -205,16 +205,39 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
         return 1;
       }
       const record = data as PortReport;
-      // The committed layout is <reportsDir>/<implementation>/<profile>.json; the
-      // directory a report is filed under is the implementation it belongs to. Bind
-      // the report to that directory so a mislabeled artifact (e.g. a Python report
-      // committed under rust-oauth2-server/) cannot populate another port's counts.
-      const reportedImpl = path.basename(path.dirname(file));
+      // The committed layout is <reportsDir>/<implementation>/<profile>.json. Bind
+      // the report at that canonical depth so a mislabeled artifact (e.g. a Python
+      // report committed under rust-oauth2-server/) cannot populate another port's
+      // counts. Files at any other depth are not a recognized layout and fail with
+      // a targeted error rather than a misleading implementation mismatch.
+      const segments = path.relative(reportsDir, file).split(path.sep);
+      if (segments.length !== 2 || segments[0] === '' || segments[1] === '') {
+        console.error(
+          `INVALID ${file}: expected reports layout <reports-dir>/<implementation>/<report>.json (got ${segments.length} directory component${segments.length === 1 ? '' : 's'})`,
+        );
+        return 1;
+      }
+      const reportedImpl = segments[0] as string;
       if (reportedImpl !== record.implementation) {
         console.error(
           `INVALID ${file}: declares implementation ${JSON.stringify(record.implementation)} but is filed under ${reportedImpl}`,
         );
         return 1;
+      }
+      // A non-wildcard report ran a single profile, so every result must carry that
+      // profile; a disagreement means a corrupt (hand-edited) entry whose lone
+      // failure would otherwise be silently dropped from the counts. Reject it
+      // rather than attributing it to a profile it did not declare. `*` reports
+      // legitimately carry per-result profiles (one run across many profiles).
+      if (record.profile !== '*') {
+        for (const result of record.results) {
+          if (result.profile !== record.profile) {
+            console.error(
+              `INVALID ${file}: report profile is ${JSON.stringify(record.profile)} but a result declares profile ${JSON.stringify(result.profile)}`,
+            );
+            return 1;
+          }
+        }
       }
       reports.push(record);
     }
