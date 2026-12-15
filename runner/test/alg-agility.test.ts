@@ -54,11 +54,13 @@ function helperCtx(
   pqDefault = false,
   baseUrl?: string,
   signingKeys?: Map<string, string>,
+  httpCaptures?: Set<string>,
 ): HelperContext {
   return {
     with: withArgs,
     scope,
     signingKeys: signingKeys ?? new Map<string, string>(),
+    ...(httpCaptures !== undefined ? { httpCaptures } : {}),
     send: async () => ({ status: 0, headers: {} }),
     ...(configured ? { sut: { algAgility: {}, ...(pqDefault ? { pqDefault: {} } : {}) } } : {}),
     ...(baseUrl !== undefined ? { baseUrl } : {}),
@@ -66,14 +68,18 @@ function helperCtx(
 }
 
 // A scope carrying a metadata/JWKS pair as {{var}} capture references, mirroring
-// what a scenario captures from discovery/JWKS requests. `checkAlgJwks`'s
-// pq-default provenance check requires both documents to be scope-bound captures
-// (never literal objects).
-function pqCaptureScope(metadataDoc: Record<string, unknown>, jwksDoc: Record<string, unknown>): Map<string, string> {
-  return new Map<string, string>([
-    ['metadata', JSON.stringify(metadataDoc)],
-    ['jwks', JSON.stringify(jwksDoc)],
-  ]);
+// what a scenario captures from discovery/JWKS requests, plus the `httpCaptures`
+// set the runner populates when those values come from an actual HTTP response.
+// `checkAlgJwks`'s pq-default provenance check requires both documents to be
+// scope-bound captures from the SUT (never literal objects or helper output).
+function pqCaptureScope(metadataDoc: Record<string, unknown>, jwksDoc: Record<string, unknown>): { scope: Map<string, string>; httpCaptures: Set<string> } {
+  return {
+    scope: new Map<string, string>([
+      ['metadata', JSON.stringify(metadataDoc)],
+      ['jwks', JSON.stringify(jwksDoc)],
+    ]),
+    httpCaptures: new Set<string>(['metadata', 'jwks']),
+  };
 }
 
 test('the D-ALG-3 metadata/JWKS cross-check passes on a fully provisioned pair', async () => {
@@ -134,18 +140,22 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
   const pqJwks = { keys: [...jwks.keys, akp] };
   // pq-default must be bound to scope-bound captures, so build a context from
   // {{var}} references + the documents captured in the scope.
-  const pqctx = (md: Record<string, unknown>, jk: Record<string, unknown>, opts: { pqDefault?: boolean; requirePq?: unknown } = {}): HelperContext =>
-    helperCtx(
+  const pqctx = (md: Record<string, unknown>, jk: Record<string, unknown>, opts: { pqDefault?: boolean; requirePq?: unknown } = {}): HelperContext => {
+    const { scope, httpCaptures } = pqCaptureScope(md, jk);
+    return helperCtx(
       { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: opts.requirePq ?? true },
       true,
-      pqCaptureScope(md, jk),
+      scope,
       opts.pqDefault ?? true,
       baseUrl,
+      undefined,
+      httpCaptures,
     );
+  };
 
   // Missing sutConfig.pqDefault throws before anything else.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(pqMetadata, pqJwks), false, baseUrl)),
+    checkAlgJwks(pqctx(pqMetadata, pqJwks, { pqDefault: false })),
     /pq-default is not configured/,
   );
   // A non-boolean value must fail closed too, never be silently ignored.
@@ -157,7 +167,7 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
   // capture, not a forged object (no HTTP request needed to write one).
   await assert.rejects(
     checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
-    /literal document cannot prove the SUT served it/,
+    /single \{\{var\}\} reference/,
   );
   // Metadata that fails to advertise ML-DSA-65 (and, when present, the
   // introspection list too) fails.
@@ -193,7 +203,7 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
   });
 });
 
-test('require_pq_default checks the captured metadata comes from the SUT under test (issuer == base URL origin)', async () => {
+test('require_pq_default checks the captured metadata comes from the SUT under test (issuer exactly matches the base URL)', async () => {
   const baseUrl = 'http://127.0.0.1:9002';
   const { publicKey } = generateKeyPairSync('ml-dsa-65');
   const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' };
@@ -204,20 +214,68 @@ test('require_pq_default checks the captured metadata comes from the SUT under t
     id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
   };
   const selfJwks = { keys: [rsa, akp] };
-  // Same-origin issuer passes (documents as {{var}} captures).
-  const ok = await checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(selfMetadata, selfJwks), true, baseUrl));
+  const pqCtx = (md: Record<string, unknown>, jk: Record<string, unknown>, captures = pqCaptureScope(md, jk)): HelperContext => {
+    return helperCtx(
+      { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true },
+      true,
+      captures.scope,
+      true,
+      baseUrl,
+      undefined,
+      captures.httpCaptures,
+    );
+  };
+  // Same-issuer (exact) passes (documents as {{var}} captures from HTTP).
+  const ok = await checkAlgJwks(pqCtx(selfMetadata, selfJwks));
   assert.equal(ok.status, 200);
   // A foreign issuer (another SUT's discovery document) fails closed.
   const foreign = { ...selfMetadata, issuer: 'http://127.0.0.1:1' };
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(foreign, selfJwks), true, baseUrl)),
-    /issuer does not match the SUT base URL/,
+    checkAlgJwks(pqCtx(foreign, selfJwks)),
+    /issuer does not exactly match the SUT base URL/,
+  );
+  // A same-origin issuer on a different path fails closed (exact identity,
+  // not merely origin equality — a different directory is a different SUT).
+  const differentPath = { ...selfMetadata, issuer: 'http://127.0.0.1:9002/other' };
+  await assert.rejects(
+    checkAlgJwks(pqCtx(differentPath, selfJwks)),
+    /issuer does not exactly match the SUT base URL/,
   );
   // A non-URL issuer fails closed rather than being silently skipped.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope({ ...selfMetadata, issuer: 'not a url' }, selfJwks), true, baseUrl)),
-    /issuer is not an absolute URL/,
+    checkAlgJwks(pqCtx({ ...selfMetadata, issuer: 'not a url' }, selfJwks)),
+    /not an absolute URL/,
   );
+  // A document reference that is not a single {{var}} (embedded literal text)
+  // is rejected: an inert `{{` marker beside literal content cannot name a
+  // capture unambiguously.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: '{"x":{{metadata}}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(selfMetadata, selfJwks).scope, true, baseUrl, undefined, pqCaptureScope(selfMetadata, selfJwks).httpCaptures)),
+    /single \{\{var\}\} reference/,
+  );
+  // A {{var}} reference that was NOT captured from an HTTP response (e.g. a
+  // helper output or harness-supplied value) is rejected: provenance requires
+  // the value came from the SUT this run.
+  const noHttpProvenance = helperCtx(
+    { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true },
+    true,
+    pqCaptureScope(selfMetadata, selfJwks).scope,
+    true,
+    baseUrl,
+    undefined,
+    // httpCaptures OMITTED entirely (and separately, not containing the refs).
+  );
+  await assert.rejects(checkAlgJwks(noHttpProvenance), /was not captured from the SUT/);
+  const partialProvenance = helperCtx(
+    { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true },
+    true,
+    pqCaptureScope(selfMetadata, selfJwks).scope,
+    true,
+    baseUrl,
+    undefined,
+    new Set<string>(['metadata']), // jwks missing
+  );
+  await assert.rejects(checkAlgJwks(partialProvenance), /was not captured from the SUT/);
 });
 
 test('jwkAlgConsistent rejects AKP keys missing alg/pub, with wrong pub length, or carrying priv', () => {
@@ -246,6 +304,26 @@ test('an AKP key must be published with use:sig, but classical keys may omit use
   // Classical keys keep the RFC 7517 OPTIONAL use (compatibility is unchanged).
   const rsa = (() => { const { publicKey: p } = generateKeyPairSync('rsa', { modulusLength: 2048 }); return p.export({ format: 'jwk' }) as Record<string, unknown>; })();
   assert.equal(keyCompatibleWithAlg({ ...rsa, kid: 'rsa' }, 'RS256'), true, 'RSA without use stays compatible');
+});
+
+test('a mixed JWKS cannot smuggle a non-conforming AKP key past candidate selection', () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  const good = { ...akp, kid: 'k-good', use: 'sig' };
+  const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'k-rs256', alg: 'RS256', use: 'sig' };
+  const md = { id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'] };
+  // One good AKP plus another AKP missing use:sig / use:enc / kid must fail the
+  // per-key publication check, not pass on the strength of the good key.
+  const missingUse = { ...akp, kid: 'k-bad' };
+  const encUse = { ...akp, kid: 'k-enc', use: 'enc' };
+  const noKid = { ...akp, use: 'sig' };
+  for (const bad of [missingUse, encUse, noKid]) {
+    const keys = [rsa, good, bad] as Record<string, unknown>[];
+    assert.ok(algJwksProblems(md, { keys }).length > 0, `malformed AKP beside a good key must fail: ${JSON.stringify(bad)}`);
+  }
+  // A JWKS with only well-formed AKP keys passes.
+  assert.deepEqual(algJwksProblems(md, { keys: [rsa, good] }), []);
 });
 
 test('ML-DSA algs and AKP pub byte sizes match RFC 9964 Table 1', () => {

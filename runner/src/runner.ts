@@ -74,6 +74,14 @@ export interface HelperContext {
    * reuse keys here, keyed by a `kid` slot, and publish only the public JWK.
    */
   signingKeys?: Map<string, string>;
+  /**
+   * Scenario-scope variable names captured from an actual HTTP response during
+   * THIS run's scenario execution (i.e. a capture on a `request` step, not on a
+   * `use` helper output nor a harness-supplied value). The pq-default provenance
+   * check uses this to bind its documents to the SUT under test rather than a
+   * literal or helper-forged value.
+   */
+  httpCaptures?: Set<string>;
   /** Primary SUT base URL (readiness polling by `sut-restart`). */
   baseUrl?: string;
   /** SUT interface v2 runtime supplied by the harness; absent capabilities fail closed. */
@@ -132,6 +140,10 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
 
   for (const scenario of selected) {
     const scope = new Map<string, string>();
+    // Names captured from actual HTTP responses this scenario (vs helper output
+    // or harness-supplied values): the pq-default provenance check rejects any
+    // document reference that is not bound to such a capture.
+    const httpCaptures = new Set<string>();
     // Harness-supplied exposition family names are scenario variables, not
     // SUT claims: the contract defines metric behaviour, not family names.
     for (const [key, value] of Object.entries(options.sut?.metrics ?? {})) {
@@ -146,6 +158,10 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
       for (let iteration = 0; iteration < repetitions; iteration += 1) {
         try {
           let actual: import('./compare.js').ActualResponse;
+          // HTTP request steps (with a `request`) capture directly from the SUT
+          // response; `use` helpers and assert-only steps do not. Only the former
+          // count as SUT-response provenance for the pq-default check.
+          const capturedFromHttp = step.use === undefined && step.assert === undefined;
         if (step.use !== undefined) {
           const helper = options.helpers?.[step.use];
           if (helper === undefined) throw new Error(`unknown step helper: ${step.use}`);
@@ -159,6 +175,7 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
             with: step.with ?? {},
             sessions,
             signingKeys,
+            httpCaptures,
             baseUrl: options.baseUrl,
             ...(options.sut !== undefined ? { sut: options.sut } : {}),
             ...(options.sut?.logoutReceiverInstance !== undefined ? { logoutReceiver: options.sut.logoutReceiverInstance } : {}),
@@ -203,6 +220,7 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
             diffs.push({ path: `${step.id}.capture.${name}`, expected: expression, actual: undefined, reason: 'capture expression found no value' });
           } else {
             scope.set(name, value);
+            if (capturedFromHttp) httpCaptures.add(name);
           }
         }
         if (step.assert !== undefined) {

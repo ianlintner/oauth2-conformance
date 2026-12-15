@@ -59,8 +59,12 @@ test('loadMlDsaSigningKey reuses a named key across calls, distinct across alg l
 });
 
 // Node's built-in crypto provides ML-DSA-44/65/87 keygen and signing from
-// Node 24.6.0 (engines.node matches); this test pins that the keys the runner
-// actually mints are usable, and guards against a Node that lacks ML-DSA.
+// Node 24.6.0, which is also this package's declared engine floor
+// (`package.json` `engines.node: ">=24.6.0"`). This test guards that the keys
+// the runner actually mints are usable on the CI Node (Ubuntu binaries) and
+// fails loudly on a Node that lacks ML-DSA — it does not (and cannot, as a unit
+// test) independently prove the upstream engine-floor claim, which Node's own
+// release notes document. CI exercises it on the pinned Node major.
 test('Node built-in crypto supports ml-dsa-44/65/87 keygen and sign', () => {
   for (const alg of ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'] as const) {
     const { privateKey } = generateKeyPairSync(alg);

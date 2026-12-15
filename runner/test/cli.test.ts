@@ -265,7 +265,7 @@ test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require
     const foreign = await cli(runArgs);
     assert.equal(foreign.code, 1);
     assert.match(foreign.stdout, /FAIL pqc\.default\.pq-default-server-created/);
-    assert.match(foreign.stdout, /issuer does not match the SUT base URL/);
+    assert.match(foreign.stdout, /issuer does not exactly match the SUT base URL/);
   } finally {
     server.close();
   }

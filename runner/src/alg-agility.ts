@@ -100,6 +100,30 @@ function specAkp(jwk: Record<string, unknown>): boolean {
 }
 
 /**
+ * Reason an AKP key fails its RFC 9964 §3 publication requirements, or undefined
+ * when it is a well-formed published AKP key. RFC 9964 makes `alg` and `pub`
+ * REQUIRED and `priv` MUST NOT appear; the profile additionally requires every
+ * PUBLISHED AKP key to be keyed (`kid`) and a signing key (`use: sig`, since an
+ * AKP key is a signing key). This is checked per AKP entry in the JWKS — not only
+ * during advertised-alg candidate selection — so a mixed JWKS cannot smuggle a
+ * non-conforming AKP key past the check on the strength of one good key.
+ */
+function akpPublicationProblem(jwk: Record<string, unknown>): string | undefined {
+  if (!specAkp(jwk)) return undefined;
+  const problems: string[] = [];
+  if (typeof jwk.alg !== 'string' || !(ML_DSA_ALGS as readonly string[]).includes(jwk.alg)) problems.push('missing/unknown alg');
+  if (jwk.use !== 'sig') problems.push(jwk.use === undefined ? 'missing use:sig' : `use:${String(jwk.use)}`);
+  if (typeof jwk.kid !== 'string' || jwk.kid === '') problems.push('missing kid');
+  if (jwk.priv !== undefined || jwk.d !== undefined) problems.push('carries priv/d');
+  if (typeof jwk.pub !== 'string') {
+    problems.push('missing pub');
+  } else if ((decodeBase64urlStrict(jwk.pub)?.length ?? -1) !== AKP_PUB_BYTES[jwk.alg as keyof typeof AKP_PUB_BYTES]) {
+    problems.push('wrong pub length');
+  }
+  return problems.length === 0 ? undefined : `AKP key ${problems.join(', ')}`;
+}
+
+/**
  * Consistency of a key material's own `alg` with `kty`/`crv` (RFC 7517 4.4,
  * RFC 7518 3.1 table, RFC 8037). Only JWS signing algs are in scope: an
  * encryption key (e.g. `alg: RSA-OAEP`, `use: enc`) or a symmetric key is not
@@ -150,6 +174,12 @@ export function algJwksProblems(
 
   for (const [index, jwk] of keys.entries()) {
     if (!jwkAlgConsistent(jwk)) problems.push(`JWKS key ${index} has an alg inconsistent with its kty/crv`);
+    // Every PUBLISHED AKP key must satisfy its RFC 9964 §3 publication shape
+    // (keyed, use:sig, alg + pub, no priv/d), independently of which algs the
+    // metadata advertises: a mixed JWKS cannot smuggle a malformed AKP key past
+    // the check on the strength of one conforming key.
+    const akpProblem = akpPublicationProblem(jwk);
+    if (akpProblem !== undefined) problems.push(`JWKS key ${index} is an ${akpProblem}`);
   }
 
   const advertised = new Set<string>();
@@ -191,6 +221,19 @@ function resolveValue(context: HelperContext, name: string): unknown {
   throw new Error(`check-alg-jwks: with.${name} must be a metadata/JWKS object (or a JSON string resolving to one)`);
 }
 
+/**
+ * The single capture variable a `with.*` value references, when it is EXACTLY
+ * one `{{name}}` reference with no surrounding literal text. Returns undefined
+ * for any literal object, a non-string, or a string with extra content. This is
+ * what binds a pq-default document to a scope capture: a partial or embedded
+ * `{{` cannot name the capture unambiguously.
+ */
+function referencedCapture(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = /^\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}$/.exec(value.trim());
+  return match?.[1];
+}
+
 export async function checkAlgJwks(context: HelperContext): Promise<ActualResponse> {
   if (context.sut?.algAgility === undefined) {
     throw new Error('check-alg-jwks: alg-agility is not configured (set sutConfig.algAgility)');
@@ -208,34 +251,42 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
     }
     // Provenance: pq-default must be proven against the SUT under test in THIS
     // run, never against a literal document or another issuer's capture.
-    // (a) The two documents must be scope-bound captures (with.metadata /
-    //     with.jwks values that reference an earlier `capture` via `{{var}}`),
-    //     not literal objects the scenario author could forge without a single
-    //     HTTP request. A literal document cannot prove the SUT served it.
+    // (a) Both `with.metadata` and `with.jwks` must be exact `{{var}}` references
+    //     to scope variables captured from an actual HTTP response this run
+    //     (tracked in HelperContext.httpCaptures by the runner when a `request`
+    //     step's capture succeeds). A literal object (or a literal JSON string,
+    //     even one containing `{{`) can be written without a single HTTP request,
+    //     and a helper-output or harness-supplied value was not served by the
+    //     SUT, so none of those can prove the SUT served the document.
     for (const name of ['metadata', 'jwks'] as const) {
-      const raw = context.with[name];
-      if (typeof raw !== 'string' || !raw.includes('{{')) {
-        throw new Error(`check-alg-jwks: pq-default requires with.${name} to be a captured {{var}} reference (a literal document cannot prove the SUT served it)`);
+      const ref = referencedCapture(context.with[name]);
+      if (ref === undefined) {
+        throw new Error(`check-alg-jwks: pq-default requires with.${name} to be a single {{var}} reference to a captured value (a literal or embedded-marker document cannot prove the SUT served it)`);
+      }
+      if (context.httpCaptures === undefined || !context.httpCaptures.has(ref)) {
+        throw new Error(`check-alg-jwks: pq-default requires with.${name} to reference a value captured from an HTTP response this run ({{${ref}}} was not captured from the SUT)`);
       }
     }
     // (b) The harness must know the SUT base URL and the metadata issuer must
-    //     exist and be same-origin with it. A missing issuer (or a missing
-    //     base URL) fails closed rather than being skipped.
+    //     equal it EXACTLY (a same-origin issuer with a different path is a
+    //     different SUT directory and must not satisfy the claim).
     if (context.baseUrl === undefined) {
       throw new Error('check-alg-jwks: pq-default requires a SUT base URL (HelperContext.baseUrl is not configured)');
     }
     const issuer = (metadata as Record<string, unknown>).issuer;
-    let issuerOrigin: string;
     if (typeof issuer !== 'string' || issuer === '') {
       throw new Error('check-alg-jwks: pq-default metadata must carry an issuer (captured document has no issuer)');
     }
+    let baseOrigin: string;
+    let issuerOrigin: string;
     try {
+      baseOrigin = new URL(context.baseUrl).origin;
       issuerOrigin = new URL(issuer).origin;
     } catch {
-      throw new Error('check-alg-jwks: pq-default metadata issuer is not an absolute URL');
+      throw new Error('check-alg-jwks: pq-default metadata issuer (or the SUT base URL) is not an absolute URL');
     }
-    if (new URL(context.baseUrl).origin !== issuerOrigin) {
-      throw new Error('check-alg-jwks: pq-default metadata issuer does not match the SUT base URL (captured document is from a different SUT)');
+    if (baseOrigin !== issuerOrigin || context.baseUrl.replace(/\/+$/, '') !== issuer.replace(/\/+$/, '')) {
+      throw new Error('check-alg-jwks: pq-default metadata issuer does not exactly match the SUT base URL (captured document is from a different SUT)');
     }
     // Require the pq-default assertions: ML-DSA-65 is advertised and an AKP
     // ML-DSA-65 key is published before the generic checks run, so a server
