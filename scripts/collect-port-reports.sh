@@ -92,10 +92,15 @@ for repo in "${REPOS[@]}"; do
     continue
   fi
 
-  # `list_successful_main_runs | select_run_with_artifact` separates a genuine
-  # "no artifact" outcome (empty output) from an API/transport failure, so a
-  # transient error cannot masquerade as "missing" and erase committed results.
-  selected="$(list_successful_main_runs "$repo" "$workflow_id" | select_run_with_artifact "$repo")" \
+  # Drain the full run list BEFORE selecting, so `select_run_with_artifact` can
+  # stop early without SIGPIPE-ing a still-writing `gh --paginate` producer
+  # (which would make the pipeline fail under `set -o pipefail`). Reading into a
+  # temp file also keeps a genuine "no artifact" outcome (empty selection) apart
+  # from an API/transport failure (non-zero `list_successful_main_runs`).
+  runs_file="$WORK/$repo.runs.tsv"
+  list_successful_main_runs "$repo" "$workflow_id" > "$runs_file" \
+    || { echo "ERROR: aborting, collection for $repo failed" >&2; exit 1; }
+  selected="$(select_run_with_artifact "$repo" < "$runs_file")" \
     || { echo "ERROR: aborting, collection for $repo failed" >&2; exit 1; }
 
   run_id=""

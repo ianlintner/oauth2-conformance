@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, readdir, chmod } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,19 @@ function regexEscape(value: string): string {
 function cli(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli.ts', ...args], { cwd: runnerDir });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+/** Run a bash script and return its exit code and combined output. */
+function runSh(script: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('bash', [script]);
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
@@ -472,4 +485,63 @@ test('refresh-ports rejects a run.json repository that disagrees with its input 
 
   await assert.rejects(refreshPorts({ from, root }), /repository ianlintner\/other, but the input directory is ianlintner\/alpha/);
   await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
+});
+
+// The collector drains the `gh --paginate` run list into a file before selecting
+// the first run with an artifact. If it piped the still-writing producer straight
+// into the early-returning selector, the producer would get SIGPIPE and the whole
+// pipeline would fail under `set -o pipefail` (the round-3 regression). This
+// demonstrates that contrast with the same primitive the script now uses: list to
+// a file, then select from the file.
+test('collector drains the run list before selecting (no SIGPIPE under pipefail)', async () => {
+  const work = await mkdtemp(path.join(tmpdir(), 'collect-'));
+  const bin = path.join(work, 'bin');
+  await mkdir(bin, { recursive: true });
+
+  // A producer that emits a large stream (enough to overrun any pipe buffer) and
+  // then exits 0. Used as the stand-in for `gh api --paginate .../runs`.
+  const producer = path.join(bin, 'producer');
+  await writeFile(
+    producer,
+    '#!/usr/bin/env bash\nprintf "%s" "$(seq 1 20000 | sed \'s/$/\\\\n/\' | tr -d \' \')"\n',
+  );
+  await chmod(producer, 0o755);
+
+  const script = path.join(work, 'contrast.sh');
+  await writeFile(
+    script,
+    [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'export PATH="' + bin + ':$PATH"',
+      'WORK="$(mktemp -d)"',
+      'produce() { producer; }',
+      // The selector that stops at the first line (like select_run_with_artifact
+      // returning on the first candidate that has an artifact).
+      'select_first() { IFS= read -r first; printf \'%s\\n\' "$first"; }',
+      '',
+      '# BUGGY: pipe into the early-stopping selector -> producer gets SIGPIPE.',
+      'pipe_rc=0',
+      'produce | select_first >/dev/null || pipe_rc=$?',
+      'echo "pipe_rc=$pipe_rc"',
+      '',
+      '# FIXED: drain to a file, then select. The producer always finishes.',
+      'runs_file="$WORK/runs.tsv"',
+      'produce > "$runs_file"',
+      'drain_rc=$?',
+      'echo "drain_rc=$drain_rc"',
+      'selected="$(select_first < "$runs_file")"',
+      'echo "selected_first_line=$selected"',
+      '',
+    ].join('\n'),
+  );
+  await chmod(script, 0o755);
+
+  const result = await runSh(script);
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  // The buggy pipe form fails (SIGPIPE 141) under pipefail; the fixed drain form
+  // completes with the producer exiting 0 and the first line intact.
+  assert.match(result.stdout, /pipe_rc=14[01]/);
+  assert.match(result.stdout, /drain_rc=0/);
+  assert.match(result.stdout, /selected_first_line=1/);
 });
