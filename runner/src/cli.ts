@@ -34,7 +34,7 @@ import { readLogoutToken, frontchannelCapture } from './logout-helpers.js';
 import { validateRepository, validateReport } from './schema-validate.js';
 import { refreshPorts } from './refresh-ports.js';
 import { parseContractRef } from './manifest.js';
-import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, type PortManifest, type PortReport } from './status-report.js';
+import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, reportProfileConflict, type PortManifest, type PortReport } from './status-report.js';
 
 interface ParsedArgs {
   command: string;
@@ -229,15 +229,10 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
       // failure would otherwise be silently dropped from the counts. Reject it
       // rather than attributing it to a profile it did not declare. `*` reports
       // legitimately carry per-result profiles (one run across many profiles).
-      if (record.profile !== '*') {
-        for (const result of record.results) {
-          if (result.profile !== record.profile) {
-            console.error(
-              `INVALID ${file}: report profile is ${JSON.stringify(record.profile)} but a result declares profile ${JSON.stringify(result.profile)}`,
-            );
-            return 1;
-          }
-        }
+      const conflict = reportProfileConflict(record);
+      if (conflict !== undefined) {
+        console.error(`INVALID ${file}: ${conflict}`);
+        return 1;
       }
       reports.push(record);
     }

@@ -18,7 +18,7 @@
 
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parsePortManifest, type PortManifest } from './status-report.js';
+import { parsePortManifest, reportProfileConflict, type PortManifest, type PortReport } from './status-report.js';
 import { validateReport } from './schema-validate.js';
 
 export interface RefreshPortsOptions {
@@ -79,6 +79,24 @@ async function filesWithSuffix(dir: string, suffix: RegExp): Promise<string[]> {
   return entries.filter((entry) => entry.isFile() && suffix.test(entry.name)).map((entry) => entry.name).sort();
 }
 
+/** Recursively collect files matching a suffix under `dir`, as absolute paths. */
+async function filesUnder(dir: string, suffix: RegExp): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw cause;
+  }
+  const found: string[] = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) found.push(...(await filesUnder(full, suffix)));
+    else if (entry.isFile() && suffix.test(entry.name)) found.push(full);
+  }
+  return found.sort();
+}
+
 /** Read one <repo> input directory, validating manifest identity and run.json. */
 async function readInput(from: string, owner: string, name: string): Promise<PortInput> {
   const repo = `${owner}/${name}`;
@@ -127,7 +145,15 @@ async function readInput(from: string, owner: string, name: string): Promise<Por
 /** Read and validate the incoming reports, binding each to the source manifest. */
 async function readReports(root: string, input: PortInput): Promise<ReportContent[]> {
   const incoming = path.join(input.dir, 'reports');
-  const names = await filesWithSuffix(incoming, /\.json$/);
+  // List every `*.json` under `reports/` (recursively) so a partly nested
+  // artifact — some reports at the top level and some in a subdirectory — is
+  // detected instead of silently dropping the nested ones during stale cleanup.
+  const allJson = await filesUnder(incoming, /\.json$/);
+  const names = allJson
+    .filter((file) => path.dirname(file) === incoming)
+    .map((file) => path.relative(incoming, file))
+    .sort();
+  const nested = allJson.filter((file) => path.dirname(file) !== incoming);
   // A recorded run (`run_url` set) means the collector found a run with a
   // `conformance-report` artifact and downloaded it; if that produced no
   // top-level `*.json`, the layout is unrecognized (e.g. the artifact nested its
@@ -135,9 +161,16 @@ async function readReports(root: string, input: PortInput): Promise<ReportConten
   // committed measurements, so fail before any mutation instead. A claims-only
   // input has `run_url: null` and is the one case where "no reports" is the
   // expected, non-fatal outcome.
-  if (names.length === 0 && input.runUrl !== null) {
+  if (names.length === 0 && (input.runUrl !== null || nested.length > 0)) {
     throw new Error(
       `unrecognized artifact layout in ${incoming} for ${input.repo}: a run was recorded but no top-level *.json reports found`,
+    );
+  }
+  // A mix of top-level and nested reports (a partly nested artifact) would let
+  // stale cleanup delete the nested measurements it did not see; reject it.
+  if (nested.length > 0) {
+    throw new Error(
+      `unrecognized artifact layout in ${incoming} for ${input.repo}: nested report ${path.relative(input.dir, nested[0] as string)} is not a top-level *.json`,
     );
   }
   const contents: ReportContent[] = [];
@@ -159,6 +192,12 @@ async function readReports(root: string, input: PortInput): Promise<ReportConten
           `but ${input.repo}/conformance.yaml declares ${input.manifest.implementation}`,
       );
     }
+    // Apply the same per-result profile check `status` runs before aggregation, so
+    // refresh cannot write a report STATUS will later refuse to read: a
+    // non-wildcard report whose lone failing result carries a mistyped profile
+    // would otherwise be silently dropped from the committed counts on re-read.
+    const conflict = reportProfileConflict(data as PortReport);
+    if (conflict !== undefined) throw new Error(`INVALID ${file}: ${conflict}`);
     contents.push({ name, text: `${text.trimEnd()}\n` });
   }
   return contents;

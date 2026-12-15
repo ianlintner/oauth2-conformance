@@ -229,6 +229,22 @@ export interface PortReport {
   results: PortReportResult[];
 }
 
+/**
+ * A non-wildcard report ran a single profile, so every result in it must carry
+ * that same profile. A disagreement means a corrupt (hand-edited) entry whose
+ * lone failure would otherwise be silently dropped from the counts (a result
+ * whose `profile` matches no claim is skipped, hiding exactly the failure that
+ * matters). Returns a human-readable description of the first disagreement, or
+ * `undefined` when the report is consistent. `*` reports legitimately carry
+ * per-result profiles (one run across many profiles) and are always consistent.
+ */
+export function reportProfileConflict(report: PortReport): string | undefined {
+  if (report.profile === '*') return undefined;
+  const offender = report.results.find((result) => result.profile !== report.profile);
+  if (offender === undefined) return undefined;
+  return `report profile is ${JSON.stringify(report.profile)} but a result declares profile ${JSON.stringify(offender.profile)}`;
+}
+
 export interface PortCell {
   claimed: boolean;
   /** Undefined when the port claims the profile but no report was supplied. */

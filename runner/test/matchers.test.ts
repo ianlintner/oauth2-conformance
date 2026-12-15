@@ -138,6 +138,18 @@ test('$absent matcher passes when the member is absent, fails when present', () 
   assert.equal(diffs[0]!.path, 'refresh_token');
 });
 
+test('$absent diff redacts the present value so a secret never reaches a committed report', () => {
+  const expect = { status: 200, json: { client_secret: { $absent: true }, d: { $absent: true } } } as never;
+  const diffs = compareResponse(expect, response(200, { client_secret: 'hunter2-token', d: 'private-key-material' }));
+  assert.equal(diffs.length, 2);
+  for (const diff of diffs) {
+    assert.notEqual(diff.actual, 'hunter2-token');
+    assert.notEqual(diff.actual, 'private-key-material');
+  }
+  // The redacted marker states that a forbidden member was present, without the value.
+  assert.ok(diffs.every((diff) => diff.actual === '<redacted: forbidden member present>'));
+});
+
 test('expect.json interpolates {{var}} string leaves against the capture scope', () => {
   const scope = new Map<string, string>([['iss', 'https://sut.example']]);
   const expect = { status: 200, json: { issuer: '{{iss}}' } } as never;

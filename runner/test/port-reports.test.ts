@@ -422,6 +422,47 @@ test('status rejects a report at an unexpected depth (not <impl>/<report>.json)'
   assert.match(result.stderr, /expected reports layout/);
 });
 
+test('refresh-ports rejects a partly nested artifact instead of deleting its nested reports', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports', 'nested'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA, run_id: 1, run_url: 'https://github.com/ianlintner/alpha/actions/runs/1' }));
+  // One top-level report and one nested report: stale cleanup would otherwise
+  // delete the nested `operations.json` it never saw.
+  await writeFile(path.join(repoDir, 'reports', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+  const operations = { ...fullReport('alpha', 'operations'), profile: 'operations', results: [{ id: 'a.s2', status: 'stable', outcome: 'fail', profile: 'operations' }] };
+  await writeFile(path.join(repoDir, 'reports', 'nested', 'operations.json'), JSON.stringify(operations));
+
+  // A committed report that must survive the rejected refresh.
+  await mkdir(path.join(root, 'docs', 'reports', 'alpha'), { recursive: true });
+  await writeFile(path.join(root, 'docs', 'reports', 'alpha', 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+
+  await assert.rejects(refreshPorts({ from, root }), /nested report .* is not a top-level \*\.json/);
+  assert.deepEqual(await readdir(path.join(root, 'docs', 'reports', 'alpha')), ['core.json']);
+});
+
+test('refresh-ports rejects a report with a result profile that disagrees with the report profile', async () => {
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const root = await mkdtemp(path.join(tmpdir(), 'out-'));
+  await withSchemas(root);
+  const repoDir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(path.join(repoDir, 'reports'), { recursive: true });
+  await writeFile(path.join(repoDir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(repoDir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  // A core report whose result is mistyped "other": `status` would refuse to read
+  // it (silently dropping the failure), so refresh must reject it before writing.
+  await writeFile(
+    path.join(repoDir, 'reports', 'core.json'),
+    JSON.stringify({ ...fullReport('alpha', 'core'), results: [{ id: 'a.s1', status: 'stable', outcome: 'fail', profile: 'other' }] }),
+  );
+
+  await assert.rejects(refreshPorts({ from, root }), /report profile is "core" but a result declares profile "other"/);
+  await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
+});
+
 test('refresh-ports rejects an unrecognized artifact layout before mutation', async () => {
   const from = await mkdtemp(path.join(tmpdir(), 'from-'));
   const root = await mkdtemp(path.join(tmpdir(), 'out-'));
@@ -487,51 +528,82 @@ test('refresh-ports rejects a run.json repository that disagrees with its input 
   await assert.rejects(readFile(path.join(root, 'docs', 'ports', 'alpha.yaml')));
 });
 
-// The collector drains the `gh --paginate` run list into a file before selecting
-// the first run with an artifact. If it piped the still-writing producer straight
-// into the early-returning selector, the producer would get SIGPIPE and the whole
-// pipeline would fail under `set -o pipefail` (the round-3 regression). This
-// demonstrates that contrast with the same primitive the script now uses: list to
-// a file, then select from the file.
-test('collector drains the run list before selecting (no SIGPIPE under pipefail)', async () => {
+// The collector drains the `gh --paginate` run list into a file BEFORE selecting
+// the first run with an artifact, and `select_run_with_artifact` walks every
+// artifact page (`gh api --paginate .../artifacts?per_page=100`). Both matter
+// under `set -o pipefail`: piping a still-writing `gh --paginate` producer into
+// an early-returning reader SIGPIPEs the producer (the round-3 regression), and
+// a matching artifact on a later page must still be found (the round-2
+// pagination fix). This test exercises the collector's *production* functions
+// verbatim (sourced from scripts/collect-port-reports.sh at runtime) against a
+// stubbed `gh`, so reverting either fix changes the sourced code and fails the
+// test.
+test('collector selects the qualifying run/artifact from paginated gh output', async () => {
+  const repoRoot = path.resolve(runnerDir, '..');
+  const collector = await readFile(path.join(repoRoot, 'scripts', 'collect-port-reports.sh'), 'utf8');
+  const lines = collector.split('\n');
+
+  const start = lines.findIndex((line) => line.startsWith('list_successful_main_runs()'));
+  const stop = lines.findIndex((line) => line.startsWith('write_claims_only()'));
+  assert.ok(start !== -1 && stop !== -1 && start < stop, 'collector function markers not found');
+  const funcs = lines.slice(start, stop).join('\n');
+
   const work = await mkdtemp(path.join(tmpdir(), 'collect-'));
   const bin = path.join(work, 'bin');
   await mkdir(bin, { recursive: true });
 
-  // A producer that emits a large stream (enough to overrun any pipe buffer) and
-  // then exits 0. Used as the stand-in for `gh api --paginate .../runs`.
-  const producer = path.join(bin, 'producer');
+  // A stubbed `gh` emulating `gh api --paginate ... --jq <expr>`: it emits the
+  // already-jq-extracted lines. The runs list puts the only qualifying run (99)
+  // LAST (as if it lived on a later page), so a selector that stops at the first
+  // candidate would miss it. The artifacts endpoint returns no artifact for any
+  // run except 99, which reports a live `conformance-report` artifact id.
+  const ghStub = path.join(bin, 'gh');
   await writeFile(
-    producer,
-    '#!/usr/bin/env bash\nprintf "%s" "$(seq 1 20000 | sed \'s/$/\\\\n/\' | tr -d \' \')"\n',
+    ghStub,
+    [
+      '#!/usr/bin/env bash',
+      'set -euo pipefail',
+      'path=""',
+      'for a in "$@"; do case "$a" in *"actions"*) path="$a";; esac; done',
+      'case "$path" in',
+      // Only the qualifying run (99) has the live artifact. The `--jq` expression
+      // already selected `.name == "conformance-report" and .expired == false`,
+      // so the stub emits just the `.id` (one id = the artifact) or nothing.
+      // The artifacts cases must precede `*runs*` (an artifacts URL also contains
+      // "runs").
+      '  */runs/99/artifacts*)',
+      '    printf "167\\n"',
+      '    ;;',
+      '  *artifacts*)',
+      '    printf ""',
+      '    ;;',
+      '  *runs*)',
+      '    printf "10\\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\thttps://github.com/ianlintner/demo/actions/runs/10\\n"',
+      '    printf "20\\tcccccccccccccccccccccccccccccccccccccccc\\thttps://github.com/ianlintner/demo/actions/runs/20\\n"',
+      '    printf "99\\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\thttps://github.com/ianlintner/demo/actions/runs/99\\n"',
+      '    ;;',
+      'esac',
+      'exit 0',
+    ].join('\n'),
   );
-  await chmod(producer, 0o755);
+  await chmod(ghStub, 0o755);
 
-  const script = path.join(work, 'contrast.sh');
+  const script = path.join(work, 'production-select.sh');
   await writeFile(
     script,
     [
       '#!/usr/bin/env bash',
       'set -euo pipefail',
       'export PATH="' + bin + ':$PATH"',
-      'WORK="$(mktemp -d)"',
-      'produce() { producer; }',
-      // The selector that stops at the first line (like select_run_with_artifact
-      // returning on the first candidate that has an artifact).
-      'select_first() { IFS= read -r first; printf \'%s\\n\' "$first"; }',
+      funcs,
       '',
-      '# BUGGY: pipe into the early-stopping selector -> producer gets SIGPIPE.',
-      'pipe_rc=0',
-      'produce | select_first >/dev/null || pipe_rc=$?',
-      'echo "pipe_rc=$pipe_rc"',
-      '',
-      '# FIXED: drain to a file, then select. The producer always finishes.',
-      'runs_file="$WORK/runs.tsv"',
-      'produce > "$runs_file"',
-      'drain_rc=$?',
-      'echo "drain_rc=$drain_rc"',
-      'selected="$(select_first < "$runs_file")"',
-      'echo "selected_first_line=$selected"',
+      // The collector's real orchestration: list runs to a file (draining the
+      // producer), then select from the file.
+      'repo="demo" workflow_id="ci"',
+      'runs_file="$(mktemp)"',
+      'list_successful_main_runs "$repo" "$workflow_id" > "$runs_file"',
+      'selected="$(select_run_with_artifact "$repo" < "$runs_file")"',
+      'printf "selected=%s\\n" "$selected"',
       '',
     ].join('\n'),
   );
@@ -539,9 +611,9 @@ test('collector drains the run list before selecting (no SIGPIPE under pipefail)
 
   const result = await runSh(script);
   assert.equal(result.code, 0, result.stdout + result.stderr);
-  // The buggy pipe form fails (SIGPIPE 141) under pipefail; the fixed drain form
-  // completes with the producer exiting 0 and the first line intact.
-  assert.match(result.stdout, /pipe_rc=14[01]/);
-  assert.match(result.stdout, /drain_rc=0/);
-  assert.match(result.stdout, /selected_first_line=1/);
+  // The qualifying run (99, the only one with a live artifact) was selected even
+  // though it is the last record in the run list, proving the run list was fully
+  // drained to the file (no early-return SIGPIPE) and the artifact list was
+  // queried for each candidate until the artifact-bearing run was found.
+  assert.match(result.stdout, /selected=99\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\thttps:\/\/github\.com\/ianlintner\/demo\/actions\/runs\/99/);
 });

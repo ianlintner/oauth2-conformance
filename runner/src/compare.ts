@@ -292,7 +292,13 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
       const has = Object.prototype.hasOwnProperty.call(actualObj, key);
       if (isAbsentMatcher(value)) {
         if (has) {
-          diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: '$absent', actual: actualObj[key], reason: 'unexpected field present' });
+          // `$absent` asserts a secret/credential/private-key member is NOT
+          // published (e.g. scenarios/resource/metadata/no-secret-members.yaml).
+          // When it is present, the present value is the very material the check
+          // exists to keep private, so it must never be echoed into the diff
+          // (`diff.actual` flows into the committed conformance report and the
+          // docs/ports snapshot). Record only that a forbidden member was present.
+          diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: '$absent', actual: '<redacted: forbidden member present>', reason: 'unexpected field present' });
         }
         continue;
       }
