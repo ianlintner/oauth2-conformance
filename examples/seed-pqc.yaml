@@ -46,11 +46,13 @@ clients:
     scopes: [openid]
     id_token_signed_response_alg: ES384
   # Verify-only RSA public key (2048-bit modulus, canonical base64url) for the
-  # private_key_jwt client. The runner's client-assertion helper signs with an
-  # ephemeral key and publishes the public side, which a scenario copies here
-  # (contract section 2a); this static key is a valid placeholder that keeps
-  # the fixture well-formed when no scenario overwrites it. No private key
-  # material appears anywhere in the seed.
+  # private_key_jwt client. This static entry is a synthetic placeholder that
+  # keeps the fixture well-formed: the seed is applied once at startup and the
+  # runner never mutates it afterward (contract section 2). At runtime the
+  # client-assertion helper generates the matching private key per run and
+  # publishes the public side in the assertion's `jwk` header and in the helper
+  # body (`kid` / `jwk`); a pqc scenario keys on that per-run key, not on this
+  # static placeholder. No private key material appears anywhere in the seed.
   - client_id: client-jwt-pqc
     token_endpoint_auth_method: private_key_jwt
     redirect_uris: ["https://client.example/callback"]

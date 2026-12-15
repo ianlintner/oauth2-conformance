@@ -26,7 +26,7 @@
   clause: "7.3 (parameter validation), 7.4 (mismatched parameters), Table 1 (key and signature sizes)"
   level: MUST
   profile: pqc
-  summary: "An ML-DSA-* token verifies against exactly the published pub/kid; a signature not of the Table 1 length (3309 / 4627 bytes), an AKP key missing pub or alg, or an RSA/EC key used for an ML-DSA token is rejected."
+  summary: "An ML-DSA-* token verifies against exactly the published pub/kid; a signature not of the Table 1 length (2420 / 3309 / 4627 bytes), an AKP key missing pub or alg, or an RSA/EC key used for an ML-DSA token is rejected."
   link: https://www.rfc-editor.org/rfc/rfc9964#section-7.3
   notes: "RFC 9964 section 7.3: \\\"all algorithm-related key parameters MUST be validated\\\"; section 7.4 records the hazard of mismatched parameters. Table 1 gives ML-DSA-44 pub 1312 / sig 2420, ML-DSA-65 pub 1952 / sig 3309 and ML-DSA-87 pub 2592 / sig 4627 bytes; ctx MUST be the empty string. Byte lengths alone are not a consistency check, so this profile requires one pub/signature match rule. The PQ counterpart of ALG-VERIFY-alg-kty-mismatch-rejected is runner-mintable (OpenSSL 3.5 on Node >= 24)."
 - id: PQ-CLIENT-id-token-signed-response-alg-ml-dsa

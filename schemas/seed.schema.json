@@ -126,6 +126,12 @@
                   "type": "object",
                   "additionalProperties": true,
                   "required": ["kty"],
+                  "not": {
+                    "anyOf": [
+                      { "required": ["priv"] },
+                      { "required": ["d"] }
+                    ]
+                  },
                   "properties": {
                     "kty": { "type": "string", "minLength": 1 },
                     "kid": { "type": "string", "minLength": 1 },
@@ -134,7 +140,7 @@
                 }
               }
             },
-            "description": "Public-only JWK set (RFC 7517) the SUT uses to verify this client's private_key_jwt assertions and JAR request-object signatures. Values are synthetic test fixtures carrying no private key material; the runner-side signing helper generates the matching private key per run and publishes the public side via the helper output, which a scenario copies into this seed field."
+            "description": "Public-only JWK set (RFC 7517) the SUT uses to verify this client's private_key_jwt assertions and JAR request-object signatures. Values are synthetic test fixtures carrying no private key material: a seeded public JWK MUST NOT contain `priv` (RFC 9964 section 3 AKP private seed) or `d`/`p`/`q` etc. RFC 7518 private fields, and the schema rejects exactly `priv` and `d`. The runner-side signing helper generates the matching private key per run and publishes the public side via the helper output and the assertion `jwk` header; the seed applied once at startup is never mutated by the runner after readiness (contract section 2, D-SEED-4)."
           },
           "redirect_uris": {
             "type": "array",

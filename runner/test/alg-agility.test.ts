@@ -97,6 +97,13 @@ test('a JWK missing for an advertised alg fails; unconfigured harness capability
   await assert.rejects(checkAlgJwks(helperCtx({ metadata: '{{unbound}}', jwks })), /unbound variable/);
 });
 
+test('require_pq_default is rejected, not ignored, until C-PQ Ticket 2', async () => {
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: true })),
+    /require_pq_default is not implemented yet/,
+  );
+});
+
 test('client-assertion with key_kty RSA signs with RSA while the header says ES256', async () => {
   const withArgs = { iss: 'c', sub: 'c', aud: 'u', alg: 'ES256', key_kty: 'RSA', kid: 'mismatch' };
   const scope = new Map<string, string>();
@@ -200,6 +207,25 @@ test('seed schema rejects none/HS* per-client algs and unsupported signingKeys a
   const legacy = structuredClone(base);
   (legacy.signingKeys as Record<string, unknown>[])[0]!.alg = 'HS256';
   assert.equal(valid(legacy), true, 'HS* remains accepted for backward compatibility');
+});
+
+test('seed schema rejects private key material (priv / d) in a client public JWKS', async () => {
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false });
+  (addFormatsModule as unknown as (a: Ajv2020) => void)(ajv);
+  const valid = ajv.compile(JSON.parse(await readFile(path.join(repoRoot, 'schemas', 'seed.schema.json'), 'utf8')) as object);
+  type SeedClient = { client_id: string; jwks?: { keys: Record<string, unknown>[] } };
+  const pqc = parseYaml(await readFile(path.join(repoRoot, 'examples', 'seed-pqc.yaml'), 'utf8')) as { clients: SeedClient[] };
+  const jwtClient = pqc.clients.find((c: SeedClient) => c.client_id === 'client-jwt-pqc')!;
+  for (const field of ['priv', 'd']) {
+    const bad = structuredClone(pqc);
+    const entry = bad.clients.find((c: SeedClient) => c.client_id === 'client-jwt-pqc')!.jwks!.keys[0]!;
+    (entry as Record<string, unknown>)[field] = field === 'priv' ? 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' : 'synthetic-private-exponent';
+    assert.equal(valid(bad), false, `client JWKS key carrying ${field} must be rejected as private key material`);
+  }
+  // The checked-in fixture itself carries neither priv nor d.
+  assert.equal(jwtClient.jwks!.keys[0]!.priv, undefined, 'seed-pqc.yaml client-jwt-pqc key has no priv');
+  assert.equal((jwtClient.jwks!.keys[0] as Record<string, unknown>).d, undefined, 'seed-pqc.yaml client-jwt-pqc key has no d');
+  assert.equal(valid(pqc), true, 'the checked-in seed-pqc.yaml fixture stays schema-valid');
 });
 
 test('sut-config algAgility is optional, rejects unknown keys, and needs no companion values', async () => {
