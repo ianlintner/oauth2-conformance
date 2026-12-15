@@ -562,7 +562,7 @@ test('require_classical_fallback requires a usable ES384 or RSA-3072 key beside 
   await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, goodEs384] }, require_classical_fallback: 'yes' })), /require_classical_fallback must be boolean true/);
 });
 
-test('require_classical_fallback rejects an RSA key that cannot sign (encryption alg or absent-alg)', async () => {
+test('require_classical_fallback permits an omitted alg on RSA but rejects non-signing algs', async () => {
   const md = { id_token_signing_alg_values_supported: ['ML-DSA-65'] };
   const { publicKey } = generateKeyPairSync('ml-dsa-65');
   const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' } as Record<string, unknown>;
@@ -579,6 +579,12 @@ test('require_classical_fallback rejects an RSA key that cannot sign (encryption
   const rsaRs = { ...base, kid: 'k-rs', alg: 'RS256', use: 'sig' } as Record<string, unknown>;
   const ok = await checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsaRs] }, require_classical_fallback: true }));
   assert.equal(ok.status, 200);
+  // A keyed RSA-3072 with `alg` omitted (RFC 7517 section 4.4 OPTIONAL for
+  // generic classical JWKs) is still a usable signing fallback, mirroring how
+  // keyCompatibleWithAlg permits an absent alg.
+  const rsaNoAlg = { ...base, kid: 'k-noalg', use: 'sig' } as Record<string, unknown>;
+  const okOmitted = await checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsaNoAlg] }, require_classical_fallback: true }));
+  assert.equal(okOmitted.status, 200);
 });
 
 test('require_classical_fallback reports the descriptive JWKS error instead of crashing on a missing keys array', async () => {

@@ -58,7 +58,7 @@ steps:
       json:
         metadata:
           id_token_signing_alg_values_supported:
-            $notContains: ML-DSA-44
+            $notContains: [ML-DSA-44]
   - id: no-non-asymmetric-algs-id-token
     assert:
       json:
