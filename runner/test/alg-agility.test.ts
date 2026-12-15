@@ -47,12 +47,13 @@ const metadata = {
   introspection_signing_alg_values_supported: ['RS256', 'PS256'],
 };
 
-function helperCtx(withArgs: Record<string, unknown>, configured = true, scope = new Map<string, string>(), pqDefault = false): HelperContext {
+function helperCtx(withArgs: Record<string, unknown>, configured = true, scope = new Map<string, string>(), pqDefault = false, baseUrl?: string): HelperContext {
   return {
     with: withArgs,
     scope,
     send: async () => ({ status: 0, headers: {} }),
     ...(configured ? { sut: { algAgility: {}, ...(pqDefault ? { pqDefault: {} } : {}) } } : {}),
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
   } as unknown as HelperContext;
 }
 
@@ -151,6 +152,33 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
     members: ['id_token_signing_alg_values_supported', 'introspection_signing_alg_values_supported'],
     keys: ASYMMETRIC_ALGS.length + 1,
   });
+});
+
+test('require_pq_default checks the captured metadata comes from the SUT under test (issuer == base URL origin)', async () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' };
+  const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'k-rs256', alg: 'RS256', use: 'sig' };
+  const baseUrl = 'http://127.0.0.1:9002';
+  const selfMetadata = {
+    issuer: baseUrl,
+    id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+  };
+  const selfJwks = { keys: [rsa, akp] };
+  // Same-origin issuer passes.
+  const ok = await checkAlgJwks(helperCtx({ metadata: selfMetadata, jwks: selfJwks, require_pq_default: true }, true, new Map(), true, baseUrl));
+  assert.equal(ok.status, 200);
+  // A foreign issuer (another SUT's discovery document) fails closed.
+  const foreign = { ...selfMetadata, issuer: 'http://127.0.0.1:1' };
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: foreign, jwks: selfJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
+    /issuer does not match the SUT base URL/,
+  );
+  // A non-URL issuer fails closed rather than being silently skipped.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: { ...selfMetadata, issuer: 'not a url' }, jwks: selfJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
+    /issuer is not an absolute URL/,
+  );
 });
 
 test('jwkAlgConsistent rejects AKP keys missing alg/pub, with wrong pub length, or carrying priv', () => {

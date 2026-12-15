@@ -1,5 +1,6 @@
 /**
- * Shared ephemeral ES256 key material for runner-side JWT signing helpers.
+ * Shared ephemeral signing-key material for runner-side JWT signing helpers
+ * (ES256, RS256, and RFC 9964 ML-DSA-* / `kty: AKP`).
  *
  * Both `client-assertion` (RFC 7523 / private_key_jwt) and `request-object`
  * (RFC 9101 JAR) sign a compact JWT whose public key must be made available to

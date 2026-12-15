@@ -192,6 +192,26 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
     if (context.sut?.pqDefault === undefined) {
       throw new Error('check-alg-jwks: pq-default is not configured (set sutConfig.pqDefault)');
     }
+    // Provenance: the captured documents must come from the SUT under test in
+    // THIS run, not from any issuer the scenario happened to capture. When the
+    // metadata carries an issuer and the harness knows the SUT base URL, the
+    // two must be same-origin; this closes the "captured the wrong document"
+    // gap so a scenario that grabbed another issuer's discovery document (or a
+    // test double that promises pq-default without serving it) cannot pass.
+    if (context.baseUrl !== undefined) {
+      const issuer = (metadata as Record<string, unknown>).issuer;
+      if (typeof issuer === 'string' && issuer !== '') {
+        let issuerOrigin: string;
+        try {
+          issuerOrigin = new URL(issuer).origin;
+        } catch {
+          throw new Error('check-alg-jwks: pq-default metadata issuer is not an absolute URL');
+        }
+        if (new URL(context.baseUrl).origin !== issuerOrigin) {
+          throw new Error('check-alg-jwks: pq-default metadata issuer does not match the SUT base URL (captured document is from a different SUT)');
+        }
+      }
+    }
     // Require the pq-default assertions: ML-DSA-65 is advertised and an AKP
     // ML-DSA-65 key is published before the generic checks run, so a server
     // whose server-created default provisions a post-quantum key proves it.

@@ -159,24 +159,28 @@ test('CLI --only selects exactly the named requirement scenarios', async () => {
 });
 
 test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require_pq_default with --sut-config pqDefault/algAgility', async () => {
-  // A real mock SUT that advertises ML-DSA-65 in discovery and publishes an
-  // AKP ML-DSA-65 key in its JWKS. The scenario drives `use: check-alg-jwks`
-  // with `require_pq_default: true` through the real CLI, with `--sut-config`
+  // A mock SUT that provisions a server-created ML-DSA-65 default: discovery
+  // advertises ML-DSA-65 and the JWKS publishes an AKP ML-DSA-65 key, with
+  // `issuer` derived from the SUT's own served origin (a real SUT publishes
+  // its own issuer). The scenario drives `use: check-alg-jwks` with
+  // `require_pq_default: true` through the real CLI, with `--sut-config`
   // carrying both `algAgility: {}` and `pqDefault: {}`, and `--only` selecting
-  // the PQ-DEFAULT requirement — the exact harness command shape of
+  // the PQ-DEFAULT requirement — the harness command shape of
   // contract/sut-interface.md section 7.16.
   const { publicKey } = generateKeyPairSync('ml-dsa-65');
   const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'server-mldsa65', use: 'sig' };
   const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'server-rs256', alg: 'RS256', use: 'sig' };
-  const metadata = {
-    issuer: 'http://127.0.0.1:1',
-    id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
-    introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
-  };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/.well-known/openid-configuration') return res.end(JSON.stringify(metadata));
+    if (req.url === '/.well-known/openid-configuration') {
+      // Self-referential issuer: whatever origin this SUT is served from.
+      return res.end(JSON.stringify({
+        issuer: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+        introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+      }));
+    }
     if (req.url === '/.well-known/jwks.json') return res.end(JSON.stringify({ keys: [rsa, akp] }));
     res.statusCode = 404;
     res.end(JSON.stringify({ error: 'not_found' }));
@@ -186,42 +190,64 @@ test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require
 
   const dir = await mkdtemp(path.join(tmpdir(), 'pq-default-'));
   await mkdir(path.join(dir, 'scenarios'), { recursive: true });
-  await writeFile(
-    path.join(dir, 'scenarios', 'pq-default.yaml'),
-    [
-      'id: pqc.default.pq-default-server-created',
-      'requirements: [PQ-DEFAULT-local-policy-server-created]',
-      'profile: pqc',
-      'status: stable',
-      'steps:',
-      '  - id: discovery',
-      '    request: { method: GET, path: /.well-known/openid-configuration }',
-      '    expect: { status: 200, json: { id_token_signing_alg_values_supported: { $contains: ML-DSA-65 } } }',
-      '    capture: { metadata: text.body }',
-      '  - id: jwks',
-      '    request: { method: GET, path: /.well-known/jwks.json }',
-      '    expect: { status: 200, json: { keys: { $nonempty: true } } }',
-      '    capture: { jwks: text.body }',
-      '  - id: cross-check',
-      '    use: check-alg-jwks',
-      '    with: { metadata: "{{metadata}}", jwks: "{{jwks}}", require_pq_default: true }',
-      '    expect: { status: 200, json: { checked: true } }',
-      '',
-    ].join('\n'),
-  );
+  const scenarioPath = path.join(dir, 'scenarios', 'pq-default.yaml');
+  const stepsHeader = [
+    'id: pqc.default.pq-default-server-created',
+    'requirements: [PQ-DEFAULT-local-policy-server-created]',
+    'profile: pqc',
+    'status: stable',
+    'steps:',
+    '  - id: discovery',
+    '    request: { method: GET, path: /.well-known/openid-configuration }',
+    '    expect: { status: 200, json: { id_token_signing_alg_values_supported: { $contains: ML-DSA-65 } } }',
+    '    capture: { metadata: text.body }',
+    '  - id: jwks',
+    '    request: { method: GET, path: /.well-known/jwks.json }',
+    '    expect: { status: 200, json: { keys: { $nonempty: true } } }',
+    '    capture: { jwks: text.body }',
+    '  - id: cross-check',
+    '    use: check-alg-jwks',
+    '    with:',
+    '      metadata: ',
+    '      jwks: "{{jwks}}"',
+    '      require_pq_default: true',
+    '    expect: { status: 200, json: { checked: true } }',
+    '',
+  ];
+  const foreignIssuer = 'http://127.0.0.1:1';
+  const foreignMetadata = {
+    issuer: foreignIssuer,
+    id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+    introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+  };
+  const scenario = (metadataExpr: string) =>
+    stepsHeader.map((line) => (line === '      metadata: ' ? `      metadata: ${metadataExpr}` : line)).join('\n');
   const sutConfig = path.join(dir, 'sut-config.yaml');
   await writeFile(sutConfig, 'algAgility: {}\npqDefault: {}\n');
+  const runArgs = [
+    'run', '--base-url', url,
+    '--scenarios', path.join(dir, 'scenarios'),
+    '--requirements', path.join(repoRoot, 'requirements'),
+    '--only', 'PQ-DEFAULT-local-policy-server-created',
+    '--sut-config', sutConfig,
+  ];
   try {
-    const result = await cli([
-      'run', '--base-url', url,
-      '--scenarios', path.join(dir, 'scenarios'),
-      '--requirements', path.join(repoRoot, 'requirements'),
-      '--only', 'PQ-DEFAULT-local-policy-server-created',
-      '--sut-config', sutConfig,
-    ]);
+    // Positive: the SUT's own captured issuer matches the base URL.
+    await writeFile(scenarioPath, scenario('"{{metadata}}"'));
+    const result = await cli(runArgs);
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /PASS pqc\.default\.pq-default-server-created/);
     assert.match(result.stdout, /executed=1/);
+
+    // Negative: a captured metadata document whose issuer is a *different*
+    // SUT's origin fails closed, proving the check requires the documents to
+    // come from the SUT under test in this run (not any issuer the scenario
+    // happened to capture).
+    await writeFile(scenarioPath, scenario(JSON.stringify(foreignMetadata)));
+    const foreign = await cli(runArgs);
+    assert.equal(foreign.code, 1);
+    assert.match(foreign.stdout, /FAIL pqc\.default\.pq-default-server-created/);
+    assert.match(foreign.stdout, /issuer does not match the SUT base URL/);
   } finally {
     server.close();
   }

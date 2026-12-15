@@ -16,11 +16,15 @@
  *   `omit`/missing-exp negative case is expressible). `iat` is always present.
  * - `jti`: literal override; otherwise a fresh random UUID each call.
  * - `alg`: header alg override (default `ES256`).
- * - `key_kty`: `EC` (default) or `RSA`: the actual key type used to sign.
- *   With `alg: ES256, key_kty: RSA` the header deliberately disagrees with
- *   the JWK's key type, for the `ALG-VERIFY-alg-kty-mismatch-rejected` negative.
- *   The returned `jwk` always carries the public side of the signing key.
- * - `tamper`: `bad_sig` (flip the signature), or `alg_none` (alg:none, empty sig).
+ * - `key_kty`: `EC` (default), `RSA`, or `AKP`: the actual key type used to
+ *   sign. With `alg: ES256, key_kty: RSA` the header deliberately disagrees
+ *   with the JWK's key type, for the `ALG-VERIFY-alg-kty-mismatch-rejected`
+ *   negative. `key_kty: AKP` requires a `with.alg` in `ML-DSA-44/65/87`
+ *   (default `ML-DSA-65`). The returned `jwk` always carries the public side
+ *   of the signing key (never private material).
+ * - `tamper`: `bad_sig` (flip the signature), `alg_none` (alg:none, empty
+ *   sig), or `wrong_sig_length` (shorten the decoded signature bytes while
+ *   keeping a well-formed JWS, for the ML-DSA negative).
  * - `omit`: claims to drop, from `iss`, `sub`, `aud`, `exp`, `jti`, `iat`.
  */
 
