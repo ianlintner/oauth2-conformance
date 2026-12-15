@@ -45,6 +45,11 @@ function str(context: HelperContext, name: string): string | undefined {
   return interpolate(value, context.scope);
 }
 
+/** Fail closed when the run-wide signing-key store is absent (unit contexts must supply it). */
+function failKeyStore(): Map<string, string> {
+  throw new Error('client-assertion: no runner signing-key store (HelperContext.signingKeys) is configured');
+}
+
 export async function clientAssertion(context: HelperContext): Promise<import('./compare.js').ActualResponse> {
   const with_ = context.with;
   const omit = with_.omit ?? [];
@@ -68,10 +73,10 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
     throw new Error(`client-assertion: with.alg for key_kty AKP must be one of ${ML_DSA_ALGS.join(', ')}`);
   }
   const { privateKey, publicJwk } = keyKty === 'RSA'
-    ? loadRsaSigningKey(context.scope, kid)
+    ? loadRsaSigningKey(context.signingKeys ?? failKeyStore(), kid)
     : keyKty === 'AKP'
-      ? loadMlDsaSigningKey(context.scope, kid, alg as 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87')
-      : loadSigningKey(context.scope, kid);
+      ? loadMlDsaSigningKey(context.signingKeys ?? failKeyStore(), kid, alg as 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87')
+      : loadSigningKey(context.signingKeys ?? failKeyStore(), kid);
 
   const exp = with_.exp;
   if (exp !== undefined && (typeof exp !== 'number' || !Number.isFinite(exp))) {

@@ -47,14 +47,33 @@ const metadata = {
   introspection_signing_alg_values_supported: ['RS256', 'PS256'],
 };
 
-function helperCtx(withArgs: Record<string, unknown>, configured = true, scope = new Map<string, string>(), pqDefault = false, baseUrl?: string): HelperContext {
+function helperCtx(
+  withArgs: Record<string, unknown>,
+  configured = true,
+  scope = new Map<string, string>(),
+  pqDefault = false,
+  baseUrl?: string,
+  signingKeys?: Map<string, string>,
+): HelperContext {
   return {
     with: withArgs,
     scope,
+    signingKeys: signingKeys ?? new Map<string, string>(),
     send: async () => ({ status: 0, headers: {} }),
     ...(configured ? { sut: { algAgility: {}, ...(pqDefault ? { pqDefault: {} } : {}) } } : {}),
     ...(baseUrl !== undefined ? { baseUrl } : {}),
   } as unknown as HelperContext;
+}
+
+// A scope carrying a metadata/JWKS pair as {{var}} capture references, mirroring
+// what a scenario captures from discovery/JWKS requests. `checkAlgJwks`'s
+// pq-default provenance check requires both documents to be scope-bound captures
+// (never literal objects).
+function pqCaptureScope(metadataDoc: Record<string, unknown>, jwksDoc: Record<string, unknown>): Map<string, string> {
+  return new Map<string, string>([
+    ['metadata', JSON.stringify(metadataDoc)],
+    ['jwks', JSON.stringify(jwksDoc)],
+  ]);
 }
 
 test('the D-ALG-3 metadata/JWKS cross-check passes on a fully provisioned pair', async () => {
@@ -103,34 +122,54 @@ test('a JWK missing for an advertised alg fails; unconfigured harness capability
 });
 
 test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metadata, and without an AKP ML-DSA-65 JWKS key', async () => {
+  const baseUrl = 'http://127.0.0.1:9002';
   const { publicKey } = generateKeyPairSync('ml-dsa-65');
   const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' } as Record<string, unknown>;
   const pqMetadata = {
+    issuer: baseUrl,
     id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'],
     introspection_signing_alg_values_supported: [...metadata.introspection_signing_alg_values_supported, 'ML-DSA-65'],
   };
+  const noIntrospection = { issuer: baseUrl, id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'] };
   const pqJwks = { keys: [...jwks.keys, akp] };
+  // pq-default must be bound to scope-bound captures, so build a context from
+  // {{var}} references + the documents captured in the scope.
+  const pqctx = (md: Record<string, unknown>, jk: Record<string, unknown>, opts: { pqDefault?: boolean; requirePq?: unknown } = {}): HelperContext =>
+    helperCtx(
+      { metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: opts.requirePq ?? true },
+      true,
+      pqCaptureScope(md, jk),
+      opts.pqDefault ?? true,
+      baseUrl,
+    );
+
   // Missing sutConfig.pqDefault throws before anything else.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: true })),
-    /pq-default is not configured \(set sutConfig\.pqDefault\)/,
+    checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(pqMetadata, pqJwks), false, baseUrl)),
+    /pq-default is not configured/,
   );
   // A non-boolean value must fail closed too, never be silently ignored.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: 'true' }, true, new Map(), true)),
+    checkAlgJwks(pqctx(pqMetadata, pqJwks, { requirePq: 'true' })),
     /require_pq_default must be boolean true/,
+  );
+  // Literal documents are rejected: pq-default must be proven against a SUT
+  // capture, not a forged object (no HTTP request needed to write one).
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: pqMetadata, jwks: pqJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
+    /literal document cannot prove the SUT served it/,
   );
   // Metadata that fails to advertise ML-DSA-65 (and, when present, the
   // introspection list too) fails.
+  const noMlDsa = { issuer: baseUrl, id_token_signing_alg_values_supported: ['RS256'], introspection_signing_alg_values_supported: ['RS256'] };
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata, jwks: pqJwks, require_pq_default: true }, true, new Map(), true)),
+    checkAlgJwks(pqctx(noMlDsa, pqJwks)),
     /ML-DSA-65 to be advertised/,
   );
-  const noIntrospection = { id_token_signing_alg_values_supported: [...metadata.id_token_signing_alg_values_supported, 'ML-DSA-65'] };
   // JWKS without an AKP ML-DSA-65 key fails.
   const classicalOnlyJwks = { keys: jwks.keys.filter((key) => key.kty !== 'AKP') };
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: classicalOnlyJwks, require_pq_default: true }, true, new Map(), true)),
+    checkAlgJwks(pqctx(noIntrospection, classicalOnlyJwks)),
     /AKP ML-DSA-65 key in the JWKS/,
   );
   // An AKP key with the correct pub but no `alg` is NOT a conforming
@@ -140,12 +179,12 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
   const algLessAkp = { ...akp } as Record<string, unknown>;
   delete algLessAkp.alg;
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: { keys: [...jwks.keys.filter((k) => k.kty !== 'AKP'), algLessAkp] }, require_pq_default: true }, true, new Map(), true)),
+    checkAlgJwks(pqctx(noIntrospection, { keys: [...jwks.keys.filter((k) => k.kty !== 'AKP'), algLessAkp] })),
     /AKP ML-DSA-65 key in the JWKS/,
   );
   // The good case passes and returns the checked members + key count.
   const goodJwks = { keys: [...jwks.keys, akp] };
-  const result = await checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: goodJwks, require_pq_default: true }, true, new Map(), true));
+  const result = await checkAlgJwks(pqctx(noIntrospection, goodJwks));
   assert.equal(result.status, 200);
   assert.deepEqual(result.body, {
     checked: true,
@@ -155,28 +194,28 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
 });
 
 test('require_pq_default checks the captured metadata comes from the SUT under test (issuer == base URL origin)', async () => {
+  const baseUrl = 'http://127.0.0.1:9002';
   const { publicKey } = generateKeyPairSync('ml-dsa-65');
   const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' };
   const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'k-rs256', alg: 'RS256', use: 'sig' };
-  const baseUrl = 'http://127.0.0.1:9002';
   const selfMetadata = {
     issuer: baseUrl,
     id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
   };
   const selfJwks = { keys: [rsa, akp] };
-  // Same-origin issuer passes.
-  const ok = await checkAlgJwks(helperCtx({ metadata: selfMetadata, jwks: selfJwks, require_pq_default: true }, true, new Map(), true, baseUrl));
+  // Same-origin issuer passes (documents as {{var}} captures).
+  const ok = await checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(selfMetadata, selfJwks), true, baseUrl));
   assert.equal(ok.status, 200);
   // A foreign issuer (another SUT's discovery document) fails closed.
   const foreign = { ...selfMetadata, issuer: 'http://127.0.0.1:1' };
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: foreign, jwks: selfJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
+    checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope(foreign, selfJwks), true, baseUrl)),
     /issuer does not match the SUT base URL/,
   );
   // A non-URL issuer fails closed rather than being silently skipped.
   await assert.rejects(
-    checkAlgJwks(helperCtx({ metadata: { ...selfMetadata, issuer: 'not a url' }, jwks: selfJwks, require_pq_default: true }, true, new Map(), true, baseUrl)),
+    checkAlgJwks(helperCtx({ metadata: '{{metadata}}', jwks: '{{jwks}}', require_pq_default: true }, true, pqCaptureScope({ ...selfMetadata, issuer: 'not a url' }, selfJwks), true, baseUrl)),
     /issuer is not an absolute URL/,
   );
 });
@@ -198,6 +237,17 @@ test('jwkAlgConsistent rejects AKP keys missing alg/pub, with wrong pub length, 
   assert.equal(jwkAlgConsistent({ kty: 'AKP', alg: 'RS256', pub: good.pub }), false, 'AKP key with a non-ML-DSA alg fails');
 });
 
+test('an AKP key must be published with use:sig, but classical keys may omit use', () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+  // RFC 9964 §3: an AKP key is a signing key and MUST carry use:sig locally.
+  assert.equal(keyCompatibleWithAlg({ ...akp, kid: 'pq', use: 'sig' }, 'ML-DSA-65'), true);
+  assert.equal(keyCompatibleWithAlg({ ...akp, kid: 'pq' }, 'ML-DSA-65'), false, 'AKP without use:sig is rejected');
+  // Classical keys keep the RFC 7517 OPTIONAL use (compatibility is unchanged).
+  const rsa = (() => { const { publicKey: p } = generateKeyPairSync('rsa', { modulusLength: 2048 }); return p.export({ format: 'jwk' }) as Record<string, unknown>; })();
+  assert.equal(keyCompatibleWithAlg({ ...rsa, kid: 'rsa' }, 'RS256'), true, 'RSA without use stays compatible');
+});
+
 test('ML-DSA algs and AKP pub byte sizes match RFC 9964 Table 1', () => {
   assert.deepEqual([...ML_DSA_ALGS], ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87']);
   assert.equal(AKP_PUB_BYTES['ML-DSA-44'], 1312);
@@ -209,7 +259,10 @@ test('ML-DSA algs and AKP pub byte sizes match RFC 9964 Table 1', () => {
 test('client-assertion with key_kty RSA signs with RSA while the header says ES256', async () => {
   const withArgs = { iss: 'c', sub: 'c', aud: 'u', alg: 'ES256', key_kty: 'RSA', kid: 'mismatch' };
   const scope = new Map<string, string>();
-  const response = await clientAssertion(helperCtx(withArgs, true, scope));
+  // Signing keys live in the run-wide HelperContext.signingKeys store, never in
+  // the scenario scope, so the store must be shared across the two assertions.
+  const signingKeys = new Map<string, string>();
+  const response = await clientAssertion(helperCtx(withArgs, true, scope, false, undefined, signingKeys));
   const body = response.body as { assertion: string; jwk: Record<string, string> };
   const { header } = decodeJwtSegments(body.assertion) as { header: Record<string, unknown> };
   assert.equal(header.alg, 'ES256');
@@ -218,7 +271,7 @@ test('client-assertion with key_kty RSA signs with RSA while the header says ES2
   const [h, p, s] = body.assertion.split('.');
   const key = createPublicKey({ key: body.jwk as never, format: 'jwk' });
   assert.equal(verify('sha256', Buffer.from(`${h}.${p}`), { key }, Buffer.from(s!, 'base64url')), true);
-  const second = await clientAssertion(helperCtx({ ...withArgs, alg: 'RS256' }, true, scope));
+  const second = await clientAssertion(helperCtx({ ...withArgs, alg: 'RS256' }, true, scope, false, undefined, signingKeys));
   assert.equal(((second.body as { jwk: Record<string, string> }).jwk.n), body.jwk.n, 'the named RSA key is reused');
 });
 

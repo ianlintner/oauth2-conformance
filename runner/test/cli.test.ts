@@ -181,6 +181,16 @@ test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require
         introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
       }));
     }
+    if (req.url === '/.well-known/foreign-configuration') {
+      // A separate endpoint whose issuer is a *different* origin: capturing it
+      // and feeding it to check-alg-jwks proves the provenance check fails
+      // closed against a document not served by the SUT under test itself.
+      return res.end(JSON.stringify({
+        issuer: 'http://127.0.0.1:1',
+        id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+        introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+      }));
+    }
     if (req.url === '/.well-known/jwks.json') return res.end(JSON.stringify({ keys: [rsa, akp] }));
     res.statusCode = 404;
     res.end(JSON.stringify({ error: 'not_found' }));
@@ -214,14 +224,12 @@ test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require
     '    expect: { status: 200, json: { checked: true } }',
     '',
   ];
-  const foreignIssuer = 'http://127.0.0.1:1';
-  const foreignMetadata = {
-    issuer: foreignIssuer,
-    id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
-    introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
-  };
-  const scenario = (metadataExpr: string) =>
-    stepsHeader.map((line) => (line === '      metadata: ' ? `      metadata: ${metadataExpr}` : line)).join('\n');
+  const scenario = (metadataLine: string, discoveryLine: string) =>
+    stepsHeader.map((line) => {
+      if (line === '      metadata: ') return `      metadata: ${metadataLine}`;
+      if (line === '    request: { method: GET, path: /.well-known/openid-configuration }') return `    request: { method: GET, path: ${discoveryLine} }`;
+      return line;
+    }).join('\n');
   const sutConfig = path.join(dir, 'sut-config.yaml');
   await writeFile(sutConfig, 'algAgility: {}\npqDefault: {}\n');
   const runArgs = [
@@ -233,17 +241,18 @@ test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require
   ];
   try {
     // Positive: the SUT's own captured issuer matches the base URL.
-    await writeFile(scenarioPath, scenario('"{{metadata}}"'));
+    await writeFile(scenarioPath, scenario('"{{metadata}}"', '/.well-known/openid-configuration'));
     const result = await cli(runArgs);
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /PASS pqc\.default\.pq-default-server-created/);
     assert.match(result.stdout, /executed=1/);
 
-    // Negative: a captured metadata document whose issuer is a *different*
-    // SUT's origin fails closed, proving the check requires the documents to
-    // come from the SUT under test in this run (not any issuer the scenario
-    // happened to capture).
-    await writeFile(scenarioPath, scenario(JSON.stringify(foreignMetadata)));
+    // Negative: a *captured* metadata document whose issuer is a different
+    // SUT's origin fails closed, proving the check binds the captured document
+    // to the SUT under test in this run (not any issuer the harness happened to
+    // capture). The document still travels as a {{var}} capture, only from a
+    // foreign endpoint.
+    await writeFile(scenarioPath, scenario('"{{metadata}}"', '/.well-known/foreign-configuration'));
     const foreign = await cli(runArgs);
     assert.equal(foreign.code, 1);
     assert.match(foreign.stdout, /FAIL pqc\.default\.pq-default-server-created/);

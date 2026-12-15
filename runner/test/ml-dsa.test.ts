@@ -58,7 +58,9 @@ test('loadMlDsaSigningKey reuses a named key across calls, distinct across alg l
   assert.notEqual(c.publicJwk.pub, a.publicJwk.pub, 'a different alg level is a different key slot');
 });
 
-// The local Node build proves ML-DSA is available at the contract's supported floor.
+// Node's built-in crypto provides ML-DSA-44/65/87 keygen and signing from
+// Node 24.6.0 (engines.node matches); this test pins that the keys the runner
+// actually mints are usable, and guards against a Node that lacks ML-DSA.
 test('Node built-in crypto supports ml-dsa-44/65/87 keygen and sign', () => {
   for (const alg of ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'] as const) {
     const { privateKey } = generateKeyPairSync(alg);

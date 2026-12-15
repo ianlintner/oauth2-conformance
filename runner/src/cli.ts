@@ -223,14 +223,20 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
   if (mockIdp !== undefined && sut !== undefined) sut.mockIdpInstance = mockIdp;
   let report: RunReport;
   try {
+    const only = flags.only !== undefined
+      ? stringFlag(flags, 'only').split(',').map((entry) => entry.trim()).filter((entry) => entry !== '')
+      : undefined;
+    // A provided-but-empty (or comma-only) --only must be rejected rather than
+    // normalized to [] and silently interpreted as "run everything".
+    if (only !== undefined && only.length === 0) {
+      throw new Error('--only requires at least one nonempty REQUIREMENT id');
+    }
     report = await runScenarios(scenarios, {
       baseUrl,
       implementation: stringFlag(flags, 'implementation', 'system-under-test'),
       contract: contractRef.value,
       ...(flags.profile !== undefined ? { profile: stringFlag(flags, 'profile') } : {}),
-      ...(flags.only !== undefined
-        ? { only: stringFlag(flags, 'only').split(',').map((entry) => entry.trim()).filter((entry) => entry !== '') }
-        : {}),
+      ...(only !== undefined ? { only } : {}),
       helpers: {
         'login-and-authorize': loginAndAuthorize,
         'logout': logout,

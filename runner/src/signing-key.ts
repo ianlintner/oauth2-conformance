@@ -8,8 +8,15 @@
  * (an explicit `jwk` header parameter), and also returns it in the helper body
  * so a scenario can publish it (or a test-only `kid`) to the SUT out of band.
  *
- * Keys are generated per-run and keyed by a `kid` slot in the scenario scope,
- * so a scenario can reuse the same key across multiple signing steps while
+ * Keys are generated per-run and keyed by a `kid` slot in a dedicated,
+ * run-wide signing-key store that is passed to helpers as `HelperContext.signingKeys`.
+ *
+ * That store is deliberately SEPARATE from the scenario capture `scope`: the
+ * scope is scenario-addressable and its values are serialized into report
+ * diffs, so private key material must never live there. The signing-key store
+ * is runner-owning only, is never exposed to scenario interpolation, capture,
+ * or assertion, and its contents never reach a report. A scenario can reuse the
+ * same key across multiple signing steps (a stable `kid` names one slot) while
  * still getting a fresh `jti` each time.
  */
 
@@ -28,13 +35,13 @@ export interface SigningKey {
   publicJwk: Record<string, string>;
 }
 
-export function loadSigningKey(scope: Map<string, string>, kid: string): SigningKey {
+export function loadSigningKey(store: Map<string, string>, kid: string): SigningKey {
   const slot = `__signing_key:${kid}`;
-  let stored = scope.get(slot);
+  let stored = store.get(slot);
   if (stored === undefined) {
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
-    scope.set(slot, stored);
+    store.set(slot, stored);
   }
   const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey;
   const { kty, crv, x, y } = privateJwk;
@@ -59,13 +66,13 @@ export function signEs256(privateKey: KeyObject, signingInput: string): string {
  * 2048 bits is sufficient for a runner-side fixture — the SUT's own signing
  * keys' 3072-bit policy (contract section 2d) does not apply to client keys.
  */
-export function loadRsaSigningKey(scope: Map<string, string>, kid: string): SigningKey {
+export function loadRsaSigningKey(store: Map<string, string>, kid: string): SigningKey {
   const slot = `__rsa_signing_key:${kid}`;
-  let stored = scope.get(slot);
+  let stored = store.get(slot);
   if (stored === undefined) {
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
-    scope.set(slot, stored);
+    store.set(slot, stored);
   }
   const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey;
   const { kty, n, e } = privateJwk;
@@ -87,16 +94,16 @@ export function signRs256(privateKey: KeyObject, signingInput: string): string {
  * seed MUST NOT appear in a public key).
  */
 export function loadMlDsaSigningKey(
-  scope: Map<string, string>,
+  store: Map<string, string>,
   kid: string,
   alg: 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87' = 'ML-DSA-65',
 ): SigningKey {
   const slot = `__mldsa_signing_key:${alg}:${kid}`;
-  let stored = scope.get(slot);
+  let stored = store.get(slot);
   if (stored === undefined) {
     const { privateKey } = generateKeyPairSync(alg.toLowerCase() as 'ml-dsa-44' | 'ml-dsa-65' | 'ml-dsa-87');
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
-    scope.set(slot, stored);
+    store.set(slot, stored);
   }
   const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey & { pub?: string };
   const privateKey = createPrivateKey({ key: privateJwk, format: 'jwk' });

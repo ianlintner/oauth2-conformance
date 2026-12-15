@@ -18,6 +18,23 @@ export function base64urlDecode(segment: string): string {
   return Buffer.from(normalized, 'base64').toString('utf8');
 }
 
+/**
+ * Strict, canonical base64url decode for key/signature material (RFC 7515
+ * section 2, RFC 9964 section 3). Returns undefined when `text` is not a
+ * canonical base64url value: it must be nonempty, use only the base64url
+ * alphabet `[A-Za-z0-9_-]`, have no `=` padding, and round-trip exactly
+ * (`Buffer.from(text, 'base64url')` silently truncates invalid tails, so a
+ * re-encode must equal the input). Unlike `base64urlDecode`, this rejects any
+ * byte string a permissive decoder would mangle into a "valid-looking" key or
+ * signature of the Table 1 length.
+ */
+export function decodeBase64urlStrict(text: unknown): Buffer | undefined {
+  if (typeof text !== 'string' || text === '' || !/^[A-Za-z0-9_-]+$/.test(text)) return undefined;
+  const bytes = Buffer.from(text, 'base64url');
+  if (bytes.length === 0 || bytes.toString('base64url') !== text) return undefined;
+  return bytes;
+}
+
 /** Split a compact JWT into [header, payload, signature] JSON strings. */
 export function decodeJwtSegments(token: string): { header: unknown; payload: unknown } {
   const parts = token.split('.');

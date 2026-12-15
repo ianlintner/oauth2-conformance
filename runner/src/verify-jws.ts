@@ -13,7 +13,7 @@
  */
 import { constants, createPublicKey, verify, type JsonWebKeyInput, type KeyObject } from 'node:crypto';
 import type { ActualResponse } from './compare.js';
-import { base64urlDecode } from './jwt.js';
+import { base64urlDecode, decodeBase64urlStrict } from './jwt.js';
 import type { HelperContext } from './runner.js';
 import { interpolate } from './scenario.js';
 
@@ -87,10 +87,16 @@ function compatible(jwk: Record<string, unknown>, alg: string, spec: AlgSpec): b
   if (spec.ec !== undefined && jwk.crv !== spec.ec.crv) return false;
   if (spec.kty === 'OKP' && jwk.crv !== 'Ed25519' && jwk.crv !== 'Ed448') return false;
   if (spec.akp !== undefined) {
-    // RFC 9964: `pub` is REQUIRED, its encoded length is fixed by Table 1,
-    // and `priv`/`d` MUST NOT appear in a public key.
+    // RFC 9964: `alg` is REQUIRED for every AKP key and MUST equal the alg
+    // being verified (unlike the RFC 7517 OPTIONAL default for classical keys),
+    // `pub` is REQUIRED with a fixed Table 1 encoded length in canonical
+    // base64url, and `priv`/`d` MUST NOT appear in a public key. Requiring
+    // `jwk.alg === alg` here keeps an alg-less AKP from being silently treated
+    // as compatible until crypto import (which would make a keyed-JWKS lookup
+    // with a valid key plus an alg-less AKP spuriously ambiguous).
+    if (jwk.alg !== alg) return false;
     if (typeof jwk.pub !== 'string') return false;
-    if (Buffer.from(jwk.pub, 'base64url').length !== spec.akp.pubBytes) return false;
+    if ((decodeBase64urlStrict(jwk.pub)?.length ?? -1) !== spec.akp.pubBytes) return false;
     if (jwk.priv !== undefined || jwk.d !== undefined) return false;
   }
   return true;
@@ -147,7 +153,10 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   }
 
   const signingInput = Buffer.from(`${parts[0]}.${parts[1]}`);
-  const signature = Buffer.from(parts[2]!, 'base64url');
+  // RFC 7515 section 5.2 step 7: the signature segment must be canonical
+  // base64url; a permissive decode would silently truncate an invalid tail.
+  const signature = decodeBase64urlStrict(parts[2]);
+  if (signature === undefined) fail('signature segment is not canonical base64url');
   if (spec.ec !== undefined && signature.length !== spec.ec.size) fail('signature verification failed (bad ECDSA signature length)');
   // RFC 9964 §7.3: an ML-DSA signature is exactly the Table 1 length; a
   // truncated (or otherwise mis-sized) signature is rejected before verify.

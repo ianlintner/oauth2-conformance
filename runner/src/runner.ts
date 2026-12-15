@@ -67,6 +67,13 @@ export interface HelperContext {
   with: Record<string, unknown>;
   /** Run-wide login sessions (loginPath\0username\0password -> cookie), shared by every scenario in one run. */
   sessions?: Map<string, string>;
+  /**
+   * Run-wide, runner-owned signing-key store. Deliberately NOT the scenario
+   * `scope`: private signing material must never be capturable, interpolatable,
+   * assertable, or serialized into a report diff. Signing helpers mint and
+   * reuse keys here, keyed by a `kid` slot, and publish only the public JWK.
+   */
+  signingKeys?: Map<string, string>;
   /** Primary SUT base URL (readiness polling by `sut-restart`). */
   baseUrl?: string;
   /** SUT interface v2 runtime supplied by the harness; absent capabilities fail closed. */
@@ -119,6 +126,9 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
   const selected = selectScenarios(scenarios, options);
   const results: ScenarioResult[] = [];
   const sessions = new Map<string, string>();
+  // Runner-owned signing-key store: separate from every scenario capture scope
+  // so private key material can never leak into a report diff (see #3).
+  const signingKeys = new Map<string, string>();
 
   for (const scenario of selected) {
     const scope = new Map<string, string>();
@@ -148,6 +158,7 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
             scope,
             with: step.with ?? {},
             sessions,
+            signingKeys,
             baseUrl: options.baseUrl,
             ...(options.sut !== undefined ? { sut: options.sut } : {}),
             ...(options.sut?.logoutReceiverInstance !== undefined ? { logoutReceiver: options.sut.logoutReceiverInstance } : {}),

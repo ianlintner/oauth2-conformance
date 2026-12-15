@@ -161,6 +161,21 @@ test('a truncated ML-DSA signature fails the Table 1 length check', async () => 
   await assert.rejects(verifyJws(context(truncated, { keys: [jwk] }).ctx), /bad ML-DSA signature length/);
 });
 
+test('a non-canonical base64url tail on an ML-DSA signature or pub is rejected, not silently truncated', async () => {
+  const pq = generateKeyPairSync('ml-dsa-65');
+  const jwk = { ...pq.publicKey.export({ format: 'jwk' }), kid: 'pq-1' } as Record<string, unknown>;
+  const full = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'pq-1' }, claims, pq.privateKey, 'ML-DSA-65');
+  const [h, p, s] = full.split('.');
+  // A trailing `!` is not base64url: a permissive decoder drops it and would
+  // still yield a Table 1-length signature, so strict decoding must reject it
+  // before verify (RFC 7515 section 5.2 step 7).
+  await assert.rejects(verifyJws(context(`${h}.${p}.${s}!`, { keys: [jwk] }).ctx), /not canonical base64url/);
+  // Same for the published AKP `pub`: a trailing `!` must make the key
+  // incompatible rather than pass with the still-valid decoded length.
+  const badPub = { ...jwk, pub: `${String(jwk.pub)}!` };
+  await assert.rejects(verifyJws(context(full, { keys: [badPub] }).ctx), /not compatible/);
+});
+
 test('an RSA/EC key used for an ML-DSA alg, and an AKP key without pub, are rejected', async () => {
   const pq = generateKeyPairSync('ml-dsa-65');
   const token = makeJws({ alg: 'ML-DSA-65', typ: 'token-introspection+jwt', kid: 'rsa-1' }, claims, pq.privateKey, 'ML-DSA-65');

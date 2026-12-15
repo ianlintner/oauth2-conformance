@@ -6,12 +6,17 @@ import { requestObject } from '../src/request-object.js';
 import { decodeJwtSegments } from '../src/jwt.js';
 import type { HelperContext } from '../src/runner.js';
 
-function ctx(withArgs: Record<string, unknown>, scope = new Map<string, string>()): HelperContext {
-  return { with: withArgs, scope, send: async () => ({ status: 0, headers: {} }) } as unknown as HelperContext;
+function ctx(withArgs: Record<string, unknown>, keys = new Map<string, string>()): HelperContext {
+  return {
+    with: withArgs,
+    scope: new Map<string, string>(),
+    signingKeys: keys,
+    send: async () => ({ status: 0, headers: {} }),
+  } as unknown as HelperContext;
 }
 
-async function assertionOf(withArgs: Record<string, unknown>, scope = new Map<string, string>()) {
-  const response = await clientAssertion(ctx(withArgs, scope));
+async function assertionOf(withArgs: Record<string, unknown>, keys = new Map<string, string>()) {
+  const response = await clientAssertion(ctx(withArgs, keys));
   assert.equal(response.status, 200);
   const body = response.body as { assertion: string; kid: string; jwk: Record<string, string> };
   return { ...body, ...decodeJwtSegments(body.assertion) } as {
@@ -23,8 +28,8 @@ async function assertionOf(withArgs: Record<string, unknown>, scope = new Map<st
   };
 }
 
-async function requestOf(withArgs: Record<string, unknown>, scope = new Map<string, string>()) {
-  const response = await requestObject(ctx(withArgs, scope));
+async function requestOf(withArgs: Record<string, unknown>, keys = new Map<string, string>()) {
+  const response = await requestObject(ctx(withArgs, keys));
   assert.equal(response.status, 200);
   const body = response.body as { request: string; kid: string; jwk: Record<string, string> };
   return { ...body, ...decodeJwtSegments(body.request) } as {
@@ -57,9 +62,9 @@ test('an assertion signature verifies against its embedded public jwk', async ()
 });
 
 test('a named key is reused so the SUT can pin the same kid across calls', async () => {
-  const scope = new Map<string, string>();
-  const a1 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, scope);
-  const a2 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, scope);
+  const keys = new Map<string, string>();
+  const a1 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, keys);
+  const a2 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, keys);
   assert.equal(a1.kid, 'k1');
   assert.equal(a1.kid, a2.kid);
   assert.equal(a1.jwk.x, a2.jwk.x);
