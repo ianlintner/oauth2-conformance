@@ -17,8 +17,8 @@ const LEVELS = [
 ] as const;
 
 test('loadMlDsaSigningKey exports a strict {kty, alg, pub} public JWK with no priv/d', () => {
-  const scope = new Map<string, string>();
-  const { publicJwk } = loadMlDsaSigningKey(scope, 'k1');
+  const store = new Map<string, string>();
+  const { publicJwk } = loadMlDsaSigningKey(store, 'k1');
   assert.deepEqual(Object.keys(publicJwk), ['kty', 'alg', 'pub'], 'key order must be exactly kty, alg, pub');
   assert.equal(publicJwk.kty, 'AKP');
   assert.equal(publicJwk.alg, 'ML-DSA-65');
@@ -28,9 +28,9 @@ test('loadMlDsaSigningKey exports a strict {kty, alg, pub} public JWK with no pr
 });
 
 test('each ML-DSA level signs, and the signature is exactly the RFC 9964 Table 1 length', () => {
-  const scope = new Map<string, string>();
+  const store = new Map<string, string>();
   for (const { alg, pubBytes, sigBytes } of LEVELS) {
-    const { privateKey, publicJwk } = loadMlDsaSigningKey(scope, `k-${alg}`, alg);
+    const { privateKey, publicJwk } = loadMlDsaSigningKey(store, `k-${alg}`, alg);
     assert.equal(publicJwk.alg, alg);
     assert.equal(Buffer.from(publicJwk.pub ?? '', 'base64url').length, pubBytes, `${alg} pub is ${pubBytes} bytes`);
     const signature = signMlDsa(privateKey, 'signing-input');
@@ -39,8 +39,8 @@ test('each ML-DSA level signs, and the signature is exactly the RFC 9964 Table 1
 });
 
 test('a minted ml-dsa-65 signature verifies against the exported public JWK', () => {
-  const scope = new Map<string, string>();
-  const { privateKey, publicJwk } = loadMlDsaSigningKey(scope, 'verify');
+  const store = new Map<string, string>();
+  const { privateKey, publicJwk } = loadMlDsaSigningKey(store, 'verify');
   const signingInput = `x-${Math.random().toString(36)}64`;
   const signature = signMlDsa(privateKey, signingInput);
   const key = createPublicKey({ key: publicJwk as never, format: 'jwk' });
@@ -50,11 +50,11 @@ test('a minted ml-dsa-65 signature verifies against the exported public JWK', ()
 });
 
 test('loadMlDsaSigningKey reuses a named key across calls, distinct across alg levels', () => {
-  const scope = new Map<string, string>();
-  const a = loadMlDsaSigningKey(scope, 'same', 'ML-DSA-65');
-  const b = loadMlDsaSigningKey(scope, 'same', 'ML-DSA-65');
+  const store = new Map<string, string>();
+  const a = loadMlDsaSigningKey(store, 'same', 'ML-DSA-65');
+  const b = loadMlDsaSigningKey(store, 'same', 'ML-DSA-65');
   assert.equal(b.publicJwk.pub, a.publicJwk.pub, 'same kid + alg reuses the key');
-  const c = loadMlDsaSigningKey(scope, 'same', 'ML-DSA-44');
+  const c = loadMlDsaSigningKey(store, 'same', 'ML-DSA-44');
   assert.notEqual(c.publicJwk.pub, a.publicJwk.pub, 'a different alg level is a different key slot');
 });
 

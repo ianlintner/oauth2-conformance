@@ -153,6 +153,15 @@ test('CLI --only selects exactly the named requirement scenarios', async () => {
     const unknown = await cli(['run', '--base-url', url, '--scenarios', scenarios, '--only', 'NOPE-not-a-requirement']);
     assert.equal(unknown.code, 1);
     assert.match(unknown.stdout, /executed=0/);
+
+    // An empty (or comma-only) --only must be rejected as a usage error, never
+    // normalized to [] and silently interpreted as "run every scenario".
+    const empty = await cli(['run', '--base-url', url, '--scenarios', scenarios, '--only', '']);
+    assert.equal(empty.code, 2, empty.stdout + empty.stderr);
+    assert.match(empty.stdout + empty.stderr, /--only requires at least one nonempty REQUIREMENT id/);
+    const commaOnly = await cli(['run', '--base-url', url, '--scenarios', scenarios, '--only', ',']);
+    assert.equal(commaOnly.code, 2, commaOnly.stdout + commaOnly.stderr);
+    assert.match(commaOnly.stdout + commaOnly.stderr, /--only requires at least one nonempty REQUIREMENT id/);
   } finally {
     server.close();
   }

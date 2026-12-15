@@ -90,11 +90,15 @@ function compatible(jwk: Record<string, unknown>, alg: string, spec: AlgSpec): b
     // RFC 9964: `alg` is REQUIRED for every AKP key and MUST equal the alg
     // being verified (unlike the RFC 7517 OPTIONAL default for classical keys),
     // `pub` is REQUIRED with a fixed Table 1 encoded length in canonical
-    // base64url, and `priv`/`d` MUST NOT appear in a public key. Requiring
-    // `jwk.alg === alg` here keeps an alg-less AKP from being silently treated
-    // as compatible until crypto import (which would make a keyed-JWKS lookup
-    // with a valid key plus an alg-less AKP spuriously ambiguous).
+    // base64url, `use` must be `sig` (an AKP key is a signing key, mirroring
+    // alg-agility.ts keyCompatibleWithAlg so the check-alg-jwks and verify-jws
+    // paths agree on the same JWKS), and `priv`/`d` MUST NOT appear in a public
+    // key. Requiring `jwk.alg === alg` here keeps an alg-less AKP from being
+    // silently treated as compatible until crypto import (which would make a
+    // keyed-JWKS lookup with a valid key plus an alg-less AKP spuriously
+    // ambiguous).
     if (jwk.alg !== alg) return false;
+    if (jwk.use !== 'sig') return false;
     if (typeof jwk.pub !== 'string') return false;
     if ((decodeBase64urlStrict(jwk.pub)?.length ?? -1) !== spec.akp.pubBytes) return false;
     if (jwk.priv !== undefined || jwk.d !== undefined) return false;

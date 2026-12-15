@@ -383,6 +383,28 @@ test('seed schema rejects private key material (priv / d) in a client public JWK
   assert.equal(valid(pqc), true, 'the checked-in seed-pqc.yaml fixture stays schema-valid');
 });
 
+test('the private_key_jwt seed key is a static RSA placeholder with no runner-minted or AKP key (matches contract)', async () => {
+  // contract/sut-interface.md defers the positive private_key_jwt control to
+  // R-PQ (runner key provisioning + Ticket-3 scenarios). Until then the seed
+  // carries only a static, synthetic RSA placeholder for client-jwt-pqc: it is
+  // NOT an AKP key, contains no {{var}} interpolation, and is not the
+  // verification credential for any scenario. Pin the prose to the fixture.
+  type SeedClient = { client_id: string; jwks?: { keys: Record<string, unknown>[] } };
+  const pqc = parseYaml(await readFile(path.join(repoRoot, 'examples', 'seed-pqc.yaml'), 'utf8')) as { clients: SeedClient[] };
+  const jwtClient = pqc.clients.find((c: SeedClient) => c.client_id === 'client-jwt-pqc')!;
+  const key = jwtClient.jwks!.keys[0]!;
+  assert.equal(key.kty, 'RSA', 'the placeholder is a classical RSA key, not an AKP key');
+  assert.equal(key.kid, 'client-jwt-pqc-rsa');
+  assert.equal(key.alg, undefined, 'no alg is pinned on the static placeholder');
+  const serialized = JSON.stringify(key);
+  assert.doesNotMatch(serialized, /\{\{/, 'no {{var}} capture reference in the placeholder (it is not runner-minted)');
+  assert.equal((key as Record<string, unknown>).pub, undefined, 'no AKP pub field on the placeholder');
+  // The placeholder is never the runner ephemeral key: the runner's signing
+  // helpers mint their own keys in the run-wide store and publish only public
+  // material (see jwt-signing-helpers.test.ts), so the two never collide by kid.
+  assert.notEqual(key.kid, 'k1', 'the placeholder kid is not a runner key slot');
+});
+
 test('sut-config algAgility/pqDefault are optional, reject unknown keys, and need no companion values', async () => {
   assert.deepEqual(await parseSutConfig('{}', '/tmp'), {});
   assert.deepEqual((await parseSutConfig('algAgility: {}', '/tmp')).algAgility, {});

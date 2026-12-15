@@ -106,6 +106,21 @@ test('an AKP (ML-DSA) client assertion signs with ML-DSA and publishes an AKP pu
   assert.equal(Buffer.from(a.assertion.split('.')[2]!, 'base64url').length, 3309);
 });
 
+test('the run-wide signing-key store supplies the same named ML-DSA key across assertions', async () => {
+  // A single run-wide store (HelperContext.signingKeys) must mint one ML-DSA
+  // key per (kid, alg) slot and reuse it: the private half never leaks, only
+  // the public JWK is published, and two assertions with the same kid agree.
+  const keys = new Map<string, string>();
+  const a1 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP', kid: 'pq-1' }, keys);
+  const a2 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP', kid: 'pq-1' }, keys);
+  assert.equal(a1.jwk.pub, a2.jwk.pub, 'same kid + same alg reuses the ML-DSA key');
+  assert.equal(a1.jwk.kty, 'AKP');
+  assert.equal((a1.jwk as Record<string, unknown>).priv, undefined);
+  // A different kid is a different key slot (still a valid AKP key).
+  const a3 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP', kid: 'pq-2' }, keys);
+  assert.notEqual(a3.jwk.pub, a1.jwk.pub, 'a different kid is a different key');
+});
+
 test('an AKP assertion requires an ML-DSA alg (defaults to ML-DSA-65)', async () => {
   await assert.rejects(
     clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', key_kty: 'AKP', alg: 'ES256' })),
