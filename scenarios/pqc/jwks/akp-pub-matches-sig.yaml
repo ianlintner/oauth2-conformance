@@ -13,12 +13,14 @@ note: |
   (id_token_signed_response_alg: ML-DSA-65): it runs the login-and-authorize
   flow, exchanges the code for an ID token, and verifies that token with
   verify-jws restricted to `algs: [ML-DSA-65]`, `expected_typ: JWT` and
-  `require_kid: true`. The helper enforces the RFC 9964 Table 1 3309-byte
-  signature length and the exact base64url `pub` byte length before verifying,
-  and resolves the header `kid` against the published JWKS, so a token signed
-  with any other algorithm, an AKP key that is not the published one, or a
-  mis-sized signature all fail. This scenario assumes the SUT runs with
-  examples/seed-pqc.yaml. Draft: no SUT advertises `pqc` or loads
+  `require_kid: true`. On the positive arm here the helper still enforces the
+  RFC 9964 Table 1 3309-byte signature length and the exact base64url `pub`
+  byte length before verifying (so a token signed with any other algorithm, an
+  AKP key that is not the published one, or a mis-sized signature all fail,
+  and the header `kid` resolves against the published JWKS); the mis-sized
+  rejection is additionally exercised as an explicit negative by
+  pqc.verify.akp-kty-mismatch-rejected. This scenario assumes the SUT runs
+  with examples/seed-pqc.yaml. Draft: no SUT advertises `pqc` or loads
   examples/seed-pqc.yaml yet (R-PQ/T-PQ/G-PQ port work); needs that capability.
 steps:
   - id: auth

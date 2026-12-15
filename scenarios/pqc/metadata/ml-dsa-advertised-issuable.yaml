@@ -1,5 +1,5 @@
 id: pqc.metadata.ml-dsa-advertised-issuable
-title: "Every advertised ML-DSA-* alg is issuable, RS256 stays, and no none/HS* appears beside asymmetric algs"
+title: "Every advertised ML-DSA-* alg is issuable, RS256 stays advertised, and no none/HS* appears beside asymmetric algs"
 requirements: [PQ-METADATA-ml-dsa-advertised-issuable]
 profile: pqc
 status: draft
@@ -9,16 +9,20 @@ note: |
   RFC 9701 section 7 defines the optional introspection_signing_alg_values_supported
   member. This scenario assumes the SUT runs with examples/seed-pqc.yaml
   (signing keys test-mldsa65 ML-DSA-65, test-mldsa87 ML-DSA-87, test-es384
-  ES384, test-rs256 RS256). It captures discovery metadata and the published
-  JWKS, then check-alg-jwks asserts that every advertised ML-DSA-* alg has a
-  keyed, well-formed AKP JWK in the set (each such key carrying alg, kid,
-  use: sig and pub, and never priv/d) while RS256 stays advertised; the helper
-  only ever considers asymmetric (non-HS*, non-none) algs, so a symmetric or
-  `none` entry advertised alongside them cannot pass the correlation and is
-  out of scope as a signing-alg claim. Draft: no SUT advertises `pqc` or loads
-  examples/seed-pqc.yaml yet (R-PQ/T-PQ/G-PQ port work); needs that capability
-  and the harness `--sut-config` `algAgility: {}` entry that enables
-  `check-alg-jwks` (which fails closed otherwise).
+  ES384, test-rs256 RS256). It asserts three things: RS256 stays advertised
+  (`$contains: RS256`), no `none`/`HS*` appears beside the asymmetric set
+  (`$notContains`), and every advertised ML-DSA-* alg has a keyed, well-formed
+  AKP JWK in the published set (each such key carrying alg, kid, use: sig and
+  pub, and never priv/d) via check-alg-jwks. The two discovery assertions use
+  the same matchers as hardening.jwt-bcp.alg-allow-list and are asserted
+  directly against the captured discovery metadata; check-alg-jwks then does
+  the ML-DSA-issuable correlation (the helper only ever collects asymmetric
+  algs into the advertised set, so a stray `none`/`HS*` entry is silently out
+  of its scope — that is asserted separately here, not left to the helper).
+  Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet
+  (R-PQ/T-PQ/G-PQ port work); needs that capability and the harness
+  `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks` (which
+  fails closed otherwise).
 steps:
   - id: discovery
     request:
@@ -27,6 +31,18 @@ steps:
     expect: { status: 200, json: { issuer: { $nonempty: true } } }
     capture:
       metadata: text.body
+  - id: rs256-stays-advertised
+    assert:
+      json:
+        metadata:
+          id_token_signing_alg_values_supported:
+            $contains: RS256
+  - id: no-non-asymmetric-algs
+    assert:
+      json:
+        metadata:
+          id_token_signing_alg_values_supported:
+            $notContains: [none, HS256, HS384, HS512]
   - id: jwks
     request:
       method: GET

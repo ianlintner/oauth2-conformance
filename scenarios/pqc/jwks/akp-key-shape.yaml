@@ -1,5 +1,5 @@
 id: pqc.jwks.akp-key-shape
-title: "Every published AKP JWK carries alg in ML-DSA-65/87, kid, use sig and pub, and never priv or d"
+title: "Every published AKP JWK carries an ML-DSA alg, kid, use sig and pub, and never priv or d"
 requirements: [PQ-JWKS-akp-key-shape]
 profile: pqc
 status: draft
