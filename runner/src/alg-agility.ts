@@ -13,10 +13,16 @@
  * introspection_signing_alg_values_supported). By default the introspection
  * member is OPTIONAL (RFC 9701 7): when absent from metadata it is skipped,
  * but if present it must be a nonempty string array. Use with.algs when a
- * member is mandatory for the scenario.
+ * member is mandatory for the scenario. Additional options:
+ *   - forbidden_algs: a nonempty string array of alg names; any advertised
+ *     value or published key `alg` matching one of them fails the check.
+ *   - require_classical_fallback: boolean true; additionally requires a usable
+ *     classical signing key (keyed ES384/P-384, or keyed RSA >= 3072 bits)
+ *     beside any non-classical key.
  */
 import { interpolate } from './scenario.js';
 import { decodeBase64urlStrict } from './jwt.js';
+import { rsaModulusBits } from './matchers.js';
 import type { HelperContext } from './runner.js';
 import type { ActualResponse } from './compare.js';
 
@@ -58,10 +64,34 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** RFC 7518 section 6.2.1: expected octet length of each coordinate per curve. */
+const EC_COORD_BYTES: Record<string, number> = {
+  'P-256': 32,
+  'P-384': 48,
+  'P-521': 66,
+};
+
+/** True when `value` is a canonical base64url string of exactly `bytes` octets. */
+function canonicalB64urlBytes(value: unknown, bytes: number): boolean {
+  if (typeof value !== 'string' || value === '') return false;
+  const decoded = decodeBase64urlStrict(value);
+  return decoded !== undefined && decoded.length === bytes;
+}
+
 /** True when the key material (`kty`/`crv`/`alg`) can sign with `alg`. */
 function keyMaterialCompatibleWithAlg(jwk: Record<string, unknown>, alg: AlgName): boolean {
   const spec = ALG_KEYS[alg];
   if (jwk.kty !== spec.kty) return false;
+  if (spec.crv !== undefined) {
+    // An EC key's public point must be present and usable: both `x` and `y`
+    // are required RFC 7518 6.2.1 coordinates of the curve's fixed octet
+    // length in canonical base64url. Without them a `crv: P-384` entry is not
+    // an ES384 signing key (createPublicKey rejects the coordinate-less JWK);
+    // asserting them here makes check-alg-jwks prove key material, matching
+    // what verify-jws already enforces via crypto import.
+    if (jwk.crv !== spec.crv) return false;
+    if (!canonicalB64urlBytes(jwk.x, EC_COORD_BYTES[spec.crv]!) || !canonicalB64urlBytes(jwk.y, EC_COORD_BYTES[spec.crv]!)) return false;
+  }
   if (spec.akpPubBytes !== undefined) {
     // RFC 9964: an AKP key's `alg` is REQUIRED and MUST equal the alg being
     // checked (a missing `alg` is not allowed here, unlike the RFC 7517
@@ -77,7 +107,6 @@ function keyMaterialCompatibleWithAlg(jwk: Record<string, unknown>, alg: AlgName
     if ((decodeBase64urlStrict(jwk.pub)?.length ?? -1) !== spec.akpPubBytes) return false;
   }
   if (typeof jwk.alg === 'string' && jwk.alg !== alg) return false;
-  if (spec.crv !== undefined && jwk.crv !== spec.crv) return false;
   if (spec.kty === 'OKP' && (typeof jwk.crv !== 'string' || !ED_CURVES.includes(jwk.crv))) return false;
   return true;
 }
@@ -164,6 +193,7 @@ export function algJwksProblems(
   jwks: unknown,
   members: string[] = DEFAULT_MEMBERS,
   optionalMembers: string[] = DEFAULT_MEMBERS.slice(1),
+  forbiddenAlgs: readonly string[] = [],
 ): string[] {
   const problems: string[] = [];
   if (!isObject(metadata)) return ['metadata is missing or not a JSON object'];
@@ -180,6 +210,13 @@ export function algJwksProblems(
     // the check on the strength of one conforming key.
     const akpProblem = akpPublicationProblem(jwk);
     if (akpProblem !== undefined) problems.push(`JWKS key ${index} is an ${akpProblem}`);
+    // A fixture may forbid a specific algorithm outright (e.g. the pqc profile
+    // makes ML-DSA-44 a non-default opt-in while examples/seed-pqc.yaml seeds
+    // only 65/87): a key carrying a forbidden `alg` fails, so a SUT cannot pass
+    // by publishing an extra key at a level the fixture did not provision.
+    if (isObject(jwk) && typeof jwk.alg === 'string' && forbiddenAlgs.includes(jwk.alg)) {
+      problems.push(`JWKS key ${index} carries a forbidden alg "${jwk.alg}"`);
+    }
   }
 
   const advertised = new Set<string>();
@@ -193,7 +230,17 @@ export function algJwksProblems(
     }
     presentMembers += 1;
     for (const alg of value as string[]) {
-      if (ASYMMETRIC_ALGS.includes(alg as AlgName)) advertised.add(alg);
+      if (ASYMMETRIC_ALGS.includes(alg as AlgName)) {
+        if (forbiddenAlgs.includes(alg)) problems.push(`metadata member ${member} advertises a forbidden alg "${alg}"`);
+        advertised.add(alg);
+        continue;
+      }
+      // A signing-alg metadata member must list only D-ALG-3/ML-DSA asymmetric
+      // algs. `none`, every `HS*` and any unknown value (e.g. `ML-DSA-999`,
+      // `HS999`) are NOT silently dropped: they are a failure, so a SUT cannot
+      // smuggle an unsupported or symmetric alg past the check alongside a
+      // valid asymmetric set.
+      problems.push(`metadata member ${member} advertises a non-asymmetric alg "${alg}"`);
     }
   }
   if (presentMembers === 0) problems.push('no advertised signing alg members were present');
@@ -323,14 +370,45 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
   if (rawMembers !== undefined && (!Array.isArray(rawMembers) || rawMembers.length === 0 || !rawMembers.every((v) => typeof v === 'string' && v !== ''))) {
     throw new Error('check-alg-jwks: with.algs must be a nonempty string array of metadata member names');
   }
+  const rawForbidden = context.with.forbidden_algs;
+  if (rawForbidden !== undefined && (!Array.isArray(rawForbidden) || rawForbidden.length === 0 || !rawForbidden.every((v) => typeof v === 'string' && v !== ''))) {
+    throw new Error('check-alg-jwks: with.forbidden_algs must be a nonempty string array of alg names');
+  }
+  const rawFallback = context.with.require_classical_fallback;
+  if (rawFallback !== undefined && rawFallback !== true) {
+    throw new Error('check-alg-jwks: with.require_classical_fallback must be boolean true');
+  }
   const explicit = rawMembers !== undefined;
   const members = explicit ? rawMembers as string[] : DEFAULT_MEMBERS;
+  const forbiddenAlgs = rawForbidden as string[] | undefined;
   // RFC 9701 7 marks introspection_signing_alg_values_supported OPTIONAL;
   // an OP without JWT introspection is not a failure by default. Explicit
   // with.algs requests are all mandatory.
   const problems = explicit
-    ? algJwksProblems(metadata, jwks, members, [])
-    : algJwksProblems(metadata, jwks, members);
+    ? algJwksProblems(metadata, jwks, members, [], forbiddenAlgs ?? [])
+    : algJwksProblems(metadata, jwks, members, DEFAULT_MEMBERS.slice(1), forbiddenAlgs ?? []);
+  // Local PQ fallback policy (PQ-FALLBACK): alongside a non-classical (AKP)
+  // key the JWKS must also publish a usable classical signing key — an ES384
+  // EC key with usable P-384 point material, or an RSA key of >= 3072 bits.
+  // This is a disjunctive body check the generic matchers cannot express, so it
+  // lives here; it validates the classical key material (coordinates / modulus)
+  // rather than only its advertised curve/metadata.
+  if (rawFallback === true) {
+    const keys = (jwks as { keys: unknown[] }).keys as Record<string, unknown>[];
+    const usableEs384 = keys.some((key) => keyCompatibleWithAlg(key, 'ES384'));
+    // The RSA arm mirrors keyCompatibleWithAlg's use/kid rules but additionally
+    // enforces the >= 3072-bit modulus (which that helper leaves to
+    // $rsaModulusBitsAtLeast). `use` must be absent or `sig` (never `enc`).
+    const usableRsa3072 = keys.some((key) => isObject(key)
+      && key.kty === 'RSA'
+      && (key.use === undefined || key.use === 'sig')
+      && typeof key.kid === 'string' && key.kid !== ''
+      && rsaModulusBits(key.n) !== undefined
+      && rsaModulusBits(key.n)! >= 3072);
+    if (!usableEs384 && !usableRsa3072) {
+      throw new Error('check-alg-jwks: no usable classical fallback key (a keyed ES384/P-384 EC key, or a keyed RSA key of >= 3072 bits) beside the AKP key');
+    }
+  }
   if (problems.length > 0) throw new Error(`check-alg-jwks: ${problems.join('; ')}`);
   return {
     status: 200,

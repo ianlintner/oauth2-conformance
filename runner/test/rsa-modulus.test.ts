@@ -116,3 +116,17 @@ test('$hasKeyType failure reports key types/counts and never raw JWK bytes', () 
   assert.ok(!serialized.includes('AAAASEED'));
   assert.ok(!serialized.includes('BBBBSEED'));
 });
+
+test('$hasKeyType summarizes a malformed non-string kty with a placeholder instead of throwing', () => {
+  const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
+  const keys = [
+    { kty: 'RSA', n: 'AAAA', e: 'AQAB' },
+    { kty: { toString: null } },
+  ];
+  const diffs = compareResponse(expect, jwksResponse(keys));
+  assert.equal(diffs.length, 1);
+  assert.match(diffs[0]!.reason, /no JWK with kty AKP/);
+  // The failing summary must name a placeholder, not throw on String({toString:null}).
+  assert.match(diffs[0]!.actual as string, /non-string kty/);
+  assert.doesNotThrow(() => JSON.stringify(diffs[0]));
+});

@@ -10,20 +10,21 @@ note: |
   attributed to an RFC. This scenario assumes the SUT runs with
   examples/seed-pqc.yaml (which seeds test-mldsa65 ML-DSA-65, test-mldsa87
   ML-DSA-87, test-es384 ES384 and test-rs256 RS256 signing keys), so the JWKS
-  must contain at least one AKP key AND at least one classical ES384 EC key.
-  The two key types are asserted independently, not as one OR matcher (the
-  runner's `$hasKeyType: [AKP, EC]` is an OR — it would pass on AKP-only or
-  EC-only, so it is not used here): `$hasKeyType: [AKP]` asserts the AKP key,
-  and check-alg-jwks then runs against a synthetic metadata object advertising
-  ES384, which forces a usable, keyed ES384 (P-384 EC) signing key in that
-  SAME JWKS — not merely any EC key (a P-256 fallback fails the crv==P-384
-  check) and not a JWKS from another profile. The alternative RSA-3072 arm is
-  left to alg-agility.key.rsa-3072-new-keys with `$rsaModulusBitsAtLeast`; the
-  runner has no disjunctive body matcher, so a single scenario cannot express
-  the ES384-or-RSA-3072 OR, and this scenario pins the seeded ES384 arm.
-  Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet; needs
-  that capability and the harness `--sut-config` `algAgility: {}` entry that
-  enables `check-alg-jwks`.
+  must contain at least one AKP key AND at least one usable classical fallback
+  key in that SAME JWKS. The AKP key is asserted independently with
+  `$hasKeyType: [AKP]` (the runner's `$hasKeyType: [AKP, EC]` is an OR -- it
+  would pass on AKP-only or EC-only, so it is not used). The classical fallback
+  is asserted with check-alg-jwks's `require_classical_fallback: true`, which
+  requires a usable, keyed classical signing key -- a keyed ES384/P-384 EC key
+  whose public point `x`/`y` coordinates are present and canonical (a P-256 or
+  coordinate-less P-384 entry fails), OR a keyed RSA key of at least 3072 bits
+  (`$rsaModulusBitsAtLeast` checks the modulus, so an RSA-2048 fallback fails).
+  This disjunctive body check lives in the runner because the generic matchers
+  cannot express ES384-or-RSA-3072 in one assertion, and it validates the
+  classical key MATERIAL (coordinates/modulus), not merely its advertised curve
+  metadata. Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet;
+  needs that capability and the harness `--sut-config` `algAgility: {}` entry
+  that enables `check-alg-jwks`.
 steps:
   - id: discovery
     request:
@@ -44,7 +45,8 @@ steps:
   - id: fallback-check
     use: check-alg-jwks
     with:
-      metadata: { id_token_signing_alg_values_supported: [ES384] }
+      metadata: "{{metadata}}"
       jwks: "{{jwks}}"
       algs: [id_token_signing_alg_values_supported]
+      require_classical_fallback: true
     expect: { status: 200, json: { checked: true } }

@@ -122,7 +122,11 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
       if (set.length === 0) return '<empty JWK set>';
       const counts = new Map<string, number>();
       for (const key of set) {
-        const kty = key !== null && typeof key === 'object' ? String((key as { kty?: unknown }).kty ?? '<no kty>') : '<no kty>';
+        // Use a fixed placeholder for non-string kty values: a malformed JWK
+        // whose `kty` is `{"toString":null}` (or any non-string) must not throw
+        // while summarizing, and must not leak unexpected material.
+        const raw = key !== null && typeof key === 'object' ? (key as { kty?: unknown }).kty : undefined;
+        const kty = typeof raw === 'string' && raw !== '' ? raw : '<non-string kty>';
         counts.set(kty, (counts.get(kty) ?? 0) + 1);
       }
       return Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([kty, n]) => `${kty} x${n}`).join(', ');

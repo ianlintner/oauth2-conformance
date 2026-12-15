@@ -493,3 +493,71 @@ test('sut-config algAgility/pqDefault are optional, reject unknown keys, and nee
   await assert.rejects(parseSutConfig('pqDefault: 7', '/tmp'), /pqDefault must be an object/);
   assert.deepEqual(await parseSutConfig('algAgility: {}\npqDefault: {}', '/tmp'), { algAgility: {}, pqDefault: {} });
 });
+
+test('an EC key without usable P-384 point material (missing/short x or y) cannot satisfy advertised ES384', () => {
+  const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  const good = { ...publicKey.export({ format: 'jwk' }), kid: 'k-es384', alg: 'ES384', use: 'sig' } as Record<string, unknown>;
+  assert.equal(keyCompatibleWithAlg(good, 'ES384'), true);
+  assert.equal(keyCompatibleWithAlg({ kty: 'EC', crv: 'P-384', kid: 'k', alg: 'ES384' }, 'ES384'), false, 'missing x/y fails');
+  assert.equal(keyCompatibleWithAlg({ kty: 'EC', crv: 'P-384', x: 'AAAA', y: good.y, kid: 'k', alg: 'ES384' }, 'ES384'), false, 'short x fails');
+  assert.equal(keyCompatibleWithAlg({ kty: 'EC', crv: 'P-256', x: good.x, y: good.y, kid: 'k', alg: 'ES384' }, 'ES384'), false, 'wrong curve fails');
+  // A P-384 entry with coordinates but no kid still fails the advertised-alg loop.
+  const jwksNoKid = { keys: [{ kty: 'EC', crv: 'P-384', x: good.x, y: good.y, alg: 'ES384' }] };
+  const md = { id_token_signing_alg_values_supported: ['ES384'] };
+  assert.ok(algJwksProblems(md, jwksNoKid).some((p) => p.includes('ES384')));
+});
+
+test('non-asymmetric advertised values (none/HS*/ML-DSA-999/HS999) are rejected, not silently dropped', () => {
+  const md = { id_token_signing_alg_values_supported: ['RS256', 'none'] };
+  assert.ok(algJwksProblems(md, jwks).some((p) => p.includes('non-asymmetric alg "none"')));
+  for (const bad of ['HS256', 'HS999', 'ML-DSA-999', 'none']) {
+    const probe = { id_token_signing_alg_values_supported: ['RS256', bad] };
+    assert.ok(algJwksProblems(probe, jwks).some((p) => p.includes(`non-asymmetric alg "${bad}"`)), `${bad} must be rejected`);
+  }
+  // A clean asymmetric-only list stays valid.
+  assert.deepEqual(algJwksProblems({ id_token_signing_alg_values_supported: ['RS256'] }, jwks), []);
+});
+
+test('forbidden_algs rejects a published key and an advertised value at the forbidden level', async () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-44');
+  const mldsa44 = { ...publicKey.export({ format: 'jwk' }), kid: 'k-44', use: 'sig' } as Record<string, unknown>;
+  const seededPlus44 = { keys: [...jwks.keys.filter((k) => (k as { kty?: string }).kty !== 'AKP'), mldsa44] };
+  const md = { id_token_signing_alg_values_supported: ['RS256'] };
+  // The forbidden key fails even though it is not advertised.
+  assert.ok(algJwksProblems(md, seededPlus44, undefined, undefined, ['ML-DSA-44']).some((p) => p.includes('forbidden alg "ML-DSA-44"')));
+  // An advertised forbidden value fails too.
+  const mdAdv = { id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-44'] };
+  assert.ok(algJwksProblems(mdAdv, jwks, undefined, undefined, ['ML-DSA-44']).some((p) => p.includes('forbidden alg "ML-DSA-44"')));
+  // Without the forbidden list, the same inputs are accepted (per-level is not otherwise gated).
+  assert.deepEqual(algJwksProblems(mdAdv, jwks), []);
+  // The helper validates with.forbidden_algs shape and passes the list through.
+  const ctx = helperCtx({ metadata: md, jwks: seededPlus44, forbidden_algs: ['ML-DSA-44'] });
+  await assert.rejects(checkAlgJwks(ctx), /forbidden alg "ML-DSA-44"/);
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks, forbidden_algs: [] })), /with.forbidden_algs must be a nonempty/);
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks, forbidden_algs: 'ML-DSA-44' })), /with.forbidden_algs must be a nonempty/);
+});
+
+test('require_classical_fallback requires a usable ES384 or RSA-3072 key beside the AKP key', async () => {
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'k-pq', use: 'sig' } as Record<string, unknown>;
+  const { publicKey: es384 } = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  const goodEs384 = { ...es384.export({ format: 'jwk' }), kid: 'k-es384', alg: 'ES384', use: 'sig' } as Record<string, unknown>;
+  const { publicKey: rsa } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsa2048 = { ...rsa.export({ format: 'jwk' }), kid: 'k-rsa2048', alg: 'RS256', use: 'sig' } as Record<string, unknown>;
+  const { publicKey: rsa3072 } = generateKeyPairSync('rsa', { modulusLength: 3072 });
+  const rsa3072jwk = { ...rsa3072.export({ format: 'jwk' }), kid: 'k-rsa3072', alg: 'RS256', use: 'sig' } as Record<string, unknown>;
+  const md = { id_token_signing_alg_values_supported: ['ML-DSA-65'] };
+
+  // AKP alone fails (no classical fallback).
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp] }, require_classical_fallback: true })), /no usable classical fallback key/);
+  // AKP + RSA-2048 fails (below 3072).
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsa2048] }, require_classical_fallback: true })), /no usable classical fallback key/);
+  // AKP + keyed ES384 P-384 passes.
+  const okEs384 = await checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, goodEs384] }, require_classical_fallback: true }));
+  assert.equal(okEs384.status, 200);
+  // AKP + RSA-3072 passes (the OR arm).
+  const okRsa = await checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, rsa3072jwk] }, require_classical_fallback: true }));
+  assert.equal(okRsa.status, 200);
+  // A non-boolean value fails closed.
+  await assert.rejects(checkAlgJwks(helperCtx({ metadata: md, jwks: { keys: [akp, goodEs384] }, require_classical_fallback: 'yes' })), /require_classical_fallback must be boolean true/);
+});

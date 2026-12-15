@@ -1,5 +1,5 @@
 id: pqc.metadata.ml-dsa-advertised-issuable
-title: "Every advertised ML-DSA-* alg is issuable, RS256 stays advertised, and no none/HS* appears beside asymmetric algs"
+title: "Every advertised ML-DSA-* alg is issuable, RS256 stays advertised, ML-DSA-44 stays opted-out, and no none/HS* appears beside asymmetric algs"
 requirements: [PQ-METADATA-ml-dsa-advertised-issuable]
 profile: pqc
 status: draft
@@ -9,27 +9,24 @@ note: |
   RFC 9701 section 7 defines the optional introspection_signing_alg_values_supported
   member. This scenario assumes the SUT runs with examples/seed-pqc.yaml
   (signing keys test-mldsa65 ML-DSA-65, test-mldsa87 ML-DSA-87, test-es384
-  ES384, test-rs256 RS256). It asserts four things: the seeded PQ baseline is
-  present (ML-DSA-65 AND ML-DSA-87 are both advertised in
-  id_token_signing_alg_values_supported, so a classical-only or
-  ML-DSA-44-only discovery fails — the seeded levels are required
-  independently of self-reported discovery), RS256 stays advertised
-  (`$contains: RS256`), no `none`/`HS*` appears beside the asymmetric set in
-  EITHER signing member (`$notContains`, applied to both
-  id_token_signing_alg_values_supported and
-  introspection_signing_alg_values_supported — the latter skipped when absent
-  per RFC 9701 7), and every advertised ML-DSA-* alg has a keyed, well-formed
-  AKP JWK in the published set (each such key carrying alg, kid, use: sig and
-  pub, and never priv/d) via check-alg-jwks. check-alg-jwks is invoked with its
-  default members (id_token + introspection), so the introspection member is
-  checked whenever the SUT advertises it and skipped when it does not, and it
-  only ever collects asymmetric algs into the advertised set, so a stray
-  `none`/`HS*` entry is silently out of its scope — that is asserted
-  separately here, not left to the helper.
-  Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet
-  (R-PQ/T-PQ/G-PQ port work); needs that capability and the harness
-  `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks` (which
-  fails closed otherwise).
+  ES384, test-rs256 RS256). It asserts: the seeded PQ baseline is present
+  (ML-DSA-65 AND ML-DSA-87 are both advertised in id_token_signing_alg_values_supported,
+  independently of self-reported discovery, so a classical-only, ML-DSA-44-only
+  or partially-seeded discovery fails), RS256 stays advertised, ML-DSA-44 stays
+  out of scope (the profile makes 44 a non-default opt-in and the seed
+  provisions only 65/87, so neither signing member advertises it nor the JWKS
+  carries a 44 key), no `none`/`HS*`/unknown value appears beside the
+  asymmetric set, and every advertised ML-DSA-* alg has a keyed, well-formed
+  AKP JWK in the published set. check-alg-jwks runs with its default members
+  (id_token + introspection) so the introspection member is checked whenever
+  the SUT advertises it and skipped when it does not; `with.forbidden_algs:
+  [ML-DSA-44]` enforces the opt-in restriction in BOTH the signing members and
+  the JWKS, and the helper now rejects any non-asymmetric advertised value
+  (`none`, `HS*`, `ML-DSA-999`, `HS999`) rather than silently filtering it, so
+  a stray forbidden or unknown alg can no longer pass. Draft: no SUT advertises
+  `pqc` or loads examples/seed-pqc.yaml yet (R-PQ/T-PQ/G-PQ port work); needs
+  that capability and the harness `--sut-config` `algAgility: {}` entry that
+  enables `check-alg-jwks` (which fails closed otherwise).
 steps:
   - id: discovery
     request:
@@ -56,17 +53,17 @@ steps:
         metadata:
           id_token_signing_alg_values_supported:
             $contains: ML-DSA-87
+  - id: mldsa44-stays-opted-out
+    assert:
+      json:
+        metadata:
+          id_token_signing_alg_values_supported:
+            $notContains: ML-DSA-44
   - id: no-non-asymmetric-algs-id-token
     assert:
       json:
         metadata:
           id_token_signing_alg_values_supported:
-            $notContains: [none, HS256, HS384, HS512]
-  - id: no-non-asymmetric-algs-introspection
-    assert:
-      json:
-        metadata:
-          introspection_signing_alg_values_supported:
             $notContains: [none, HS256, HS384, HS512]
   - id: jwks
     request:
@@ -80,4 +77,5 @@ steps:
     with:
       metadata: "{{metadata}}"
       jwks: "{{jwks}}"
+      forbidden_algs: [ML-DSA-44]
     expect: { status: 200, json: { checked: true } }

@@ -19,13 +19,16 @@ note: |
   AKP-shape cross-check runs against a synthetic metadata object advertising
   exactly ML-DSA-65 and ML-DSA-87, so a SUT that silently drops either seeded
   PQ key (contract section 2d: no silent drop, no default substitution) fails
-  the check, and an ML-DSA-44-only JWKS — 44 is opt-in, RFC 9964 registers all
-  three levels Optional and the local profile makes 44 a non-default opt-in —
-  does not satisfy the seeded 65/87 baseline. RS256 need not be re-asserted
-  here; it is covered by pqc.metadata.ml-dsa-advertised-issuable.
-  Draft: no SUT advertises `pqc` or loads examples/seed-pqc.yaml yet; needs
-  that capability and the harness `--sut-config` `algAgility: {}` entry that
-  enables `check-alg-jwks` (which fails closed otherwise).
+  the check. `with.forbidden_algs: [ML-DSA-44]` enforces the profile's opt-in
+  policy: 44 is a non-default opt-in (RFC 9964 registers all three levels
+  Optional and the local profile makes 44 opt-in; examples/seed-pqc.yaml
+  provisions only 65 and 87), so a JWKS carrying an ML-DSA-44 key -- including
+  alongside otherwise valid 65/87 and classical keys -- fails even when
+  discovery omits 44. RS256 need not be re-asserted here; it is covered by
+  pqc.metadata.ml-dsa-advertised-issuable. Draft: no SUT advertises `pqc` or
+  loads examples/seed-pqc.yaml yet; needs that capability and the harness
+  `--sut-config` `algAgility: {}` entry that enables `check-alg-jwks` (which
+  fails closed otherwise).
 steps:
   - id: discovery
     request:
@@ -49,4 +52,5 @@ steps:
       metadata: { id_token_signing_alg_values_supported: [ML-DSA-65, ML-DSA-87] }
       jwks: "{{jwks}}"
       algs: [id_token_signing_alg_values_supported]
+      forbidden_algs: [ML-DSA-44]
     expect: { status: 200, json: { checked: true } }

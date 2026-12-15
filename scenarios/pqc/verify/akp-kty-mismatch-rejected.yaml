@@ -13,7 +13,7 @@ note: |
   (token_endpoint_auth_method private_key_jwt). The first assertion signs with
   an RSA key (key_kty: RSA, matching the seeded RSA registration key type) but
   claims ML-DSA-65 in the header, so the CLAIMED alg disagrees with the RSA key
-  material — a key-type/alg confusion, not a key-type mismatch; the second
+  material -- a key-type/alg confusion, not a key-type mismatch; the second
   signs with a real AKP ML-DSA-65 key but tampers the signature to a
   structurally mis-sized length (wrong_sig_length, dropping decoded bytes),
   which fails the RFC 9964 Table 1 3309-byte length check before verification.
@@ -22,20 +22,24 @@ note: |
   against JWK kty and the ML-DSA Table 1 signature length; no port advertises
   `pqc` yet. A 401 with an untrusted-key cause alone would not isolate
   alg/kty validation.
-  D-SEED-3 (contract section 2e) applies: both negative arms expect
-  401 invalid_client, and are therefore only meaningful when the SUT has
-  actually PROVISIONED client-jwt-pqc. A SUT that skips the seeded
-  private_key_jwt client whole (D-SEED-3) would still answer 401, so these
-  arms would pass vacuously — the scenario does not distinguish that. Positive
-  credential provisioning is not built (contract section 2a): the runner's
-  client-assertion helper signs with an ephemeral `jwk` header key the server
-  has never seen, so no step here can establish that client-jwt-pqc was
-  provisioned, and the scenario cannot be promoted to a live run (or to
-  stable) until a registered-key positive control exists. A real run showing
-  the mismatch is the rejection reason (a registered AKP/RSA JWK with a
-  disagreeing header, or a seeded key whose private half the runner holds,
-  plus a 200 assertion control) is required first. No requirement level or
-  assertion was weakened.
+
+  D-SEED-3 (contract section 2e) applies: a SUT that skips the seeded
+  private_key_jwt client whole must not still pass these arms, which would be a
+  vacuous pass -- a SUT with no registered client that unconditionally answers
+  401 invalid_client would satisfy the 401 expectation without ever validating
+  the alg/kty mismatch. The scenario therefore leads with a POSITIVE-CONTROL
+  step that must first obtain a 200 access_token for client-jwt-pqc before any
+  negative arm runs; a SUT that has not provisioned client-jwt-pqc (or whose
+  registered-key positive control is not yet built, contract section 2a) fails
+  that first step, so the whole scenario DEFERS (it is `draft`) rather than
+  passing vacuously. Positive credential provisioning is not built (contract
+  section 2a): the runner's client-assertion helper signs with an ephemeral
+  `jwk` header key the server has never seen, so the positive control cannot
+  pass until a registered-key control exists (a seeded public key whose private
+  half the runner holds, verifiable without trusting a client-supplied `jwk`
+  header -- deferred to R-PQ). Once that lands, the positive control proves the
+  client is provisioned, and the two negative arms that follow are meaningful.
+  No requirement level or assertion was weakened.
 steps:
   - id: discovery
     request:
@@ -44,6 +48,32 @@ steps:
     expect: { status: 200, json: { issuer: { $nonempty: true } } }
     capture:
       token_endpoint: body.token_endpoint
+  - id: positive-control-provisions-client
+    use: client-assertion
+    with:
+      iss: client-jwt-pqc
+      sub: client-jwt-pqc
+      aud: "{{token_endpoint}}"
+      exp: 300
+      kid: client-assertion-rsa-control
+      alg: RS256
+      key_kty: RSA
+    expect: { status: 200, json: { assertion: { $nonempty: true } } }
+    capture:
+      control_assertion: body.assertion
+  - id: positive-control-token-must-200
+    request:
+      method: POST
+      path: /oauth/token
+      form:
+        grant_type: client_credentials
+        client_id: client-jwt-pqc
+        client_assertion_type: urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+        client_assertion: "{{control_assertion}}"
+    expect:
+      status: 200
+      json:
+        access_token: { $nonempty: true }
   - id: rsa-key-mldsa-alg-assertion
     use: client-assertion
     with:
