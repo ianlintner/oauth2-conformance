@@ -26,7 +26,14 @@
 
 | Implementation | Pinned contract | Snapshot | `admin-api` | `alg-agility` | `core` | `extended-grants` | `fapi2` | `hardening` | `oidc-basic` | `operations` | `pkce` | `pqc` | `resource` | `sender-constrained` | `token-lifecycle` |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `go-oauth2-server` | `985fef7aca48` | `ianlintner/go-oauth2-server@7ce54b9c4889` | — | — | claimed | claimed | — | — | claimed | — | — | — | — | claimed | claimed |
-| `python-oauth2-server` | `985fef7aca48` | `ianlintner/python-oauth2-server@4482691b43ec` | — | — | claimed | claimed | — | — | claimed | — | — | — | — | claimed | claimed |
-| `rust-oauth2-server` | `985fef7aca48` | `ianlintner/rust-oauth2-server@2653bedc3555` | — | — | claimed | claimed | — | — | claimed | — | — | — | — | claimed | claimed |
-| `ts-oauth2-server` | `985fef7aca48` | `ianlintner/typescript-oauth2-server@b0e8633c2b7f` | — | — | claimed | claimed | — | — | claimed | — | — | — | — | claimed | claimed |
+| `go-oauth2-server` | `22561c277a83` | `ianlintner/go-oauth2-server@06018742e93f` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | — | claimed (no report at pin) | claimed (no report at pin) |
+| `python-oauth2-server` | `c10e6d15c9d3` | `ianlintner/python-oauth2-server@fea47b70afa7` | — | — | claimed: 41 pass / 0 fail / 3 deferred | claimed: 18 pass / 0 fail / 33 deferred | — | — | claimed: 13 pass / 0 fail / 6 deferred | claimed: 17 pass / 0 fail / 10 deferred | — | — | — | claimed: 13 pass / 0 fail / 22 deferred | claimed: 34 pass / 0 fail / 3 deferred |
+| `rust-oauth2-server` | `c10e6d15c9d3` | `ianlintner/rust-oauth2-server@97b560f10789` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | — | claimed (no report at pin) | claimed (no report at pin) |
+| `ts-oauth2-server` | `4b1a34f275d7` | `ianlintner/typescript-oauth2-server@271fe4fa33e5` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | — | claimed (no report at pin); 4 deviations | claimed (no report at pin) |
+
+### Declared deviations
+
+- `ts-oauth2-server` · `RFC8705-3.1-cnf-x5t-binding` (`sender-constrained`): Owner-approved temporary deviation (Ian 2026-12-10): TS conformance harness has no mTLS listener and does not issue cnf.x5t#S256 certificate-bound tokens; RFC 8705 mTLS parity is a future follow-up.
+- `ts-oauth2-server` · `RFC8705-3.3-discovery-cert-bound-tokens` (`sender-constrained`): Owner-approved temporary deviation (Ian 2026-12-10): TS metadata does not advertise tls_client_certificate_bound_access_tokens because the mTLS listener and RFC 8705 certificate-bound tokens are not implemented in the conformance harness; tracked as a future mTLS parity follow-up.
+- `ts-oauth2-server` · `RFC8705-3-resource-cert-must-match` (`sender-constrained`): Owner-approved temporary deviation (Ian 2026-12-10): TS conformance harness has no mTLS listener and cannot enforce presented-client-cert matching on the resource; RFC 8705 mTLS parity is a future follow-up.
+- `ts-oauth2-server` · `RFC8705-2.1-tls-client-auth-subject-dn` (`sender-constrained`): Owner-approved temporary deviation (Ian 2026-12-10): TS conformance harness has no mTLS listener and cannot authenticate clients by their RFC 8705 tls_client_auth subject DN; tracked as a future mTLS parity follow-up.
