@@ -147,6 +147,14 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
   if (context.sut?.algAgility === undefined) {
     throw new Error('check-alg-jwks: alg-agility is not configured (set sutConfig.algAgility)');
   }
+  // C-PQ Ticket 2 lands the require_pq_default check (contract section 7.16);
+  // until then any use of the option is rejected rather than silently ignored,
+  // so a pq-default scenario cannot pass vacuously. No PQ implementation is
+  // done here. Non-boolean values (e.g. the string "true") are rejected too:
+  // an unsupported option must fail closed, never be ignored.
+  if (context.with.require_pq_default !== undefined) {
+    throw new Error('check-alg-jwks: with.require_pq_default is not implemented yet (C-PQ Ticket 2); a pq-default scenario must stay draft until then');
+  }
   const metadata = resolveValue(context, 'metadata');
   const jwks = resolveValue(context, 'jwks');
   const rawMembers = context.with.algs;

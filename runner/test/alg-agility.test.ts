@@ -97,6 +97,19 @@ test('a JWK missing for an advertised alg fails; unconfigured harness capability
   await assert.rejects(checkAlgJwks(helperCtx({ metadata: '{{unbound}}', jwks })), /unbound variable/);
 });
 
+test('require_pq_default is rejected, not ignored, until C-PQ Ticket 2', async () => {
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: true })),
+    /require_pq_default is not implemented yet/,
+  );
+  // A non-boolean value (e.g. the string "true") must fail closed too, never
+  // be silently ignored: an unsupported option passing vacuously is the bug.
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata, jwks, require_pq_default: 'true' })),
+    /require_pq_default is not implemented yet/,
+  );
+});
+
 test('client-assertion with key_kty RSA signs with RSA while the header says ES256', async () => {
   const withArgs = { iss: 'c', sub: 'c', aud: 'u', alg: 'ES256', key_kty: 'RSA', kid: 'mismatch' };
   const scope = new Map<string, string>();
@@ -122,10 +135,22 @@ test('seed schema accepts the alg-agility fixture and existing seeds', async () 
   (addFormatsModule as unknown as (a: Ajv2020) => void)(ajv);
   const schema = JSON.parse(await readFile(path.join(repoRoot, 'schemas', 'seed.schema.json'), 'utf8')) as object;
   const valid = ajv.compile(schema);
-  for (const name of ['seed.yaml', 'seed-logout.yaml', 'seed-alg-agility.yaml']) {
+  for (const name of ['seed.yaml', 'seed-logout.yaml', 'seed-alg-agility.yaml', 'seed-pqc.yaml', 'seed-pqc-default.yaml']) {
     const seed = parseYaml(await readFile(path.join(repoRoot, 'examples', name), 'utf8'));
     assert.equal(valid(seed), true, `${name} stays schema-valid: ${ajv.errorsText(valid.errors)}`);
   }
+  // The pq-default probe relies on an ML-DSA-65 AKP key in JWKS/metadata coming
+  // only from the server-created default: seed-pqc-default.yaml must therefore
+  // carry zero ML-DSA-* signing keys (else accidental pre-provisioning could
+  // invalidate the §7.16 probe).
+  const pqDefaultSeed = parseYaml(await readFile(path.join(repoRoot, 'examples', 'seed-pqc-default.yaml'), 'utf8')) as {
+    signingKeys?: { alg?: string }[];
+  };
+  assert.equal(
+    (pqDefaultSeed.signingKeys ?? []).some((key) => (key.alg ?? '').startsWith('ML-DSA-')),
+    false,
+    'seed-pqc-default.yaml must contain zero ML-DSA-* signing keys',
+  );
 });
 
 test('Ed448 OKP keys satisfy advertised EdDSA (RFC 8037 3.1)', () => {
@@ -176,12 +201,37 @@ test('seed schema rejects none/HS* per-client algs and unsupported signingKeys a
       assert.equal(valid(bad), false, `${field}=${alg} must be rejected`);
     }
   }
-  const badKey = structuredClone(base);
-  (badKey.signingKeys as Record<string, unknown>[])[0]!.alg = 'ML-DSA-65';
-  assert.equal(valid(badKey), false, 'C-PQ algs are out of scope for this ticket');
+  const pqKey = structuredClone(base);
+  (pqKey.signingKeys as Record<string, unknown>[])[0]!.alg = 'ML-DSA-65';
+  assert.equal(valid(pqKey), true, 'ML-DSA-65 signing keys are in scope for C-PQ');
+  const outOfScope = structuredClone(base);
+  (outOfScope.signingKeys as Record<string, unknown>[])[0]!.alg = 'FOO999';
+  assert.equal(valid(outOfScope), false, 'unknown signing algs stay out of scope');
+  const pqClient = structuredClone(base);
+  (pqClient.clients as Record<string, unknown>[])[0]!.id_token_signed_response_alg = 'ML-DSA-65';
+  assert.equal(valid(pqClient), true, 'a client may pin ML-DSA-65 for ID tokens');
   const legacy = structuredClone(base);
   (legacy.signingKeys as Record<string, unknown>[])[0]!.alg = 'HS256';
   assert.equal(valid(legacy), true, 'HS* remains accepted for backward compatibility');
+});
+
+test('seed schema rejects private key material (priv / d) in a client public JWKS', async () => {
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false });
+  (addFormatsModule as unknown as (a: Ajv2020) => void)(ajv);
+  const valid = ajv.compile(JSON.parse(await readFile(path.join(repoRoot, 'schemas', 'seed.schema.json'), 'utf8')) as object);
+  type SeedClient = { client_id: string; jwks?: { keys: Record<string, unknown>[] } };
+  const pqc = parseYaml(await readFile(path.join(repoRoot, 'examples', 'seed-pqc.yaml'), 'utf8')) as { clients: SeedClient[] };
+  const jwtClient = pqc.clients.find((c: SeedClient) => c.client_id === 'client-jwt-pqc')!;
+  for (const field of ['priv', 'd']) {
+    const bad = structuredClone(pqc);
+    const entry = bad.clients.find((c: SeedClient) => c.client_id === 'client-jwt-pqc')!.jwks!.keys[0]!;
+    (entry as Record<string, unknown>)[field] = field === 'priv' ? 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' : 'synthetic-private-exponent';
+    assert.equal(valid(bad), false, `client JWKS key carrying ${field} must be rejected as private key material`);
+  }
+  // The checked-in fixture itself carries neither priv nor d.
+  assert.equal(jwtClient.jwks!.keys[0]!.priv, undefined, 'seed-pqc.yaml client-jwt-pqc key has no priv');
+  assert.equal((jwtClient.jwks!.keys[0] as Record<string, unknown>).d, undefined, 'seed-pqc.yaml client-jwt-pqc key has no d');
+  assert.equal(valid(pqc), true, 'the checked-in seed-pqc.yaml fixture stays schema-valid');
 });
 
 test('sut-config algAgility is optional, rejects unknown keys, and needs no companion values', async () => {

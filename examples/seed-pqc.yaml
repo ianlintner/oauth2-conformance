@@ -1,0 +1,74 @@
+# Deterministic seed fixture for the optional pqc scenarios (C-PQ). Separate
+# from examples/seed-alg-agility.yaml so ports that do not yet accept ML-DSA
+# keys or AKP JWKs keep loading the core seed. All values are synthetic and
+# test-only; no private key material appears here. The SUT generates or loads
+# its own keys and publishes only their public side (contract sections 2d,
+# 7.15 and 7.16).
+issuer: http://localhost:8080
+signingKeys:
+  - kid: test-mldsa65
+    alg: ML-DSA-65
+    use: sig
+  - kid: test-mldsa87
+    alg: ML-DSA-87
+    use: sig
+  - kid: test-es384
+    alg: ES384
+    use: sig
+  - kid: test-rs256
+    alg: RS256
+    use: sig
+clients:
+  # Basic header: base64("client-mldsa65:test-only-mldsa65-secret").
+  - client_id: client-mldsa65
+    client_secret: test-only-mldsa65-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid, read]
+    id_token_signed_response_alg: ML-DSA-65
+  # Basic header: base64("client-mldsa87:test-only-mldsa87-secret").
+  - client_id: client-mldsa87
+    client_secret: test-only-mldsa87-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid]
+    id_token_signed_response_alg: ML-DSA-87
+  # Classical pin, also reused as the existing classical client in
+  # scenarios/pqc/registration/existing-client-unchanged.yaml.
+  # Basic header: base64("client-es384-pq:test-only-es384-pq-secret").
+  - client_id: client-es384-pq
+    client_secret: test-only-es384-pq-secret
+    token_endpoint_auth_method: client_secret_basic
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code]
+    scopes: [openid]
+    id_token_signed_response_alg: ES384
+  # Verify-only RSA public key (2048-bit modulus, canonical base64url) for the
+  # private_key_jwt client. This static entry is a synthetic placeholder that
+  # keeps the fixture well-formed public material only: the seed is applied once
+  # at startup and the runner never mutates it afterward (contract section 2),
+  # so no scenario copies a per-run key into it. The runner's client-assertion
+  # helper signs with an ephemeral key and exposes the public side in its helper
+  # output and the assertion `jwk` header (the same trust caveat documented for
+  # the legacy client-jwt in examples/seed.yaml and for header-key injection in
+  # RFC8725-2.6-header-key-injection). A private_key_jwt positive auth control —
+  # a seeded public key whose matching private half the runner holds without
+  # trusting a client-supplied `jwk` header — is deferred to C-PQ Ticket 2/3
+  # (runner key provisioning + scenarios); until then this placeholder is not
+  # exercised by any scenario. No private key material appears in the seed.
+  - client_id: client-jwt-pqc
+    token_endpoint_auth_method: private_key_jwt
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [client_credentials]
+    jwks:
+      keys:
+        - kty: RSA
+          kid: client-jwt-pqc-rsa
+          n: th4fj4vhzzWcxP-pT_gXPSFjZnp0RpcXrMhcWX5lGoL5_1z-5H8mQ2OFppqENvkb_uhiNrGzTx71H0M56H1SwEtjDhreVcBWGT1wPgjr80D1pmofM-n8dYK_klF285sdeElO9OJoGGmFHGNbBy87ApHDHgWvqEwr5DkphkBs-Y5pDo7Y43TsIDG4S5occiR7U8wszEK72s1vg45-Hg9sxogvuyvwpxMYJO5YcFzOS-T_MVFbAvVtjtzZ5CWXT4f1qFJ5UJ6941kiXbYO_Cc6zrcG_5BJQsJH6O3PwnohMKwbxmzQfuWnfZLkrqw9Xo210wWgnS_KPeZAC6GEhhKKVw
+          e: AQAB
+users:
+  - username: alice
+    password: test-only-password
+    auto_approve_clients: [client-mldsa65, client-mldsa87, client-es384-pq]
