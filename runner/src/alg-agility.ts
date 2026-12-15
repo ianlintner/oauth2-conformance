@@ -61,17 +61,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function keyMaterialCompatibleWithAlg(jwk: Record<string, unknown>, alg: AlgName): boolean {
   const spec = ALG_KEYS[alg];
   if (jwk.kty !== spec.kty) return false;
-  if (typeof jwk.alg === 'string' && jwk.alg !== alg) return false;
-  if (spec.crv !== undefined && jwk.crv !== spec.crv) return false;
-  if (spec.kty === 'OKP' && (typeof jwk.crv !== 'string' || !ED_CURVES.includes(jwk.crv))) return false;
   if (spec.akpPubBytes !== undefined) {
-    // RFC 9964: `pub` is REQUIRED and its encoded length is fixed by Table 1;
-    // `priv` (the secret seed) MUST NOT be present in a public key. A public
-    // JWK carrying `priv` or `d` is rejected outright.
+    // RFC 9964: an AKP key's `alg` is REQUIRED and MUST equal the alg being
+    // checked (a missing `alg` is not allowed here, unlike the RFC 7517
+    // OPTIONAL default). `pub` is REQUIRED with a fixed Table 1 length, and
+    // `priv` (the secret seed) MUST NOT be present in a public key.
+    if (jwk.alg !== alg) return false;
     if (jwk.priv !== undefined || jwk.d !== undefined) return false;
     if (typeof jwk.pub !== 'string') return false;
     if (Buffer.from(jwk.pub, 'base64url').length !== spec.akpPubBytes) return false;
   }
+  if (typeof jwk.alg === 'string' && jwk.alg !== alg) return false;
+  if (spec.crv !== undefined && jwk.crv !== spec.crv) return false;
+  if (spec.kty === 'OKP' && (typeof jwk.crv !== 'string' || !ED_CURVES.includes(jwk.crv))) return false;
   return true;
 }
 
@@ -179,6 +181,8 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
   if (context.sut?.algAgility === undefined) {
     throw new Error('check-alg-jwks: alg-agility is not configured (set sutConfig.algAgility)');
   }
+  const metadata = resolveValue(context, 'metadata');
+  const jwks = resolveValue(context, 'jwks');
   // Contract section 7.16: with.require_pq_default (non-boolean values are
   // rejected too — an unsupported option must fail closed, never be ignored).
   if (context.with.require_pq_default !== undefined) {
@@ -191,8 +195,6 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
     // Require the pq-default assertions: ML-DSA-65 is advertised and an AKP
     // ML-DSA-65 key is published before the generic checks run, so a server
     // whose server-created default provisions a post-quantum key proves it.
-    const metadata = resolveValue(context, 'metadata');
-    const jwks = resolveValue(context, 'jwks');
     const advertise = (member: string): boolean => {
       const value = (metadata as Record<string, unknown>)[member];
       return Array.isArray(value) && value.includes('ML-DSA-65');
@@ -209,8 +211,6 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
       throw new Error('check-alg-jwks: pq-default requires an AKP ML-DSA-65 key in the JWKS');
     }
   }
-  const metadata = resolveValue(context, 'metadata');
-  const jwks = resolveValue(context, 'jwks');
   const rawMembers = context.with.algs;
   if (rawMembers !== undefined && (!Array.isArray(rawMembers) || rawMembers.length === 0 || !rawMembers.every((v) => typeof v === 'string' && v !== ''))) {
     throw new Error('check-alg-jwks: with.algs must be a nonempty string array of metadata member names');

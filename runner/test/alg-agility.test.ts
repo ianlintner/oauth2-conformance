@@ -132,10 +132,25 @@ test('require_pq_default fails closed without pqDefault, without ML-DSA-65 metad
     checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: classicalOnlyJwks, require_pq_default: true }, true, new Map(), true)),
     /AKP ML-DSA-65 key in the JWKS/,
   );
-  // The good case passes (and the AKP key is also checked as consistent).
+  // An AKP key with the correct pub but no `alg` is NOT a conforming
+  // ML-DSA-65 key (RFC 9964 makes `alg` REQUIRED): require_pq_default's
+  // keyCompatibleWithAlg check must reject it, so it cannot satisfy the
+  // pq-default fail-closed path even though algJwksProblems would later.
+  const algLessAkp = { ...akp } as Record<string, unknown>;
+  delete algLessAkp.alg;
+  await assert.rejects(
+    checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: { keys: [...jwks.keys.filter((k) => k.kty !== 'AKP'), algLessAkp] }, require_pq_default: true }, true, new Map(), true)),
+    /AKP ML-DSA-65 key in the JWKS/,
+  );
+  // The good case passes and returns the checked members + key count.
   const goodJwks = { keys: [...jwks.keys, akp] };
   const result = await checkAlgJwks(helperCtx({ metadata: noIntrospection, jwks: goodJwks, require_pq_default: true }, true, new Map(), true));
   assert.equal(result.status, 200);
+  assert.deepEqual(result.body, {
+    checked: true,
+    members: ['id_token_signing_alg_values_supported', 'introspection_signing_alg_values_supported'],
+    keys: ASYMMETRIC_ALGS.length + 1,
+  });
 });
 
 test('jwkAlgConsistent rejects AKP keys missing alg/pub, with wrong pub length, or carrying priv', () => {

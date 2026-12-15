@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { generateKeyPairSync } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -152,6 +153,75 @@ test('CLI --only selects exactly the named requirement scenarios', async () => {
     const unknown = await cli(['run', '--base-url', url, '--scenarios', scenarios, '--only', 'NOPE-not-a-requirement']);
     assert.equal(unknown.code, 1);
     assert.match(unknown.stdout, /executed=0/);
+  } finally {
+    server.close();
+  }
+});
+
+test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require_pq_default with --sut-config pqDefault/algAgility', async () => {
+  // A real mock SUT that advertises ML-DSA-65 in discovery and publishes an
+  // AKP ML-DSA-65 key in its JWKS. The scenario drives `use: check-alg-jwks`
+  // with `require_pq_default: true` through the real CLI, with `--sut-config`
+  // carrying both `algAgility: {}` and `pqDefault: {}`, and `--only` selecting
+  // the PQ-DEFAULT requirement — the exact harness command shape of
+  // contract/sut-interface.md section 7.16.
+  const { publicKey } = generateKeyPairSync('ml-dsa-65');
+  const akp = { ...publicKey.export({ format: 'jwk' }), kid: 'server-mldsa65', use: 'sig' };
+  const { publicKey: rsaPublic } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsa = { ...rsaPublic.export({ format: 'jwk' }), kid: 'server-rs256', alg: 'RS256', use: 'sig' };
+  const metadata = {
+    issuer: 'http://127.0.0.1:1',
+    id_token_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+    introspection_signing_alg_values_supported: ['RS256', 'ML-DSA-65'],
+  };
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/.well-known/openid-configuration') return res.end(JSON.stringify(metadata));
+    if (req.url === '/.well-known/jwks.json') return res.end(JSON.stringify({ keys: [rsa, akp] }));
+    res.statusCode = 404;
+    res.end(JSON.stringify({ error: 'not_found' }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const dir = await mkdtemp(path.join(tmpdir(), 'pq-default-'));
+  await mkdir(path.join(dir, 'scenarios'), { recursive: true });
+  await writeFile(
+    path.join(dir, 'scenarios', 'pq-default.yaml'),
+    [
+      'id: pqc.default.pq-default-server-created',
+      'requirements: [PQ-DEFAULT-local-policy-server-created]',
+      'profile: pqc',
+      'status: stable',
+      'steps:',
+      '  - id: discovery',
+      '    request: { method: GET, path: /.well-known/openid-configuration }',
+      '    expect: { status: 200, json: { id_token_signing_alg_values_supported: { $contains: ML-DSA-65 } } }',
+      '    capture: { metadata: text.body }',
+      '  - id: jwks',
+      '    request: { method: GET, path: /.well-known/jwks.json }',
+      '    expect: { status: 200, json: { keys: { $nonempty: true } } }',
+      '    capture: { jwks: text.body }',
+      '  - id: cross-check',
+      '    use: check-alg-jwks',
+      '    with: { metadata: "{{metadata}}", jwks: "{{jwks}}", require_pq_default: true }',
+      '    expect: { status: 200, json: { checked: true } }',
+      '',
+    ].join('\n'),
+  );
+  const sutConfig = path.join(dir, 'sut-config.yaml');
+  await writeFile(sutConfig, 'algAgility: {}\npqDefault: {}\n');
+  try {
+    const result = await cli([
+      'run', '--base-url', url,
+      '--scenarios', path.join(dir, 'scenarios'),
+      '--requirements', path.join(repoRoot, 'requirements'),
+      '--only', 'PQ-DEFAULT-local-policy-server-created',
+      '--sut-config', sutConfig,
+    ]);
+    assert.equal(result.code, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /PASS pqc\.default\.pq-default-server-created/);
+    assert.match(result.stdout, /executed=1/);
   } finally {
     server.close();
   }
