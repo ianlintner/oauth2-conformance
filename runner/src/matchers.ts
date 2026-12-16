@@ -198,7 +198,8 @@ export function rsaModulusBits(n: unknown): number | undefined {
 export type HeaderCheck =
   | { check: 'oneOf'; values: string[] }
   | { check: 'frameAncestors'; values: string[] }
-  | { check: 'noThirdPartyFetch' };
+  | { check: 'noThirdPartyFetch' }
+  | { check: 'bearerChallenge'; forbidError?: boolean; error?: string };
 
 /** True when `value` is a semantic header-check matcher. */
 export function isHeaderCheck(value: unknown): boolean {
@@ -212,6 +213,11 @@ function headerCheckValid(spec: unknown): boolean {
   const s = spec as Record<string, unknown>;
   if (s.check === 'oneOf' || s.check === 'frameAncestors') {
     return Array.isArray(s.values) && s.values.length > 0 && s.values.every((v) => typeof v === 'string' && v.length > 0);
+  }
+  if (s.check === 'bearerChallenge') {
+    const forbidOk = s.forbidError === undefined || typeof s.forbidError === 'boolean';
+    const errorOk = s.error === undefined || (typeof s.error === 'string' && s.error.length > 0);
+    return forbidOk && errorOk && !(s.forbidError !== undefined && s.error !== undefined);
   }
   return s.check === 'noThirdPartyFetch';
 }
@@ -257,6 +263,9 @@ export function headerCheckFailure(check: HeaderCheck, value: string | undefined
     const allowed = check.values.map((v) => `'${v.toLowerCase()}'`);
     return sources.every((s) => allowed.includes(s)) ? undefined : `frame-ancestors sources must be only ${allowed.join(', ')}`;
   }
+  if (check.check === 'bearerChallenge') {
+    return bearerChallengeFailure(value, check);
+  }
   // noThirdPartyFetch: every fetch-directive source must be 'self' (or the
   // non-network keywords 'none', 'unsafe-inline', 'unsafe-eval', 'data:' for
   // image/style contexts). Any URL or wildcard source is a third party.
@@ -272,6 +281,174 @@ export function headerCheckFailure(check: HeaderCheck, value: string | undefined
   }
   return offenders.length === 0 ? undefined : `third-party sources in CSP: ${offenders.join(', ')}`;
 }
+
+interface AuthParam {
+  name: string;
+  value: string;
+  quoted: boolean;
+}
+
+interface AuthChallenge {
+  scheme: string;
+  params: AuthParam[];
+}
+
+const TCHAR_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;
+
+function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error?: string } {
+  const input = raw.trim();
+  if (input === '') return { error: 'WWW-Authenticate header is empty' };
+  const len = input.length;
+  let pos = 0;
+
+  const skipOws = (): number => {
+    const start = pos;
+    while (pos < len && (input[pos] === ' ' || input[pos] === '\t')) pos++;
+    return pos - start;
+  };
+
+  const readToken = (): string => {
+    const start = pos;
+    while (pos < len && TCHAR_RE.test(input[pos]!)) pos++;
+    return input.slice(start, pos);
+  };
+
+  const peekIsAuthParam = (): boolean => {
+    let p = pos;
+    while (p < len && TCHAR_RE.test(input[p]!)) p++;
+    if (p === pos) return false;
+    while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
+    return p < len && input[p] === '=';
+  };
+
+  const challenges: AuthChallenge[] = [];
+  while (pos < len) {
+    const scheme = readToken();
+    if (scheme === '') return { error: 'malformed auth-scheme in WWW-Authenticate' };
+    const ws = skipOws();
+    if (pos === len) {
+      challenges.push({ scheme, params: [] });
+      break;
+    }
+    if (input[pos] === ',') {
+      challenges.push({ scheme, params: [] });
+      pos++;
+      skipOws();
+      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      continue;
+    }
+    if (ws === 0) return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
+
+    const params: AuthParam[] = [];
+    if (!peekIsAuthParam()) {
+      // Non-Bearer schemes may use RFC 9110 token68 credentials.
+      if (scheme.toLowerCase() === 'bearer') {
+        return { error: 'Bearer challenge must use auth-param syntax' };
+      }
+      const start = pos;
+      while (pos < len && /^[A-Za-z0-9\-._~+/]$/.test(input[pos]!)) pos++;
+      while (pos < len && input[pos] === '=') pos++;
+      if (pos === start) return { error: 'malformed challenge parameter in WWW-Authenticate' };
+      skipOws();
+      challenges.push({ scheme, params });
+      if (pos < len) {
+        if (input[pos] !== ',') return { error: 'unexpected trailing characters in WWW-Authenticate' };
+        pos++;
+        skipOws();
+        if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      }
+      continue;
+    }
+
+    while (pos < len) {
+      const name = readToken();
+      if (name === '') return { error: 'malformed auth-param name in WWW-Authenticate' };
+      skipOws();
+      if (pos >= len || input[pos] !== '=') {
+        return { error: 'missing = after auth-param name in WWW-Authenticate' };
+      }
+      pos++;
+      skipOws();
+      let val = '';
+      let quoted = false;
+      if (pos < len && input[pos] === '"') {
+        quoted = true;
+        pos++;
+        let closed = false;
+        while (pos < len) {
+          const ch = input[pos]!;
+          if (ch === '\r' || ch === '\n' || ch === '\0') {
+            return { error: 'invalid control character in quoted-string' };
+          }
+          if (ch === '\\') {
+            pos++;
+            if (pos >= len) return { error: 'unterminated escape in quoted-string' };
+            val += input[pos]!;
+            pos++;
+            continue;
+          }
+          if (ch === '"') {
+            pos++;
+            closed = true;
+            break;
+          }
+          val += ch;
+          pos++;
+        }
+        if (!closed) return { error: 'unterminated quoted-string in WWW-Authenticate' };
+      } else {
+        val = readToken();
+        if (val === '') return { error: 'missing auth-param value in WWW-Authenticate' };
+      }
+      params.push({ name: name.toLowerCase(), value: val, quoted });
+      skipOws();
+      if (pos === len) break;
+      if (input[pos] !== ',') {
+        return { error: 'malformed separator in WWW-Authenticate' };
+      }
+      pos++;
+      skipOws();
+      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      if (!peekIsAuthParam()) break;
+    }
+    challenges.push({ scheme, params });
+  }
+  return { challenges };
+}
+
+function bearerChallengeFailure(
+  value: string,
+  check: Extract<HeaderCheck, { check: 'bearerChallenge' }>,
+): string | undefined {
+  const parsed = parseAuthChallenges(value);
+  if (parsed.error !== undefined) return parsed.error;
+  const bearers = (parsed.challenges ?? []).filter((c) => c.scheme.toLowerCase() === 'bearer');
+  if (bearers.length === 0) return 'missing Bearer challenge in WWW-Authenticate';
+  if (bearers.length > 1) return 'multiple Bearer challenges in WWW-Authenticate';
+
+  const bearer = bearers[0]!;
+  const seen = new Set<string>();
+  for (const param of bearer.params) {
+    if (seen.has(param.name)) {
+      return `duplicate ${param.name} auth-param in Bearer challenge`;
+    }
+    seen.add(param.name);
+  }
+  if (check.forbidError === true && seen.has('error')) {
+    return 'Bearer challenge must not include error param';
+  }
+  if (check.error !== undefined) {
+    const errorParam = bearer.params.find((p) => p.name === 'error');
+    if (errorParam === undefined) {
+      return `Bearer challenge missing error="${check.error}"`;
+    }
+    if (!errorParam.quoted || errorParam.value !== check.error) {
+      return `Bearer challenge error must be "${check.error}"`;
+    }
+  }
+  return undefined;
+}
+
 
 /** True when `value` is a `{ "$schemeOfCapture": "<capture>" }` matcher with a non-empty capture name. */
 export function isSchemeOfCaptureMatcher(value: unknown): boolean {

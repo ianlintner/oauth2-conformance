@@ -236,7 +236,19 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
             return { ...check, values: check.values };
           }
           if (kind === 'noThirdPartyFetch') return { ...check };
-          throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].check must be oneOf, frameAncestors or noThirdPartyFetch`);
+          if (kind === 'bearerChallenge') {
+            if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
+              throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].forbidError must be a boolean`);
+            }
+            if (check.error !== undefined && (typeof check.error !== 'string' || check.error.length === 0)) {
+              throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].error must be a nonempty string`);
+            }
+            if (check.forbidError !== undefined && check.error !== undefined) {
+              throw new TypeError(`${label}.headers.$anyHeader.checks[${index}] cannot set both forbidError and error`);
+            }
+            return { ...check };
+          }
+          throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].check must be oneOf, frameAncestors, noThirdPartyFetch or bearerChallenge`);
         });
         out.$anyHeader = { checks: parsedChecks };
         continue;
@@ -255,7 +267,26 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
           out[name] = { $headerCheck: { check: 'noThirdPartyFetch' } };
           continue;
         }
-        throw new TypeError(`${label}.headers.${name}.$headerCheck.check must be oneOf, frameAncestors or noThirdPartyFetch`);
+        if (kind === 'bearerChallenge') {
+          if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
+            throw new TypeError(`${label}.headers.${name}.$headerCheck.forbidError must be a boolean`);
+          }
+          if (check.error !== undefined && (typeof check.error !== 'string' || check.error.length === 0)) {
+            throw new TypeError(`${label}.headers.${name}.$headerCheck.error must be a nonempty string`);
+          }
+          if (check.forbidError !== undefined && check.error !== undefined) {
+            throw new TypeError(`${label}.headers.${name}.$headerCheck cannot set both forbidError and error`);
+          }
+          out[name] = {
+            $headerCheck: {
+              check: 'bearerChallenge',
+              ...(check.forbidError !== undefined ? { forbidError: check.forbidError } : {}),
+              ...(check.error !== undefined ? { error: check.error } : {}),
+            },
+          };
+          continue;
+        }
+        throw new TypeError(`${label}.headers.${name}.$headerCheck.check must be oneOf, frameAncestors, noThirdPartyFetch or bearerChallenge`);
       }
       throw new TypeError(`${label}.headers.${name} must be a string or a { $nonempty: true } / { $regex: "..." } matcher`);
     }

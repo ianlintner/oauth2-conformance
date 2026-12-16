@@ -60,4 +60,4 @@ steps:
       headers: {"authorization":"Bearer {{at}}"}
     expect:
       status: 401
-      headers: { www-authenticate: { $regex: '^Bearer(?=[^\n]*[\s,][eE][rR][rR][oO][rR]\s*=\s*"invalid_token"(?:[\s,]|$))(?![^\n]*[\s,][rR][eE][aA][lL][mM]\s*=[^\n]*[\s,][rR][eE][aA][lL][mM]\s*=)\s+\S.*$' } }
+      headers: { www-authenticate: { $headerCheck: { check: bearerChallenge, error: invalid_token } } }

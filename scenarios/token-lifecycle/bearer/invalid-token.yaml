@@ -3,7 +3,7 @@ title: "An invalid access token gets 401 and a Bearer challenge with error=\"inv
 requirements: ["RFC6750-3.1-invalid-token-error-attribute","RFC6750-3.1-invalid-token-body-error","RFC6750-3-challenge-scheme-bearer","RFC6750-3-realm-at-most-once"]
 profile: token-lifecycle
 status: stable
-note: "INV-BEARER-CHALLENGE. Allows optional RFC 9728 resource_metadata / single realm params alongside error=\"invalid_token\", while forbidding duplicate realm params."
+note: "INV-BEARER-CHALLENGE. Allows optional RFC 9728 resource_metadata / single realm params alongside error=\"invalid_token\", while forbidding duplicate params."
 steps:
   - id: userinfo
     request:
@@ -12,5 +12,7 @@ steps:
       headers: {"authorization":"Bearer not-a-valid-token"}
     expect:
       status: 401
-      headers: { www-authenticate: { $regex: '^Bearer(?=[^\n]*[\s,][eE][rR][rR][oO][rR]\s*=\s*"invalid_token"(?:[\s,]|$))(?![^\n]*[\s,][rR][eE][aA][lL][mM]\s*=[^\n]*[\s,][rR][eE][aA][lL][mM]\s*=)\s+\S.*$' } }
+      headers:
+        www-authenticate:
+          $headerCheck: { check: bearerChallenge, error: invalid_token }
       json: {"error":"invalid_token"}

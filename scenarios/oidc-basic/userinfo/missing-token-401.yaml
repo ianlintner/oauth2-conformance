@@ -8,7 +8,7 @@ note: |
   challenge names the Bearer scheme; the challenge format itself is RFC 6750
   3.1 (asserted in the token-lifecycle profile), not OIDC Core 5.3. Allows
   optional RFC 9728 resource_metadata / single realm params while forbidding
-  error= and duplicate realm params.
+  error= and duplicate params.
 steps:
   - id: userinfo
     request:
@@ -17,4 +17,5 @@ steps:
     expect:
       status: 401
       headers:
-        www-authenticate: { $regex: '^Bearer(?![^\n]*[\s,][eE][rR][rR][oO][rR]\s*=)(?![^\n]*[\s,][rR][eE][aA][lL][mM]\s*=[^\n]*[\s,][rR][eE][aA][lL][mM]\s*=)(?:$|\s+\S.*)$' }
+        www-authenticate:
+          $headerCheck: { check: bearerChallenge, forbidError: true }

@@ -5,9 +5,10 @@
  * and `oidc-basic.userinfo.missing-token-401`).
  *
  * Each scenario must accept both legacy RFC 6750 challenges and RFC 9728
- * challenges carrying `resource_metadata="..."`, while still rejecting missing
- * headers, non-Bearer schemes, unexpected `error=` on missing-token 401s,
- * missing `error="invalid_token"` on invalid-token 401s, and duplicate `realm`.
+ * challenges carrying `resource_metadata="..."`, handle RFC 9110 quoted-string
+ * and multi-challenge syntax properly, and reject missing headers, non-Bearer
+ * schemes, unexpected `error=` on missing-token 401s, missing or duplicate `error`
+ * on invalid-token 401s, and duplicate `realm` parameters.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,12 +35,18 @@ const MISSING_TOKEN_PASS = [
   'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
   'Bearer realm="example", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", scope="openid"',
+  'Bearer realm="a, realm=b"',
+  'Bearer realm="a, error=invalid_token"',
+  'Basic realm="legacy", Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", DPoP algs="ES256"',
 ];
 
 const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string> }> = [
   { label: 'missing header', headers: {} },
   { label: 'empty header', headers: { 'www-authenticate': '' } },
-  { label: 'trailing space only', headers: { 'www-authenticate': 'Bearer ' } },
+  { label: 'trailing comma', headers: { 'www-authenticate': 'Bearer ,' } },
+  { label: 'malformed token68 on Bearer', headers: { 'www-authenticate': 'Bearer foo' } },
+  { label: 'unterminated quoted-string', headers: { 'www-authenticate': 'Bearer realm="unterminated' } },
   { label: 'non-Bearer scheme Basic', headers: { 'www-authenticate': 'Basic realm="example"' } },
   { label: 'non-Bearer prefix BearerFoo', headers: { 'www-authenticate': 'BearerFoo' } },
   { label: 'error param on missing token', headers: { 'www-authenticate': 'Bearer error="invalid_token"' } },
@@ -53,6 +60,7 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
   },
   { label: 'duplicate realm params', headers: { 'www-authenticate': 'Bearer realm="a", realm="b"' } },
   { label: 'duplicate case-insensitive REALM params', headers: { 'www-authenticate': 'Bearer realm="a",REALM="b"' } },
+  { label: 'multiple Bearer challenges', headers: { 'www-authenticate': 'Bearer realm="a", Bearer realm="b"' } },
 ];
 
 const INVALID_TOKEN_PASS = [
@@ -61,6 +69,8 @@ const INVALID_TOKEN_PASS = [
   'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource", error="invalid_token"',
   'Bearer realm="example", error="invalid_token", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer error="invalid_token", error_description="Token expired", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer realm="a, realm=b", error="invalid_token"',
+  'Bearer error="invalid_token", DPoP algs="ES256"',
 ];
 
 const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string> }> = [
@@ -71,9 +81,18 @@ const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
     headers: { 'www-authenticate': 'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"' },
   },
   { label: 'wrong error code', headers: { 'www-authenticate': 'Bearer error="insufficient_scope"' } },
+  { label: 'unquoted error value', headers: { 'www-authenticate': 'Bearer error=invalid_token' } },
   { label: 'error prefix mismatch', headers: { 'www-authenticate': 'Bearer noterror="invalid_token"' } },
   { label: 'error suffix mismatch', headers: { 'www-authenticate': 'Bearer error="invalid_token_extra"' } },
   { label: 'non-Bearer scheme', headers: { 'www-authenticate': 'Basic error="invalid_token"' } },
+  {
+    label: 'error belongs to another challenge',
+    headers: { 'www-authenticate': 'Bearer realm="api", Basic error="invalid_token"' },
+  },
+  {
+    label: 'duplicate contradictory error params',
+    headers: { 'www-authenticate': 'Bearer error="insufficient_scope", ERROR="invalid_token"' },
+  },
   {
     label: 'duplicate realm params',
     headers: { 'www-authenticate': 'Bearer realm="a", realm="b", error="invalid_token"' },
