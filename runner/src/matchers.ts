@@ -296,7 +296,7 @@ interface AuthChallenge {
 const TCHAR_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;
 
 function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error?: string } {
-  const input = raw.trim();
+  const input = raw.replace(/^[ \t]+|[ \t]+$/g, '');
   if (input === '') return { error: 'WWW-Authenticate header is empty' };
   const len = input.length;
   let pos = 0;
@@ -304,6 +304,12 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
   const skipOws = (): number => {
     const start = pos;
     while (pos < len && (input[pos] === ' ' || input[pos] === '\t')) pos++;
+    return pos - start;
+  };
+
+  const skipSp = (): number => {
+    const start = pos;
+    while (pos < len && input[pos] === ' ') pos++;
     return pos - start;
   };
 
@@ -330,10 +336,25 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
   while (pos < len) {
     const scheme = readToken();
     if (scheme === '') return { error: 'malformed auth-scheme in WWW-Authenticate' };
-    const ws = skipOws();
+    const spCount = skipSp();
     if (pos === len) {
       challenges.push({ scheme, params: [] });
       break;
+    }
+    if (input[pos] === '\t') {
+      skipOws();
+      if (pos === len) {
+        challenges.push({ scheme, params: [] });
+        break;
+      }
+      if (input[pos] === ',') {
+        challenges.push({ scheme, params: [] });
+        pos++;
+        skipOws();
+        if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+        continue;
+      }
+      return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
     }
     if (input[pos] === ',') {
       challenges.push({ scheme, params: [] });
@@ -342,7 +363,7 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
       if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
       continue;
     }
-    if (ws === 0) return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
+    if (spCount === 0) return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
 
     const params: AuthParam[] = [];
     if (!peekIsAuthParam()) {
@@ -428,6 +449,9 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
   return { challenges };
 }
 
+const RFC6750_NQSCHAR_RE = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
+const RFC6750_NQCHAR_RE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
+
 function bearerChallengeFailure(
   value: string,
   check: Extract<HeaderCheck, { check: 'bearerChallenge' }>,
@@ -445,6 +469,15 @@ function bearerChallengeFailure(
       return `duplicate ${param.name} auth-param in Bearer challenge`;
     }
     seen.add(param.name);
+    if ((param.name === 'scope' || param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
+      return `Bearer challenge ${param.name} contains invalid characters`;
+    }
+    if (param.name === 'error_uri' && !RFC6750_NQCHAR_RE.test(param.value)) {
+      return 'Bearer challenge error_uri contains invalid characters';
+    }
+    if (param.name === 'resource_metadata' && !RFC6750_NQCHAR_RE.test(param.value)) {
+      return 'Bearer challenge resource_metadata must be a non-empty URI';
+    }
   }
   if (check.forbidError === true && seen.has('error')) {
     return 'Bearer challenge must not include error param';
@@ -454,7 +487,7 @@ function bearerChallengeFailure(
     if (errorParam === undefined) {
       return `Bearer challenge missing error="${check.error}"`;
     }
-    if (!errorParam.quoted || errorParam.value !== check.error) {
+    if (errorParam.value !== check.error) {
       return `Bearer challenge error must be "${check.error}"`;
     }
   }
