@@ -93,6 +93,14 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
     label: 'case-insensitive ERROR param on missing token',
     headers: { 'www-authenticate': 'Bearer ERROR="invalid_token"' },
   },
+  {
+    label: 'error_description param on missing token',
+    headers: { 'www-authenticate': 'Bearer error_description="Token expired"' },
+  },
+  {
+    label: 'error_uri param on missing token',
+    headers: { 'www-authenticate': 'Bearer error_uri="https://rs.example/errors"' },
+  },
   { label: 'duplicate realm params', headers: { 'www-authenticate': 'Bearer realm="a", realm="b"' } },
   {
     label: 'duplicate resource_metadata params',
@@ -193,6 +201,27 @@ test('missing-token Bearer 401 scenarios accept legacy and RFC 9728 challenges a
   }
 });
 
+test('strict bearerChallenge without allowBare rejects parameterless Bearer challenges per RFC 6750 §3', () => {
+  const strictExpect: ScenarioExpectation = {
+    status: 401,
+    headers: {
+      'www-authenticate': { $headerCheck: { check: 'bearerChallenge', forbidError: true } },
+    },
+  };
+  for (const header of ['Bearer', 'Bearer ,', 'Bearer , Basic realm="legacy"', 'Bearer \t, Basic realm="legacy"']) {
+    const actual: ActualResponse = { status: 401, headers: { 'www-authenticate': header }, body: undefined };
+    assert.ok(compareResponse(strictExpect, actual).length > 0, `strict check must reject parameterless ${header}`);
+  }
+  for (const header of [
+    'Bearer realm="example"',
+    'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+    'Bearer \t, realm="example"',
+  ]) {
+    const actual: ActualResponse = { status: 401, headers: { 'www-authenticate': header }, body: undefined };
+    assert.deepEqual(compareResponse(strictExpect, actual), [], `strict check must accept ${header}`);
+  }
+});
+
 test('invalid-token and revocation Bearer 401 scenarios accept legacy and RFC 9728 challenges and reject invalid ones', async () => {
   for (const rel of [
     'scenarios/token-lifecycle/bearer/invalid-token.yaml',
@@ -235,8 +264,9 @@ test('schema, scenario parser, and matcher validators agree on $headerCheck and 
 
   const validHeaderDocs: Array<Record<string, unknown>> = [
     { 'www-authenticate': { $headerCheck: { check: 'bearerChallenge', forbidError: true } } },
+    { 'www-authenticate': { $headerCheck: { check: 'bearerChallenge', forbidError: true, allowBare: true } } },
     { 'www-authenticate': { $headerCheck: { check: 'bearerChallenge', error: 'invalid_token' } } },
-    { $anyHeader: { checks: [{ header: 'www-authenticate', check: 'bearerChallenge', forbidError: true }] } },
+    { $anyHeader: { checks: [{ header: 'www-authenticate', check: 'bearerChallenge', forbidError: true, allowBare: true }] } },
     { $anyHeader: { checks: [{ header: 'content-security-policy', check: 'noThirdPartyFetch' }] } },
   ];
   for (const headers of validHeaderDocs) {
@@ -248,6 +278,7 @@ test('schema, scenario parser, and matcher validators agree on $headerCheck and 
   const invalidDirectChecks: Array<{ label: string; check: Record<string, unknown> }> = [
     { label: 'bearerChallenge with values', check: { check: 'bearerChallenge', values: ['a'] } },
     { label: 'bearerChallenge with unknown key', check: { check: 'bearerChallenge', extra: true } },
+    { label: 'bearerChallenge with non-boolean allowBare', check: { check: 'bearerChallenge', forbidError: true, allowBare: 'yes' } },
     { label: 'bearerChallenge with both forbidError and error', check: { check: 'bearerChallenge', forbidError: true, error: 'invalid_token' } },
     { label: 'noThirdPartyFetch with values', check: { check: 'noThirdPartyFetch', values: ['self'] } },
     { label: 'oneOf with forbidError', check: { check: 'oneOf', values: ['DENY'], forbidError: true } },

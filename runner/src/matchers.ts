@@ -199,7 +199,7 @@ export type HeaderCheck =
   | { check: 'oneOf'; values: string[] }
   | { check: 'frameAncestors'; values: string[] }
   | { check: 'noThirdPartyFetch' }
-  | { check: 'bearerChallenge'; forbidError?: boolean; error?: string };
+  | { check: 'bearerChallenge'; forbidError?: boolean; allowBare?: boolean; error?: string };
 
 /** True when `value` is a semantic header-check matcher. */
 export function isHeaderCheck(value: unknown): boolean {
@@ -225,10 +225,11 @@ function headerCheckValid(spec: unknown, allowHeader = false): boolean {
     );
   }
   if (s.check === 'bearerChallenge') {
-    if (!hasOnlyAllowedKeys(s, withHeader(['check', 'forbidError', 'error']))) return false;
+    if (!hasOnlyAllowedKeys(s, withHeader(['check', 'forbidError', 'allowBare', 'error']))) return false;
     const forbidOk = s.forbidError === undefined || typeof s.forbidError === 'boolean';
+    const allowBareOk = s.allowBare === undefined || typeof s.allowBare === 'boolean';
     const errorOk = s.error === undefined || (typeof s.error === 'string' && s.error.length > 0);
-    return forbidOk && errorOk && !(s.forbidError !== undefined && s.error !== undefined);
+    return forbidOk && allowBareOk && errorOk && !(s.forbidError !== undefined && s.error !== undefined);
   }
   if (s.check === 'noThirdPartyFetch') {
     return hasOnlyAllowedKeys(s, withHeader(['check']));
@@ -657,6 +658,9 @@ function bearerChallengeFailure(
   }
 
   for (const bearer of bearers) {
+    if (check.allowBare !== true && bearer.params.length === 0) {
+      return 'Bearer challenge must include at least one auth-param';
+    }
     const seen = new Set<string>();
     for (const param of bearer.params) {
       if (seen.has(param.name)) {
@@ -676,8 +680,11 @@ function bearerChallengeFailure(
         return 'Bearer challenge resource_metadata must be a valid HTTP(S) URL';
       }
     }
-    if (check.forbidError === true && seen.has('error')) {
-      return 'Bearer challenge must not include error param';
+    if (
+      check.forbidError === true &&
+      (seen.has('error') || seen.has('error_description') || seen.has('error_uri'))
+    ) {
+      return 'Bearer challenge must not include error, error_description, or error_uri param';
     }
     if (check.error !== undefined) {
       const errorParam = bearer.params.find((p) => p.name === 'error');

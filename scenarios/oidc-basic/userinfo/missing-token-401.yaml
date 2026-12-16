@@ -8,7 +8,8 @@ note: |
   challenge names the Bearer scheme; the challenge format itself is RFC 6750
   3.1 (asserted in the token-lifecycle profile), not OIDC Core 5.3. Allows
   optional RFC 9728 resource_metadata / single realm params while forbidding
-  error= and duplicate params.
+  error/error_description/error_uri and duplicate params; allowBare preserves
+  legacy bare Bearer compatibility for ports without RFC 9728.
 steps:
   - id: userinfo
     request:
@@ -18,4 +19,4 @@ steps:
       status: 401
       headers:
         www-authenticate:
-          $headerCheck: { check: bearerChallenge, forbidError: true }
+          $headerCheck: { check: bearerChallenge, forbidError: true, allowBare: true }

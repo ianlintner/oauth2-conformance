@@ -172,6 +172,9 @@
             "forbidError": {
               "type": "boolean"
             },
+            "allowBare": {
+              "type": "boolean"
+            },
             "error": {
               "type": "string",
               "minLength": 1
@@ -296,6 +299,9 @@
                         "const": "bearerChallenge"
                       },
                       "forbidError": {
+                        "type": "boolean"
+                      },
+                      "allowBare": {
                         "type": "boolean"
                       },
                       "error": {

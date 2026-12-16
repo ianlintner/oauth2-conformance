@@ -243,9 +243,12 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
             return { ...check };
           }
           if (kind === 'bearerChallenge') {
-            assertAllowed(new Set(['header', 'check', 'forbidError', 'error']));
+            assertAllowed(new Set(['header', 'check', 'forbidError', 'allowBare', 'error']));
             if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
               throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].forbidError must be a boolean`);
+            }
+            if (check.allowBare !== undefined && typeof check.allowBare !== 'boolean') {
+              throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].allowBare must be a boolean`);
             }
             if (check.error !== undefined && (typeof check.error === 'string' && check.error.length === 0 || typeof check.error !== 'string')) {
               throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].error must be a nonempty string`);
@@ -295,9 +298,12 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
           continue;
         }
         if (kind === 'bearerChallenge') {
-          assertAllowed(new Set(['check', 'forbidError', 'error']));
+          assertAllowed(new Set(['check', 'forbidError', 'allowBare', 'error']));
           if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
             throw new TypeError(`${label}.headers.${name}.$headerCheck.forbidError must be a boolean`);
+          }
+          if (check.allowBare !== undefined && typeof check.allowBare !== 'boolean') {
+            throw new TypeError(`${label}.headers.${name}.$headerCheck.allowBare must be a boolean`);
           }
           if (check.error !== undefined && (typeof check.error !== 'string' || check.error.length === 0)) {
             throw new TypeError(`${label}.headers.${name}.$headerCheck.error must be a nonempty string`);
@@ -309,6 +315,7 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
             $headerCheck: {
               check: 'bearerChallenge',
               ...(check.forbidError !== undefined ? { forbidError: check.forbidError } : {}),
+              ...(check.allowBare !== undefined ? { allowBare: check.allowBare } : {}),
               ...(check.error !== undefined ? { error: check.error } : {}),
             },
           };
