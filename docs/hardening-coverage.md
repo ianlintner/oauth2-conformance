@@ -5,7 +5,7 @@ Scenarios validated in this record live in `scenarios/hardening/{token-kind,hole
 ## Reference runs and results
 
 The C-V1-SEED/3 re-measurement of `holes/query-access-token-rejected` is in
-`docs/reports/rust-oauth2-server/hardening.json` (rust `271099d`, `outcome:
+`docs/evidence/rust-oauth2-server/hardening.json` (rust `271099d`, `outcome:
 pass`, `status: stable`, 32 pass / 10 deferred overall). The table below is the
 older directory-only run at `ba50d26` and is retained as history; its Rust
 `pass` for this scenario was previously recorded under `reference-deviation`.
@@ -80,7 +80,7 @@ qualify as `stable` on Rust — four fail their assertion and are reported as
 deferred. All stay `reference-deviation`, not `draft`. The MAY-level
 `holes/query-access-token-rejected` was promoted on C-V1-SEED/3 because the
 current Rust reference passes it (`outcome: pass` in
-`docs/reports/rust-oauth2-server/hardening.json`) and no committed report
+`docs/evidence/rust-oauth2-server/hardening.json`) and no committed report
 records a contrary outcome; its requirement stays MAY, no assertion or level
 changed, and the MUST/MUST NOT ratio is unchanged at 10/18.
 

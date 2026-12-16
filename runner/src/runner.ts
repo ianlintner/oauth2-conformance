@@ -20,6 +20,7 @@ import { encodeForm, resolveUrl, sendRequest, type TransportOptions } from './ht
 import { StepFailure } from './step-failure.js';
 import { decodeJwtSegments } from './jwt.js';
 import { scenarioInProfile } from './profile.js';
+import { REQUIREMENT_LEVELS, type RequirementLevel } from './requirement.js';
 
 export interface ScenarioResult {
   id: string;
@@ -58,6 +59,15 @@ export interface RunOptions extends TransportOptions {
   only?: string[];
   /** Run helpers keyed by `use` name. */
   helpers?: Record<string, ScenarioHelper>;
+  /**
+   * Requirement ID -> level, used to decide whether a failing scenario gates
+   * the profile verdict. A scenario whose requirements are all SHOULD / SHOULD
+   * NOT / MAY is a recommendation or optional policy: when it fails it is still
+   * reported, but it must not fail the profile (which matches the "only MUST
+   * and MUST NOT entries gate a pass" rule the profiles document). Omit to
+   * treat every requirement as gating (the historical behaviour).
+   */
+  requirementLevels?: ReadonlyMap<string, RequirementLevel>;
   /** Optional SUT interface v2 runtime (instances, restart hook, mTLS listener). */
   sut?: import('./sut-runtime.js').SutRuntime;
 }
@@ -128,6 +138,22 @@ function buildRequest(
     path: `${url.pathname}${url.search}`,
   };
   return { method: request_.method, url: request_.path, headers };
+}
+
+/**
+ * Decide whether a failing scenario gates the profile verdict. A scenario is
+ * gating unless every one of its requirements is a recommendation or optional
+ * policy (SHOULD / SHOULD NOT / MAY). When `requirementLevels` is not supplied
+ * the behaviour is the historical one: every failure gates. A requirement the
+ * level map does not name is treated as gating (fail closed).
+ */
+function scenarioGatesVerdict(scenario: Scenario, levels: ReadonlyMap<string, RequirementLevel> | undefined): boolean {
+  if (levels === undefined) return true;
+  if (scenario.requirements.length === 0) return true;
+  return scenario.requirements.some((requirement) => {
+    const level = levels.get(requirement);
+    return level === undefined || !REQUIREMENT_LEVELS.includes(level) || (level !== 'SHOULD' && level !== 'SHOULD NOT' && level !== 'MAY');
+  });
 }
 
 export async function runScenarios(scenarios: Scenario[], options: RunOptions): Promise<RunReport> {
@@ -311,8 +337,16 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
 
     const rawOutcome: ScenarioResult['outcome'] = diffs.length === 0 ? 'pass' : 'fail';
     // Only `stable` scenarios can fail the build. A failing `draft` or
-    // `reference-deviation` scenario is still reported, as `deferred`.
-    const outcome = rawOutcome === 'fail' && scenario.status !== 'stable' ? 'deferred' : rawOutcome;
+    // `reference-deviation` scenario is still reported, as `deferred`. A
+    // `stable` scenario whose requirements are all recommendations or optional
+    // policy (SHOULD / SHOULD NOT / MAY) failing its checks is likewise
+    // reported and kept visible, but as `deferred` rather than `fail` so it
+    // does not gate the profile verdict (matching the "only MUST and MUST NOT
+    // entries gate a pass" rule the profiles document).
+    const deferred =
+      rawOutcome === 'fail' &&
+      (scenario.status !== 'stable' || !scenarioGatesVerdict(scenario, options.requirementLevels));
+    const outcome = deferred ? 'deferred' : rawOutcome;
     results.push({
       id: scenario.id,
       ...(scenario.title !== undefined ? { title: scenario.title } : {}),

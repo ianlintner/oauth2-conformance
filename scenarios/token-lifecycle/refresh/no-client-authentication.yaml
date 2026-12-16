@@ -1,9 +1,9 @@
 id: token-lifecycle.refresh.no-client-authentication
-title: "A refresh request with no client authentication is rejected 401 invalid_client"
+title: "A refresh request with no client authentication is rejected with invalid_client (400 or 401), disclosing no token"
 requirements: ["RFC6749-6-refresh-client-authentication"]
 profile: token-lifecycle
 status: stable
-note: "RFC 6749 section 6 requires a confidential client to authenticate on refresh; the scenario asserts the RFC behavior. Promoted on C-V1-SEED/3: `outcome: pass` in docs/reports/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
+note: "RFC 6749 section 6 requires a confidential client to authenticate on refresh; the scenario asserts the RFC behavior. The refresh request carries no Authorization header, so RFC 6749 section 5.2 defaults to 400 and permits 401 (mandatory only when Authorization-header authentication was attempted): both are accepted. The wrong-client-secret scenario keeps the stricter 401. The issued token is asserted non-empty before use (so an empty access/refresh token cannot pass vacuously), and the error response must not disclose access_token, refresh_token or id_token. Promoted on C-V1-SEED/3: `outcome: pass` in docs/evidence/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: auth
     use: login-and-authorize
@@ -32,7 +32,10 @@ steps:
       form: {"grant_type":"authorization_code","code":"{{code}}","redirect_uri":"https://client.example/callback","code_verifier":"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"}
     expect:
       status: 200
-      json: {"access_token":"x","refresh_token":"x","token_type":"Bearer"}
+      json:
+        access_token: { "$nonempty": true }
+        refresh_token: { "$nonempty": true }
+        token_type: Bearer
     capture:
       at: body.access_token
       rt: body.refresh_token
@@ -42,5 +45,9 @@ steps:
       path: /oauth/token
       form: {"grant_type":"refresh_token","refresh_token":"{{rt}}"}
     expect:
-      status: 401
-      json: {"error":"invalid_client"}
+      statusIn: [400, 401]
+      json:
+        error: invalid_client
+        access_token: { "$absent": true }
+        refresh_token: { "$absent": true }
+        id_token: { "$absent": true }

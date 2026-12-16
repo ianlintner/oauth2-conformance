@@ -39,8 +39,8 @@ pass alone.
 | Requirement (level) | Scenario | Status | Rust | Python |
 |---|---|---|---|---|
 | RFC8707-2-resource-param-authz, RFC8707-2-resource-value-form, RFC8707-2.2-token-request-resource, RFC8707-3-aud-reflects-resource | `indicators/authorization-code-resource-aud` | stable | pass | pass |
-| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-fragment` | stable | pass | no data (no committed report) |
-| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-relative` | stable | pass | no data (no committed report) |
+| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-fragment` | stable | deferred (4932c0d) → pass (271099d) | no data (no committed report) |
+| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-relative` | stable | deferred (4932c0d) → pass (271099d) | no data (no committed report) |
 | RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-unregistered` | draft | deferred | deferred |
 | RFC8707-3-multiple-resources-aud-array, RFC8707-2-resource-param-authz | `indicators/client-credentials-multiple-resources` | stable | pass | fail |
 | RFC8707-2.2-no-resource-default-policy | `indicators/client-credentials-no-resource-default-policy` | stable | pass | pass |
@@ -85,11 +85,12 @@ missing capabilities (below). No level was weakened to inflate the figure.
 
 C-V1-SEED/3 re-measured the two invalid-target scenarios against the current
 Rust reference main `271099d`: both now pass and were promoted to `stable`.
-Evidence is committed in `docs/reports/rust-oauth2-server/resource.json`
+Evidence is committed in `docs/evidence/rust-oauth2-server/resource.json`
 (`outcome: pass`, `status: stable`); no committed report records a contrary
 outcome (no Python/TS/Go `resource` report exists, so outcomes are `no data`).
-The older run recorded at `4932c0d` had deferred both; that table is historical
-and was not rewritten.
+The older run at `4932c0d` had deferred both; the Rust column above now shows
+both the historical `4932c0d` outcome and the `271099d` re-measurement that
+justified promotion.
 
 ## Reference deviations (RFC wins; port fixes tracked in R-10/T-10/G-10)
 
@@ -156,7 +157,7 @@ without weakening its HTTPS requirement for real deployments.
 ## Cross-SUT note
 
 Rust passes all 20 stable resource scenarios at the current main `271099d`
-re-measurement (committed report `docs/reports/rust-oauth2-server/resource.json`;
+re-measurement (committed evidence `docs/evidence/rust-oauth2-server/resource.json`;
 the older run at `4932c0d` recorded 19 pass / 16 deferred). Python passes 17 of
 the 18 stable scenarios in its older recorded run (one port gap noted above);
 the two now-promoted invalid-target scenarios had `outcome: pass` in an earlier

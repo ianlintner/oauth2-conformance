@@ -1,9 +1,9 @@
 id: token-lifecycle.jwt.header-typ-and-signature
-title: "A JWT access token carries an at+jwt typ header and a non-none signing algorithm"
+title: "A JWT access token carries an at+jwt typ header, is signed with a non-none, asymmetric algorithm, and RS256 is a supported signing algorithm"
 requirements: ["RFC9068-2.1-typ-header","RFC9068-2.1-jwt-signed","RFC9068-2.1-jwt-alg-none","RFC9068-2.1-rs256-supported"]
 profile: token-lifecycle
 status: stable
-note: "RFC 9068 section 2.1: the token is signed, typ is at+jwt, alg is not none, and RS256 is included. The typ header and non-none algorithm are decoded from the token's own JWT header (jwt.at.header.typ / jwt.at.header.alg) and asserted against response-observable metadata where possible; full assertion of the self-referential header requires a decode-inline expectation the runner does not yet expose. Assertion scope is unchanged by promotion. Promoted on C-V1-SEED/3: `outcome: pass` in docs/reports/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
+note: "RFC 9068 section 2.1: the access token typ is at+jwt, the token is signed, alg is not none, and RS256 is a supported signing algorithm. These are proven, not merely asserted, by the runner's verify-jws helper: `expected_typ: at+jwt` forces the header typ, `algs: [RS256]` and `require_kid: true` force an RS256 header alg that verifies against the published JWKS (which rejects alg none, any HS*, an unknown kid, and a bogus signature), and a passing verification against a published RSA key is direct evidence RS256 is supported. The typ/alg header values are also captured from the token and asserted non-empty as a belt-and-braces check. Promoted on C-V1-SEED/3: `outcome: pass` in docs/evidence/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: token
     request:
@@ -18,3 +18,22 @@ steps:
       at: body.access_token
       typ: jwt.at.header.typ
       alg: jwt.at.header.alg
+  - id: typ-present
+    assert:
+      json:
+        typ: { "$nonempty": true }
+  - id: alg-present
+    assert:
+      json:
+        alg: { "$nonempty": true }
+  - id: verify-signature
+    use: verify-jws
+    with:
+      token: "{{at}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: at+jwt
+      algs: [RS256]
+      require_kid: true
+    expect:
+      status: 200
+      json: { verified: true, alg: RS256, kid: { "$nonempty": true } }

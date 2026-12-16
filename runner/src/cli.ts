@@ -227,6 +227,8 @@ async function commandRefreshPorts(flags: Record<string, string | boolean>): Pro
 export async function commandRun(flags: Record<string, string | boolean>): Promise<number> {
   const baseUrl = stringFlag(flags, 'base-url');
   const scenarios = await loadScenarios(rootFlag(flags, 'scenarios'));
+  const requirements = flags.requirements !== undefined ? await loadRequirements(rootFlag(flags, 'requirements')) : [];
+  const requirementLevels = new Map(requirements.map((requirement) => [requirement.id, requirement.level] as const));
   const contractRef = parseContractRef(stringFlag(flags, 'contract', '0.1.0'));
   const sutConfigFile = flags['sut-config'] !== undefined ? path.resolve(stringFlag(flags, 'sut-config')) : undefined;
   const reportFile = flags.report !== undefined ? path.resolve(stringFlag(flags, 'report')) : undefined;
@@ -265,6 +267,7 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
       contract: contractRef.value,
       ...(flags.profile !== undefined ? { profile: stringFlag(flags, 'profile') } : {}),
       ...(only !== undefined ? { only } : {}),
+      ...(requirementLevels.size > 0 ? { requirementLevels } : {}),
       helpers: {
         'login-and-authorize': loginAndAuthorize,
         'logout': logout,

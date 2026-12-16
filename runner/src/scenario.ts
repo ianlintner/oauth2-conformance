@@ -45,6 +45,8 @@ export type HeaderExpectation = string
 
 export interface ScenarioExpectation {
   status?: number;
+  /** Any of these status codes is accepted (e.g. RFC 6749 5.2 permits 400 or 401). */
+  statusIn?: number[];
   /** Status codes that must NOT be returned (e.g. a forbidden redirect). */
   statusNot?: number[];
   /** Forbidden redirect targets: must not appear as the response Location. */
@@ -270,6 +272,15 @@ export function parseExpectation(input: unknown, label: string): ScenarioExpecta
   if (hasStatus && (!Number.isInteger(expect.status) || (expect.status as number) < 100 || (expect.status as number) > 599)) {
     throw new TypeError(`${label}: expected status must be an HTTP status code`);
   }
+  if (expect.statusIn !== undefined) {
+    const allowed = expect.statusIn;
+    if (!Array.isArray(allowed) || allowed.length === 0 || allowed.some((s) => !Number.isInteger(s) || s < 100 || s > 599)) {
+      throw new TypeError(`${label}: allowed statuses must be a nonempty list of HTTP status codes`);
+    }
+  }
+  if (expect.status !== undefined && expect.statusIn !== undefined) {
+    throw new TypeError(`${label}: expect.status and expect.statusIn are mutually exclusive`);
+  }
   if (expect.statusNot !== undefined) {
     const forbidden = expect.statusNot;
     if (!Array.isArray(forbidden) || forbidden.length === 0 || forbidden.some((s) => !Number.isInteger(s) || s < 100 || s > 599)) {
@@ -289,6 +300,7 @@ export function parseExpectation(input: unknown, label: string): ScenarioExpecta
   }
   return {
     ...(hasStatus ? { status: expect.status as number } : {}),
+    ...(expect.statusIn !== undefined ? { statusIn: expect.statusIn as number[] } : {}),
     ...(expect.statusNot !== undefined ? { statusNot: expect.statusNot as number[] } : {}),
     ...(expect.redirectNot !== undefined
       ? { redirectNot: { ...(record(expect.redirectNot, `${label}.redirectNot`).location !== undefined

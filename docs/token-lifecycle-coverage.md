@@ -6,7 +6,7 @@ Scenarios live in `scenarios/token-lifecycle/`, invariants in
 
 Measured against the Rust reference SUT (current main `271099d`, re-measured
 for C-V1-SEED/3 with committed evidence in
-`docs/reports/rust-oauth2-server/token-lifecycle.json`): 35 stable scenarios
+`docs/evidence/rust-oauth2-server/token-lifecycle.json`): 35 stable scenarios
 pass, 1 is `reference-deviation` (RFC wins over Rust), 0 fail. Five formerly
 stale deviations were promoted after `outcome: pass` in that report and in
 `docs/reports/python-oauth2-server/token-lifecycle.json` (where they were
@@ -30,7 +30,7 @@ The four runner features this part scoped are implemented and unit-tested
 
 ## Reference deviations (RFC wins over Rust)
 
-Each remaining scenario is `status: reference-deviation`: reported, not
+One scenario remains `status: reference-deviation`: reported, not
 build-breaking. The RFC basis, not the SUT behavior, is what the scenario
 asserts. The 5 stale deviations promoted on C-V1-SEED/3 are no longer listed
 here; their notes now record the re-measurement evidence.
@@ -38,7 +38,6 @@ here; their notes now record the re-measurement evidence.
 | Scenario | Requirement | RFC basis | Rust behavior |
 |---|---|---|---|
 | token-lifecycle.revocation.cross-client | RFC7009-2.1-token-owned-by-client (MUST) | RFC 7009 2.1: the server verifies the token was issued to the authenticated client and refuses otherwise. | 200, and the token is revoked. |
-| token-lifecycle.jwt.verifiable-with-jwks | RFC9068-4-verifiable-with-jwks, RFC7517-5-jwks-keys-array | RFC 9068 4 / RFC 7517 5: the token verifies against a key at `jwks_uri`, whose document is a keys array. | Serves `{"keys":[]}` while signing, so no token verifies against it. |
 
 `RFC6749-4.4.2` and `RFC6749-6-refresh-client-authentication` are covered by
 both the stable wrong-secret scenarios and the promoted missing-credentials

@@ -230,11 +230,13 @@
       "additionalProperties": false,
       "anyOf": [
         { "required": ["status"] },
+        { "required": ["statusIn"] },
         { "required": ["statusNot"] },
         { "required": ["redirectNot"] }
       ],
       "properties": {
         "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "statusIn": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 100, "maximum": 599 }, "description": "Any of these status codes satisfies the response (e.g. RFC 6749 section 5.2 permits 400 or 401 for invalid_client). Mutually exclusive with status." },
         "statusNot": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 100, "maximum": 599 }, "description": "Status codes that must not be returned, e.g. forbidden redirects." },
         "redirectNot": {
           "type": "object",
