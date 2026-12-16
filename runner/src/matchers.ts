@@ -334,6 +334,13 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
 
   const challenges: AuthChallenge[] = [];
   while (pos < len) {
+    // RFC 9110 §5.6.1.2: recipients MUST parse and ignore empty list elements.
+    while (pos < len && input[pos] === ',') {
+      pos++;
+      skipOws();
+    }
+    if (pos >= len) break;
+
     const scheme = readToken();
     if (scheme === '') return { error: 'malformed auth-scheme in WWW-Authenticate' };
     const spCount = skipSp();
@@ -351,7 +358,6 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         challenges.push({ scheme, params: [] });
         pos++;
         skipOws();
-        if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
         continue;
       }
       return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
@@ -360,7 +366,6 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
       challenges.push({ scheme, params: [] });
       pos++;
       skipOws();
-      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
       continue;
     }
     if (spCount === 0) return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
@@ -382,7 +387,6 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         if (input[pos] !== ',') return { error: 'unexpected trailing characters in WWW-Authenticate' };
         pos++;
         skipOws();
-        if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
       }
       continue;
     }
@@ -439,18 +443,38 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
       if (input[pos] !== ',') {
         return { error: 'malformed separator in WWW-Authenticate' };
       }
-      pos++;
-      skipOws();
-      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      while (pos < len && input[pos] === ',') {
+        pos++;
+        skipOws();
+      }
+      if (pos === len) break;
       if (!peekIsAuthParam()) break;
     }
     challenges.push({ scheme, params });
   }
+  if (challenges.length === 0) return { error: 'WWW-Authenticate header contains no challenges' };
   return { challenges };
 }
 
 const RFC6750_NQSCHAR_RE = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
 const RFC6750_NQCHAR_RE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
+const RFC6749_SCOPE_RE = /^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/;
+const BAD_PERCENT_RE = /%(?![0-9A-Fa-f]{2})/;
+
+function isValidHttpUrl(value: string): boolean {
+  if (!RFC6750_NQCHAR_RE.test(value) || BAD_PERCENT_RE.test(value) || value.includes('#')) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function isValidUriReference(value: string): boolean {
+  if (!RFC6750_NQCHAR_RE.test(value) || BAD_PERCENT_RE.test(value)) return false;
+  return URL.canParse(value, 'https://uri-reference.invalid');
+}
 
 function bearerChallengeFailure(
   value: string,
@@ -469,14 +493,17 @@ function bearerChallengeFailure(
       return `duplicate ${param.name} auth-param in Bearer challenge`;
     }
     seen.add(param.name);
-    if ((param.name === 'scope' || param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
+    if (param.name === 'scope' && !RFC6749_SCOPE_RE.test(param.value)) {
+      return 'Bearer challenge scope contains invalid syntax';
+    }
+    if ((param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
       return `Bearer challenge ${param.name} contains invalid characters`;
     }
-    if (param.name === 'error_uri' && !RFC6750_NQCHAR_RE.test(param.value)) {
-      return 'Bearer challenge error_uri contains invalid characters';
+    if (param.name === 'error_uri' && !isValidUriReference(param.value)) {
+      return 'Bearer challenge error_uri must be a valid URI-reference';
     }
-    if (param.name === 'resource_metadata' && !RFC6750_NQCHAR_RE.test(param.value)) {
-      return 'Bearer challenge resource_metadata must be a non-empty URI';
+    if (param.name === 'resource_metadata' && !isValidHttpUrl(param.value)) {
+      return 'Bearer challenge resource_metadata must be a valid HTTP(S) URL';
     }
   }
   if (check.forbidError === true && seen.has('error')) {
