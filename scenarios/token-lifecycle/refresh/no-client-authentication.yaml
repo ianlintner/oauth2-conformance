@@ -2,8 +2,8 @@ id: token-lifecycle.refresh.no-client-authentication
 title: "A refresh request with no client authentication is rejected 401 invalid_client"
 requirements: ["RFC6749-6-refresh-client-authentication"]
 profile: token-lifecycle
-status: reference-deviation
-note: "RFC 6749 section 6 requires a confidential client to authenticate. The reference SUT answers 200 and rotates the token without any client authentication (reference-deviation, a real SUT defect to be raised against it). The wrong-secret scenario keeps RFC6749-6-refresh-client-authentication covered as stable."
+status: stable
+note: "RFC 6749 section 6 requires a confidential client to authenticate on refresh; the scenario asserts the RFC behavior. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
 steps:
   - id: auth
     use: login-and-authorize

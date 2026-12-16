@@ -2,8 +2,8 @@ id: token-lifecycle.revocation.refresh-cascades-to-access
 title: "Revoking a refresh token also invalidates the access token of the same grant"
 requirements: ["RFC7009-2.1-refresh-revocation-cascades"]
 profile: token-lifecycle
-status: reference-deviation
-note: "SHOULD only. The reference SUT leaves the access token active after revoking its refresh token."
+status: stable
+note: "SHOULD-level (RFC 7009 section 2.1): the server SHOULD invalidate access tokens of the same grant when the refresh token is revoked. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
 steps:
   - id: auth
     use: login-and-authorize

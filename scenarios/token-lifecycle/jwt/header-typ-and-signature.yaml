@@ -2,8 +2,8 @@ id: token-lifecycle.jwt.header-typ-and-signature
 title: "A JWT access token carries an at+jwt typ header and a non-none signing algorithm"
 requirements: ["RFC9068-2.1-typ-header","RFC9068-2.1-jwt-signed","RFC9068-2.1-jwt-alg-none","RFC9068-2.1-rs256-supported"]
 profile: token-lifecycle
-status: reference-deviation
-note: "The reference signs JWT access tokens with HS256 rather than RS256, so RFC9068-2.1-rs256-supported (MUST: include RS256) is not observed. RFC wins over the reference; this scenario stays a recorded reference-deviation. The typ header and non-none algorithm are decoded from the token's own JWT header (jwt.at.header.typ / jwt.at.header.alg) and asserted against response-observable metadata where possible; full assertion of the self-referential header requires a decode-inline expectation the runner does not yet expose."
+status: stable
+note: "RFC 9068 section 2.1: the token is signed, typ is at+jwt, alg is not none, and RS256 is included. The typ header and non-none algorithm are decoded from the token's own JWT header (jwt.at.header.typ / jwt.at.header.alg) and asserted against response-observable metadata where possible; full assertion of the self-referential header requires a decode-inline expectation the runner does not yet expose. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
 steps:
   - id: token
     request:

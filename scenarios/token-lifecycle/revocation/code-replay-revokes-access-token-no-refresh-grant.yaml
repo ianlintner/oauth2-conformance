@@ -2,18 +2,18 @@ id: token-lifecycle.revocation.code-replay-revokes-access-token-no-refresh-grant
 title: "Code replay makes the first access token unusable for a client without the refresh_token grant"
 requirements: [RFC9700-2.1.1-code-replay-revokes-tokens]
 profile: token-lifecycle
-status: reference-deviation
+status: stable
 note: |
   SHOULD-level (RFC 6749 section 4.1.2; RFC 9700 section 4.2.4). client-enc is
   the seeded confidential client whose grant_types omit refresh_token, so only
   the access token is checked. client-public (also without refresh_token) is not
   used here because introspection needs a confidential caller; client-enc
   introspects its own token.
-  reference-deviation: passes Python, fails Rust. RFC 6749 section 4.1.2 says
-  "If an authorization code is used more than once, the authorization server
-  MUST deny the request and SHOULD revoke (when possible) all tokens previously
-  issued based on that authorization code." (SHOULD, so the Rust behavior is a
-  deviation from a recommendation, not a MUST violation.)
+  RFC 6749 section 4.1.2: "If an authorization code is used more than once, the
+  authorization server MUST deny the request and SHOULD revoke (when possible)
+  all tokens previously issued based on that authorization code." Promoted to
+  stable on re-measurement: passes the current Rust reference (271099d) and the
+  committed Python port report, with no contrary port evidence.
 steps:
   - id: auth
     use: login-and-authorize

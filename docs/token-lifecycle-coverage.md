@@ -4,8 +4,11 @@ Scenarios live in `scenarios/token-lifecycle/`, invariants in
 `invariants/token-lifecycle.yaml`. Every scenario cites requirement ids from
 `requirements/*-token-lifecycle.yaml` and the other v0.2 catalogs.
 
-Measured against the Rust reference SUT: 25 stable scenarios pass, 6 are
-`reference-deviation` (RFC wins over Rust), 0 fail.
+Measured against the Rust reference SUT (current main `271099d`, re-measured
+for C-V1-SEED/3): 35 stable scenarios pass, 1 is `reference-deviation` (RFC wins
+over Rust), 0 fail. Five formerly stale deviations were promoted on this card
+after passing on Rust with no contrary port evidence. Profile-wide requirement
+coverage is 54/69 (78.3%).
 
 ## Runner extensions added in part 3/3
 
@@ -23,20 +26,19 @@ The four runner features this part scoped are implemented and unit-tested
 
 ## Reference deviations (RFC wins over Rust)
 
-Each is `status: reference-deviation`: reported, not build-breaking. The RFC
-basis, not the SUT behavior, is what the scenario asserts.
+Each remaining scenario is `status: reference-deviation`: reported, not
+build-breaking. The RFC basis, not the SUT behavior, is what the scenario
+asserts. The 5 stale deviations promoted on C-V1-SEED/3 are no longer listed
+here; their notes now record the re-measurement evidence.
 
 | Scenario | Requirement | RFC basis | Rust behavior |
 |---|---|---|---|
 | token-lifecycle.revocation.cross-client | RFC7009-2.1-token-owned-by-client (MUST) | RFC 7009 2.1: the server verifies the token was issued to the authenticated client and refuses otherwise. | 200, and the token is revoked. |
-| token-lifecycle.refresh.no-client-authentication | RFC6749-6-refresh-client-authentication (MUST) | RFC 6749 6: a confidential client authenticates on refresh. | 200 and the token rotates with no authentication. A real defect. |
-| token-lifecycle.client-credentials.no-client-auth | RFC6749-4.4.2-cc-client-authenticates (MUST) | RFC 6749 5.2: missing client authentication is invalid_client (401). | 400 invalid_request. |
-| token-lifecycle.revocation.refresh-cascades-to-access | RFC7009-2.1-refresh-revocation-cascades (SHOULD) | RFC 7009 2.1: SHOULD invalidate access tokens of the same grant. | Access token stays active. |
-| token-lifecycle.jwt.header-typ-and-signature | RFC9068-2.1-jwt-signed, -jwt-alg-none, -typ-header, -rs256-supported | RFC 9068 2.1: the token is signed, `typ` is `at+jwt`, `alg` is not `none`, and RS256 is included. | Signs HS256, so RS256 support is not observed. |
 | token-lifecycle.jwt.verifiable-with-jwks | RFC9068-4-verifiable-with-jwks, RFC7517-5-jwks-keys-array | RFC 9068 4 / RFC 7517 5: the token verifies against a key at `jwks_uri`, whose document is a keys array. | Serves `{"keys":[]}` while signing, so no token verifies against it. |
 
-`RFC6749-4.4.2` and `RFC6749-6-refresh-client-authentication` stay covered by
-stable wrong-secret scenarios; only the missing-credentials variants deviate.
+`RFC6749-4.4.2` and `RFC6749-6-refresh-client-authentication` are covered by
+both the stable wrong-secret scenarios and the promoted missing-credentials
+variants.
 
 ## MUST / MUST NOT requirements with no scenario
 

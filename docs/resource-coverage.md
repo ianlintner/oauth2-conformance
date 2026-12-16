@@ -39,8 +39,8 @@ pass alone.
 | Requirement (level) | Scenario | Status | Rust | Python |
 |---|---|---|---|---|
 | RFC8707-2-resource-param-authz, RFC8707-2-resource-value-form, RFC8707-2.2-token-request-resource, RFC8707-3-aud-reflects-resource | `indicators/authorization-code-resource-aud` | stable | pass | pass |
-| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-fragment` | reference-deviation | deferred | pass |
-| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-relative` | reference-deviation | deferred | pass |
+| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-fragment` | stable | pass | no data (no committed report) |
+| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-relative` | stable | pass | no data (no committed report) |
 | RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-unregistered` | draft | deferred | deferred |
 | RFC8707-3-multiple-resources-aud-array, RFC8707-2-resource-param-authz | `indicators/client-credentials-multiple-resources` | stable | pass | fail |
 | RFC8707-2.2-no-resource-default-policy | `indicators/client-credentials-no-resource-default-policy` | stable | pass | pass |
@@ -74,14 +74,19 @@ pass alone.
 | RFC9470-4-stepup-new-token-not-reused | `step-up/new-token-old-auth-time-unchanged` | draft | deferred | deferred |
 | RFC9470-5-authz-acr-values | `step-up/unmet-acr-values-error` | draft | deferred | deferred |
 Coverage: `pnpm conformance coverage --scenarios ../scenarios --requirements
-../requirements --profiles ../profiles --profile resource` reports 20/36
-requirements covered by `stable` scenarios (55.6%; the CI gate floors this to
+../requirements --profiles ../profiles --profile resource` reports 21/36
+requirements covered by `stable` scenarios (58.3%; the CI gate floors this to
 `--min 55`, next to the core 80 and operations 55 lines in
-`.github/workflows/runner.yml`). [`STATUS.md`](STATUS.md) reports 18 stable /
-8 `reference-deviation` / 9 draft scenarios and 10/15 (67%) MUST/MUST NOT
+`.github/workflows/runner.yml`). [`STATUS.md`](STATUS.md) reports 20 stable /
+6 `reference-deviation` / 9 draft scenarios and 10/15 (67%) MUST/MUST NOT
 requirements covered. The 90% MUST target is **not met**: five MUST
 requirements have no stable scenario, all for documented reference gaps or
 missing capabilities (below). No level was weakened to inflate the figure.
+
+C-V1-SEED/3 re-measured the two invalid-target scenarios against the current
+Rust reference main `271099d` (conformance mode, contract seed): both now pass
+and were promoted to `stable`. Earlier Python runs passed them; no port report
+contains a contrary outcome.
 
 ## Reference deviations (RFC wins; port fixes tracked in R-10/T-10/G-10)
 
@@ -91,7 +96,6 @@ behaviour is the gap:
 
 | Requirement | Scenario | Rust behaviour | Owner |
 |---|---|---|---|
-| RFC8707-2-resource-invalid-target | `indicators/client-credentials-invalid-target-fragment`, `-relative` | Rust accepts targets the RFC forbids (fragment / relative URI) | R-10 |
 | RFC9701-4-caller-authentication-required | `introspection/unauthenticated-caller-400` | Rust refuses anonymous introspection with 401 instead of RFC 9701's required 400 | R-10 |
 | RFC9701-5-inactive-minimal | `introspection/inactive-minimal` | Rust answers an unknown token with bare JSON instead of a signed `token-introspection+jwt` carrying only `active: false` (Python passes) | R-10 |
 | RFC9701-5-signed-verifiable | `introspection/signed-verifiable` | Rust signs introspection JWTs with HS256 (no `kid`) although the access token and JWKS are RS256, so the response is not verifiable with the published public key | R-10 |
@@ -148,10 +152,12 @@ without weakening its HTTPS requirement for real deployments.
 
 ## Cross-SUT note
 
-Rust passes all 18 stable resource scenarios. Python passes 17 of 18 (one
-port gap noted above), passes 5 of the 8 `reference-deviation` scenarios that
-Rust fails, and defers the other 3.
-Neither port claims `resource` in `conformance.yaml` at the recorded SHAs; the
-milestone closes when the capability gaps are implemented and all four ports
-claim and pass the profile in CI.
+Rust passes all 20 stable resource scenarios at the current main `271099d`
+re-measurement (the older run at `4932c0d` recorded 18 pass / 16 deferred).
+Python passes 17 of the 18 stable scenarios in its older recorded run (one port
+gap noted above), passed the two now-promoted invalid-target scenarios, and
+passes 3 of the 6 remaining `reference-deviation` scenarios that Rust fails,
+deferring the other 3. Neither port claims `resource` in `conformance.yaml` at
+the recorded SHAs; the milestone closes when the capability gaps are
+implemented and all four ports claim and pass the profile in CI.
 
