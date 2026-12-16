@@ -16,7 +16,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { compareResponse, type ActualResponse } from '../src/compare.js';
+import { isAnyHeaderCheckSpec, isHeaderCheck } from '../src/matchers.js';
 import { parseScenario, type Scenario, type ScenarioExpectation } from '../src/scenario.js';
+import { checkDocument, loadValidators } from '../src/schema-validate.js';
 
 const repository = path.resolve(import.meta.dirname, '../..');
 
@@ -43,6 +45,9 @@ const MISSING_TOKEN_PASS = [
   'Basic realm="legacy", Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Negotiate YQ==, Bearer realm="a"',
   'Bearer ,',
+  'Bearer , realm="example"',
+  'Bearer ,, realm="example", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer , Basic realm="legacy"',
   'Bearer realm="a",, Basic realm="legacy"',
   'Bearer\t, Basic realm="legacy"',
   'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", DPoP algs="ES256"',
@@ -59,6 +64,9 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
   { label: 'empty auth-param value', headers: { 'www-authenticate': 'Bearer foo=' } },
   { label: 'empty resource_metadata value', headers: { 'www-authenticate': 'Bearer resource_metadata=""' } },
   { label: 'non-URL resource_metadata value', headers: { 'www-authenticate': 'Bearer resource_metadata=bogus' } },
+  { label: 'opaque https resource_metadata URL without slashes', headers: { 'www-authenticate': 'Bearer resource_metadata="https:example.com"' } },
+  { label: 'empty-authority https resource_metadata URL', headers: { 'www-authenticate': 'Bearer resource_metadata="https:///example.com"' } },
+  { label: 'non-RFC3986 pipe in resource_metadata URL', headers: { 'www-authenticate': 'Bearer resource_metadata="https://rs.example/a|b"' } },
   { label: 'resource_metadata URL with fragment', headers: { 'www-authenticate': 'Bearer resource_metadata="https://rs.example/meta#frag"' } },
   { label: 'resource_metadata URL with trailing hash', headers: { 'www-authenticate': 'Bearer resource_metadata="https://rs.example/meta#"' } },
   { label: 'whitespace-only scope value', headers: { 'www-authenticate': 'Bearer scope=" "' } },
@@ -89,7 +97,10 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
 const INVALID_TOKEN_PASS = [
   'Bearer error="invalid_token"',
   'Bearer error=invalid_token',
+  'Bearer ,, error=invalid_token',
   'BEARER Error="invalid_token", Resource_Metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer error="invalid_token", error_uri="/errors/invalid-token"',
+  'Bearer error="invalid_token", error_uri="errors/invalid-token#detail"',
   'Bearer error="invalid_token", resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
   'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource", error="invalid_token"',
   'Bearer realm="example", error="invalid_token", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
@@ -112,6 +123,11 @@ const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
   { label: 'wrong error code case', headers: { 'www-authenticate': 'Bearer error="INVALID_TOKEN"' } },
   { label: 'unquoted wrong error code case', headers: { 'www-authenticate': 'Bearer error=INVALID_TOKEN' } },
   { label: 'malformed error_uri percent encoding', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https://rs.example/%GG"' } },
+  { label: 'non-RFC3986 pipe in error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="a|b"' } },
+  { label: 'multiple fragments in error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="foo#bar#baz"' } },
+  { label: 'invalid scheme/colon in relative error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="1a:bar"' } },
+  { label: 'opaque https error_uri without slashes', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https:example.com"' } },
+  { label: 'empty-authority https error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https:///example.com"' } },
   { label: 'HTAB in error_description', headers: { 'www-authenticate': 'Bearer error="invalid_token", error_description="a\tb"' } },
   { label: 'error prefix mismatch', headers: { 'www-authenticate': 'Bearer noterror="invalid_token"' } },
   { label: 'error suffix mismatch', headers: { 'www-authenticate': 'Bearer error="invalid_token_extra"' } },
@@ -175,5 +191,55 @@ test('invalid-token and revocation Bearer 401 scenarios accept legacy and RFC 97
         `${scenario.id} must reject ${label}`,
       );
     }
+  }
+});
+
+test('schema, scenario parser, and matcher validators agree on $headerCheck and $anyHeader shapes', async () => {
+  const validators = await loadValidators(path.join(repository, 'schemas'));
+  const makeScenarioDoc = (headers: Record<string, unknown>) => ({
+    id: 'test.bearer-schema-parity',
+    requirements: ['RFC6750-3-missing-token-challenge'],
+    profile: 'token-lifecycle',
+    status: 'stable',
+    steps: [
+      {
+        id: 'step1',
+        request: { method: 'GET', path: '/userinfo' },
+        expect: { status: 401, headers },
+      },
+    ],
+  });
+
+  const validHeaderDocs: Array<Record<string, unknown>> = [
+    { 'www-authenticate': { $headerCheck: { check: 'bearerChallenge', forbidError: true } } },
+    { 'www-authenticate': { $headerCheck: { check: 'bearerChallenge', error: 'invalid_token' } } },
+    { $anyHeader: { checks: [{ header: 'www-authenticate', check: 'bearerChallenge', forbidError: true }] } },
+    { $anyHeader: { checks: [{ header: 'content-security-policy', check: 'noThirdPartyFetch' }] } },
+  ];
+  for (const headers of validHeaderDocs) {
+    const doc = makeScenarioDoc(headers);
+    assert.deepEqual(checkDocument(validators, 'scenario', doc), []);
+    assert.doesNotThrow(() => parseScenario(doc));
+  }
+
+  const invalidDirectChecks: Array<{ label: string; check: Record<string, unknown> }> = [
+    { label: 'bearerChallenge with values', check: { check: 'bearerChallenge', values: ['a'] } },
+    { label: 'bearerChallenge with unknown key', check: { check: 'bearerChallenge', extra: true } },
+    { label: 'bearerChallenge with both forbidError and error', check: { check: 'bearerChallenge', forbidError: true, error: 'invalid_token' } },
+    { label: 'noThirdPartyFetch with values', check: { check: 'noThirdPartyFetch', values: ['self'] } },
+    { label: 'oneOf with forbidError', check: { check: 'oneOf', values: ['DENY'], forbidError: true } },
+  ];
+  for (const { label, check } of invalidDirectChecks) {
+    const headers = { 'www-authenticate': { $headerCheck: check } };
+    const doc = makeScenarioDoc(headers);
+    assert.ok(checkDocument(validators, 'scenario', doc).length > 0, `schema must reject direct ${label}`);
+    assert.throws(() => parseScenario(doc), TypeError, `parseScenario must reject direct ${label}`);
+    assert.equal(isHeaderCheck(headers['www-authenticate']), false, `isHeaderCheck must reject direct ${label}`);
+
+    const anySpec = { checks: [{ header: 'www-authenticate', ...check }] };
+    const anyDoc = makeScenarioDoc({ $anyHeader: anySpec });
+    assert.ok(checkDocument(validators, 'scenario', anyDoc).length > 0, `schema must reject $anyHeader ${label}`);
+    assert.throws(() => parseScenario(anyDoc), TypeError, `parseScenario must reject $anyHeader ${label}`);
+    assert.equal(isAnyHeaderCheckSpec(anySpec), false, `isAnyHeaderCheckSpec must reject $anyHeader ${label}`);
   }
 });

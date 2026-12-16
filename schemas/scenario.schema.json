@@ -233,89 +233,81 @@
               "type": "array",
               "minItems": 1,
               "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "header",
-                  "check"
-                ],
-                "properties": {
-                  "header": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "check": {
-                    "enum": [
-                      "oneOf",
-                      "frameAncestors",
-                      "noThirdPartyFetch",
-                      "bearerChallenge"
-                    ]
-                  },
-                  "values": {
-                    "type": "array",
-                    "minItems": 1,
-                    "items": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  },
-                  "forbidError": {
-                    "type": "boolean"
-                  },
-                  "error": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "allOf": [
+                "oneOf": [
                   {
-                    "if": {
-                      "properties": {
-                        "check": {
-                          "enum": [
-                            "oneOf",
-                            "frameAncestors"
-                          ]
-                        }
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "header",
+                      "check",
+                      "values"
+                    ],
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "minLength": 1
                       },
-                      "required": [
-                        "check"
-                      ]
-                    },
-                    "then": {
-                      "required": [
-                        "values"
-                      ]
-                    }
-                  },
-                  {
-                    "if": {
-                      "properties": {
-                        "check": {
-                          "const": "bearerChallenge"
-                        }
-                      },
-                      "required": [
-                        "check"
-                      ]
-                    },
-                    "then": {
-                      "not": {
-                        "anyOf": [
-                          {
-                            "required": [
-                              "forbidError",
-                              "error"
-                            ]
-                          },
-                          {
-                            "required": [
-                              "values"
-                            ]
-                          }
+                      "check": {
+                        "enum": [
+                          "oneOf",
+                          "frameAncestors"
                         ]
+                      },
+                      "values": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
                       }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "header",
+                      "check"
+                    ],
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "check": {
+                        "const": "noThirdPartyFetch"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "header",
+                      "check"
+                    ],
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "check": {
+                        "const": "bearerChallenge"
+                      },
+                      "forbidError": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "not": {
+                      "required": [
+                        "forbidError",
+                        "error"
+                      ]
                     }
                   }
                 ]

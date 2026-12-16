@@ -219,6 +219,11 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
         const spec = keys.length === 1 && keys[0] === '$anyHeader'
           ? record(matcher.$anyHeader, `${label}.headers.$anyHeader`)
           : matcher;
+        for (const k of Object.keys(spec)) {
+          if (k !== 'checks') {
+            throw new TypeError(`${label}.headers.$anyHeader has unsupported property "${k}"`);
+          }
+        }
         const checks = spec.checks;
         if (!Array.isArray(checks) || checks.length === 0) {
           throw new TypeError(`${label}.headers.$anyHeader.checks must be a nonempty list of semantic checks`);
@@ -229,14 +234,26 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
             throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].header must be a nonempty header name`);
           }
           const kind = check.check;
+          const assertAllowed = (allowed: ReadonlySet<string>): void => {
+            for (const k of Object.keys(check)) {
+              if (!allowed.has(k)) {
+                throw new TypeError(`${label}.headers.$anyHeader.checks[${index}] has unsupported property "${k}"`);
+              }
+            }
+          };
           if (kind === 'oneOf' || kind === 'frameAncestors') {
+            assertAllowed(new Set(['header', 'check', 'values']));
             if (!Array.isArray(check.values) || check.values.length === 0 || !check.values.every((v) => typeof v === 'string' && v.length > 0)) {
               throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].values must be a nonempty string list`);
             }
             return { ...check, values: check.values };
           }
-          if (kind === 'noThirdPartyFetch') return { ...check };
+          if (kind === 'noThirdPartyFetch') {
+            assertAllowed(new Set(['header', 'check']));
+            return { ...check };
+          }
           if (kind === 'bearerChallenge') {
+            assertAllowed(new Set(['header', 'check', 'forbidError', 'error']));
             if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
               throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].forbidError must be a boolean`);
             }
@@ -256,7 +273,15 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
       if (name !== '$anyHeader' && keys.length === 1 && keys[0] === '$headerCheck') {
         const check = record(matcher.$headerCheck, `${label}.headers.${name}.$headerCheck`);
         const kind = check.check;
+        const assertAllowed = (allowed: ReadonlySet<string>): void => {
+          for (const k of Object.keys(check)) {
+            if (!allowed.has(k)) {
+              throw new TypeError(`${label}.headers.${name}.$headerCheck has unsupported property "${k}"`);
+            }
+          }
+        };
         if (kind === 'oneOf' || kind === 'frameAncestors') {
+          assertAllowed(new Set(['check', 'values']));
           if (!Array.isArray(check.values) || check.values.length === 0 || !check.values.every((v) => typeof v === 'string' && v.length > 0)) {
             throw new TypeError(`${label}.headers.${name}.$headerCheck.values must be a nonempty string list`);
           }
@@ -264,10 +289,12 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
           continue;
         }
         if (kind === 'noThirdPartyFetch') {
+          assertAllowed(new Set(['check']));
           out[name] = { $headerCheck: { check: 'noThirdPartyFetch' } };
           continue;
         }
         if (kind === 'bearerChallenge') {
+          assertAllowed(new Set(['check', 'forbidError', 'error']));
           if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
             throw new TypeError(`${label}.headers.${name}.$headerCheck.forbidError must be a boolean`);
           }

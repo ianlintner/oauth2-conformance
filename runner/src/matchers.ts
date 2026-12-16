@@ -208,18 +208,32 @@ export function isHeaderCheck(value: unknown): boolean {
   return headerCheckValid(spec);
 }
 
-function headerCheckValid(spec: unknown): boolean {
+function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  return Object.keys(obj).every((k) => allowed.has(k));
+}
+
+function headerCheckValid(spec: unknown, allowHeader = false): boolean {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
   const s = spec as Record<string, unknown>;
+  const withHeader = (keys: string[]) => new Set(allowHeader ? ['header', ...keys] : keys);
   if (s.check === 'oneOf' || s.check === 'frameAncestors') {
-    return Array.isArray(s.values) && s.values.length > 0 && s.values.every((v) => typeof v === 'string' && v.length > 0);
+    return (
+      hasOnlyAllowedKeys(s, withHeader(['check', 'values'])) &&
+      Array.isArray(s.values) &&
+      s.values.length > 0 &&
+      s.values.every((v) => typeof v === 'string' && v.length > 0)
+    );
   }
   if (s.check === 'bearerChallenge') {
+    if (!hasOnlyAllowedKeys(s, withHeader(['check', 'forbidError', 'error']))) return false;
     const forbidOk = s.forbidError === undefined || typeof s.forbidError === 'boolean';
     const errorOk = s.error === undefined || (typeof s.error === 'string' && s.error.length > 0);
     return forbidOk && errorOk && !(s.forbidError !== undefined && s.error !== undefined);
   }
-  return s.check === 'noThirdPartyFetch';
+  if (s.check === 'noThirdPartyFetch') {
+    return hasOnlyAllowedKeys(s, withHeader(['check']));
+  }
+  return false;
 }
 
 /** True when `value` is an `$anyHeader` spec: a nonempty list of header+check items. */
@@ -227,10 +241,11 @@ export function isAnyHeaderCheckSpec(value: unknown): boolean {
   const spec = value;
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
   const s = spec as Record<string, unknown>;
+  if (!hasOnlyAllowedKeys(s, new Set(['checks']))) return false;
   return Array.isArray(s.checks) && s.checks.length > 0 && s.checks.every((c) => {
     if (c === null || typeof c !== 'object' || Array.isArray(c)) return false;
     const item = c as Record<string, unknown>;
-    return typeof item.header === 'string' && item.header.length > 0 && headerCheckValid(item);
+    return typeof item.header === 'string' && item.header.length > 0 && headerCheckValid(item, true);
   });
 }
 
@@ -362,13 +377,25 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
       }
       return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
     }
-    if (input[pos] === ',') {
+    if (spCount > 0 && input[pos] === ',') {
+      // RFC 9110 §5.6.1.2 / §11.3: tolerate leading empty elements in `#auth-param`,
+      // distinguishing a subsequent auth-param from a sibling challenge.
+      while (pos < len && input[pos] === ',') {
+        pos++;
+        skipOws();
+      }
+      if (pos === len || !peekIsAuthParam()) {
+        challenges.push({ scheme, params: [] });
+        continue;
+      }
+    } else if (input[pos] === ',') {
       challenges.push({ scheme, params: [] });
       pos++;
       skipOws();
       continue;
+    } else if (spCount === 0) {
+      return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
     }
-    if (spCount === 0) return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
 
     const params: AuthParam[] = [];
     if (!peekIsAuthParam()) {
@@ -459,20 +486,119 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
 const RFC6750_NQSCHAR_RE = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
 const RFC6750_NQCHAR_RE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
 const RFC6749_SCOPE_RE = /^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/;
+const RFC3986_CHARS_RE = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
+const RFC3986_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 const BAD_PERCENT_RE = /%(?![0-9A-Fa-f]{2})/;
 
+function splitUriReferenceParts(value: string): { hierOrRel: string; hasFragment: boolean } | undefined {
+  if (!RFC6750_NQCHAR_RE.test(value) || !RFC3986_CHARS_RE.test(value) || BAD_PERCENT_RE.test(value)) {
+    return undefined;
+  }
+  const hashIdx = value.indexOf('#');
+  let beforeHash = value;
+  let hasFragment = false;
+  if (hashIdx !== -1) {
+    if (value.indexOf('#', hashIdx + 1) !== -1) return undefined;
+    hasFragment = true;
+    beforeHash = value.slice(0, hashIdx);
+    const fragment = value.slice(hashIdx + 1);
+    if (fragment.includes('[') || fragment.includes(']')) return undefined;
+  }
+  const queryIdx = beforeHash.indexOf('?');
+  let hierOrRel = beforeHash;
+  if (queryIdx !== -1) {
+    hierOrRel = beforeHash.slice(0, queryIdx);
+    const query = beforeHash.slice(queryIdx + 1);
+    if (query.includes('[') || query.includes(']')) return undefined;
+  }
+  return { hierOrRel, hasFragment };
+}
+
+function isValidHttpAuthorityAndPath(afterSlashes: string): boolean {
+  if (afterSlashes === '' || afterSlashes.startsWith('/')) return false;
+  const slashIdx = afterSlashes.indexOf('/');
+  const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+  const pathPart = slashIdx === -1 ? '' : afterSlashes.slice(slashIdx);
+  if (authority === '' || pathPart.includes('[') || pathPart.includes(']')) return false;
+  const atIdx = authority.lastIndexOf('@');
+  const hostPort = atIdx === -1 ? authority : authority.slice(atIdx + 1);
+  if (hostPort === '') return false;
+  if (hostPort.startsWith('[')) {
+    const closeBracket = hostPort.indexOf(']');
+    if (closeBracket === -1) return false;
+    const afterBracket = hostPort.slice(closeBracket + 1);
+    if (afterBracket !== '' && !/^:[0-9]*$/.test(afterBracket)) return false;
+  } else {
+    if (hostPort.includes('[') || hostPort.includes(']')) return false;
+    const colonIdx = hostPort.indexOf(':');
+    if (colonIdx !== -1) {
+      if (hostPort.indexOf(':', colonIdx + 1) !== -1) return false;
+      const host = hostPort.slice(0, colonIdx);
+      const port = hostPort.slice(colonIdx + 1);
+      if (host === '' || !/^[0-9]*$/.test(port)) return false;
+    }
+  }
+  return true;
+}
+
 function isValidHttpUrl(value: string): boolean {
-  if (!RFC6750_NQCHAR_RE.test(value) || BAD_PERCENT_RE.test(value) || value.includes('#')) return false;
+  const parts = splitUriReferenceParts(value);
+  if (parts === undefined || parts.hasFragment) return false;
+  const { hierOrRel } = parts;
+  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/.exec(hierOrRel);
+  if (schemeMatch === null) return false;
+  const scheme = schemeMatch[1]!.toLowerCase();
+  const hierPart = schemeMatch[2]!;
+  if ((scheme !== 'https' && scheme !== 'http') || !hierPart.startsWith('//')) return false;
+  if (!isValidHttpAuthorityAndPath(hierPart.slice(2))) return false;
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname !== '';
   } catch {
     return false;
   }
 }
 
 function isValidUriReference(value: string): boolean {
-  if (!RFC6750_NQCHAR_RE.test(value) || BAD_PERCENT_RE.test(value)) return false;
+  const parts = splitUriReferenceParts(value);
+  if (parts === undefined) return false;
+  const { hierOrRel } = parts;
+
+  const colonIdx = hierOrRel.indexOf(':');
+  const slashIdx = hierOrRel.indexOf('/');
+  const hasSchemePrefix = colonIdx !== -1 && (slashIdx === -1 || colonIdx < slashIdx);
+  if (hasSchemePrefix) {
+    const scheme = hierOrRel.slice(0, colonIdx);
+    if (!RFC3986_SCHEME_RE.test(scheme)) return false;
+    const hierPart = hierOrRel.slice(colonIdx + 1);
+    const lowerScheme = scheme.toLowerCase();
+    if (lowerScheme === 'http' || lowerScheme === 'https') {
+      if (!hierPart.startsWith('//') || !isValidHttpAuthorityAndPath(hierPart.slice(2))) return false;
+      try {
+        const parsed = new URL(value);
+        return parsed.hostname !== '';
+      } catch {
+        return false;
+      }
+    }
+    if (hierPart.startsWith('//')) {
+      const afterSlashes = hierPart.slice(2);
+      const pSlash = afterSlashes.indexOf('/');
+      const auth = pSlash === -1 ? afterSlashes : afterSlashes.slice(0, pSlash);
+      const pathPart = pSlash === -1 ? '' : afterSlashes.slice(pSlash);
+      if (pathPart.includes('[') || pathPart.includes(']')) return false;
+      if (auth !== '' && !isValidHttpAuthorityAndPath(afterSlashes)) return false;
+      return URL.canParse(value);
+    }
+    if (hierPart.includes('[') || hierPart.includes(']')) return false;
+    return URL.canParse(value);
+  }
+
+  if (hierOrRel.startsWith('//')) {
+    if (!isValidHttpAuthorityAndPath(hierOrRel.slice(2))) return false;
+    return URL.canParse('https:' + value);
+  }
+  if (hierOrRel.includes('[') || hierOrRel.includes(']')) return false;
   return URL.canParse(value, 'https://uri-reference.invalid');
 }
 
