@@ -312,7 +312,11 @@ interface AuthChallenge {
 const TCHAR_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;
 
 function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error?: string } {
-  const input = raw.replace(/^[ \t]+|[ \t]+$/g, '');
+  let trimStart = 0;
+  while (trimStart < raw.length && (raw[trimStart] === ' ' || raw[trimStart] === '\t')) trimStart++;
+  let trimEnd = raw.length;
+  while (trimEnd > trimStart && (raw[trimEnd - 1] === ' ' || raw[trimEnd - 1] === '\t')) trimEnd--;
+  const input = raw.slice(trimStart, trimEnd);
   if (input === '') return { error: 'WWW-Authenticate header is empty' };
   const len = input.length;
   let pos = 0;
@@ -335,27 +339,27 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
     return input.slice(start, pos);
   };
 
-  const peekIsAuthParam = (): boolean => {
+  const peekLooksLikeAuthParam = (): boolean => {
     let p = pos;
     while (p < len && TCHAR_RE.test(input[p]!)) p++;
     if (p === pos) return false;
+    // Detect both conformant `name=value` and malformed `name = value` so the
+    // auth-param loop can explicitly reject BWS rather than misreading it as a scheme.
     while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
     if (p >= len || input[p] !== '=') return false;
     p++;
     while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
-    // An auth-param value begins with '"' or a token (tchar). Trailing '=' / ',' / EOF
-    // indicates token68 padding (e.g. "Negotiate YQ==") or an empty value.
-    return p < len && (input[p] === '"' || TCHAR_RE.test(input[p]!));
+    if (p >= len) return true;
+    // Trailing `=` padding in token68 ends at `,` or EOF; anything starting a value is auth-param.
+    return input[p] !== '=' && input[p] !== ',';
   };
 
   const challenges: AuthChallenge[] = [];
   while (pos < len) {
-    // RFC 9110 §5.6.1.2: recipients MUST parse and ignore empty list elements.
-    while (pos < len && input[pos] === ',') {
-      pos++;
-      skipOws();
+    // RFC 9110 §5.6.1.1: senders MUST NOT generate empty list elements.
+    if (input[pos] === ',') {
+      return { error: 'empty list element in WWW-Authenticate' };
     }
-    if (pos >= len) break;
 
     const scheme = readToken();
     if (scheme === '') return { error: 'malformed auth-scheme in WWW-Authenticate' };
@@ -370,49 +374,26 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         challenges.push({ scheme, params: [] });
         break;
       }
-      if (input[pos] === ',') {
-        if (spCount > 0) {
-          // RFC 9110 §5.6.1.2 / §11.3: after required 1*SP, tolerate OWS + leading empty `#auth-param` elements.
-          while (pos < len && input[pos] === ',') {
-            pos++;
-            skipOws();
-          }
-          if (pos === len || !peekIsAuthParam()) {
-            challenges.push({ scheme, params: [] });
-            continue;
-          }
-        } else {
-          challenges.push({ scheme, params: [] });
-          pos++;
-          skipOws();
-          continue;
-        }
-      } else {
+      if (input[pos] !== ',') {
         return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
       }
-    } else if (spCount > 0 && input[pos] === ',') {
-      // RFC 9110 §5.6.1.2 / §11.3: tolerate leading empty elements in `#auth-param`,
-      // distinguishing a subsequent auth-param from a sibling challenge.
-      while (pos < len && input[pos] === ',') {
-        pos++;
-        skipOws();
-      }
-      if (pos === len || !peekIsAuthParam()) {
-        challenges.push({ scheme, params: [] });
-        continue;
-      }
-    } else if (input[pos] === ',') {
+    }
+    if (input[pos] === ',') {
+      // Bare challenge followed by OWS "," OWS next challenge.
       challenges.push({ scheme, params: [] });
       pos++;
       skipOws();
+      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      if (input[pos] === ',') return { error: 'empty list element in WWW-Authenticate' };
       continue;
-    } else if (spCount === 0) {
+    }
+    if (spCount === 0) {
       return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
     }
 
     const params: AuthParam[] = [];
     const seenNames = new Set<string>();
-    if (!peekIsAuthParam()) {
+    if (!peekLooksLikeAuthParam()) {
       // Non-Bearer schemes may use RFC 9110 token68 credentials:
       // token68 = 1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="
       if (scheme.toLowerCase() === 'bearer') {
@@ -428,6 +409,8 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         if (input[pos] !== ',') return { error: 'unexpected trailing characters in WWW-Authenticate' };
         pos++;
         skipOws();
+        if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+        if (input[pos] === ',') return { error: 'empty list element in WWW-Authenticate' };
       }
       continue;
     }
@@ -435,12 +418,17 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
     while (pos < len) {
       const name = readToken();
       if (name === '') return { error: 'malformed auth-param name in WWW-Authenticate' };
-      skipOws();
+      // RFC 9110 §§5.6.3 / 11.2: senders MUST NOT generate BWS around '=' in auth-param.
+      if (pos < len && (input[pos] === ' ' || input[pos] === '\t')) {
+        return { error: 'unexpected whitespace (BWS) before = in auth-param' };
+      }
       if (pos >= len || input[pos] !== '=') {
         return { error: 'missing = after auth-param name in WWW-Authenticate' };
       }
       pos++;
-      skipOws();
+      if (pos < len && (input[pos] === ' ' || input[pos] === '\t')) {
+        return { error: 'unexpected whitespace (BWS) after = in auth-param' };
+      }
       let val = '';
       let quoted = false;
       if (pos < len && input[pos] === '"') {
@@ -492,12 +480,11 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
       if (input[pos] !== ',') {
         return { error: 'malformed separator in WWW-Authenticate' };
       }
-      while (pos < len && input[pos] === ',') {
-        pos++;
-        skipOws();
-      }
-      if (pos === len) break;
-      if (!peekIsAuthParam()) break;
+      pos++;
+      skipOws();
+      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      if (input[pos] === ',') return { error: 'empty list element in WWW-Authenticate' };
+      if (!peekLooksLikeAuthParam()) break;
     }
     challenges.push({ scheme, params });
   }
@@ -536,101 +523,50 @@ function splitUriReferenceParts(value: string): { hierOrRel: string; hasFragment
   return { hierOrRel, hasFragment };
 }
 
-const RFC3986_USERINFO_RE = /^[A-Za-z0-9\-._~!$&'()*+,;=:%]*$/;
-
-function isValidAuthorityAndPath(afterSlashes: string, allowUserinfo: boolean): boolean {
+function isValidHttpAuthorityAndPath(afterSlashes: string): boolean {
   if (afterSlashes === '' || afterSlashes.startsWith('/')) return false;
   const slashIdx = afterSlashes.indexOf('/');
   const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
   const pathPart = slashIdx === -1 ? '' : afterSlashes.slice(slashIdx);
-  if (authority === '' || pathPart.includes('[') || pathPart.includes(']')) return false;
-  const atIdx = authority.indexOf('@');
-  let hostPort = authority;
-  if (atIdx !== -1) {
-    if (!allowUserinfo) return false;
-    if (authority.indexOf('@', atIdx + 1) !== -1) return false;
-    const userinfo = authority.slice(0, atIdx);
-    if (!RFC3986_USERINFO_RE.test(userinfo)) return false;
-    hostPort = authority.slice(atIdx + 1);
+  if (authority === '' || authority.includes('@') || pathPart.includes('[') || pathPart.includes(']')) {
+    return false;
   }
-  if (hostPort === '') return false;
-  if (hostPort.startsWith('[')) {
-    const closeBracket = hostPort.indexOf(']');
+  if (authority.startsWith('[')) {
+    const closeBracket = authority.indexOf(']');
     if (closeBracket === -1) return false;
-    const afterBracket = hostPort.slice(closeBracket + 1);
+    const afterBracket = authority.slice(closeBracket + 1);
     if (afterBracket !== '' && !/^:[0-9]*$/.test(afterBracket)) return false;
   } else {
-    if (hostPort.includes('[') || hostPort.includes(']')) return false;
-    const colonIdx = hostPort.indexOf(':');
+    if (authority.includes('[') || authority.includes(']')) return false;
+    const colonIdx = authority.indexOf(':');
     if (colonIdx !== -1) {
-      if (hostPort.indexOf(':', colonIdx + 1) !== -1) return false;
-      const host = hostPort.slice(0, colonIdx);
-      const port = hostPort.slice(colonIdx + 1);
+      if (authority.indexOf(':', colonIdx + 1) !== -1) return false;
+      const host = authority.slice(0, colonIdx);
+      const port = authority.slice(colonIdx + 1);
       if (host === '' || !/^[0-9]*$/.test(port)) return false;
     }
   }
   return true;
 }
 
-function isValidHttpUrl(value: string): boolean {
+function isValidHttpUrl(value: string, allowFragment: boolean): boolean {
   const parts = splitUriReferenceParts(value);
-  if (parts === undefined || parts.hasFragment) return false;
+  if (parts === undefined || (!allowFragment && parts.hasFragment)) return false;
   const { hierOrRel } = parts;
-  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/.exec(hierOrRel);
-  if (schemeMatch === null) return false;
-  const scheme = schemeMatch[1]!.toLowerCase();
-  const hierPart = schemeMatch[2]! ;
-  if ((scheme !== 'https' && scheme !== 'http') || !hierPart.startsWith('//')) return false;
-  if (!isValidAuthorityAndPath(hierPart.slice(2), false)) return false;
+  const colonIdx = hierOrRel.indexOf(':');
+  if (colonIdx === -1) return false;
+  const scheme = hierOrRel.slice(0, colonIdx);
+  if (!RFC3986_SCHEME_RE.test(scheme)) return false;
+  const lowerScheme = scheme.toLowerCase();
+  const hierPart = hierOrRel.slice(colonIdx + 1);
+  if ((lowerScheme !== 'https' && lowerScheme !== 'http') || !hierPart.startsWith('//')) return false;
+  if (!isValidHttpAuthorityAndPath(hierPart.slice(2))) return false;
   try {
     const parsed = new URL(value);
     return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname !== '';
   } catch {
     return false;
   }
-}
-
-function isValidUriReference(value: string): boolean {
-  const parts = splitUriReferenceParts(value);
-  if (parts === undefined) return false;
-  const { hierOrRel } = parts;
-
-  const colonIdx = hierOrRel.indexOf(':');
-  const slashIdx = hierOrRel.indexOf('/');
-  const hasSchemePrefix = colonIdx !== -1 && (slashIdx === -1 || colonIdx < slashIdx);
-  if (hasSchemePrefix) {
-    const scheme = hierOrRel.slice(0, colonIdx);
-    if (!RFC3986_SCHEME_RE.test(scheme)) return false;
-    const hierPart = hierOrRel.slice(colonIdx + 1);
-    const lowerScheme = scheme.toLowerCase();
-    if (lowerScheme === 'http' || lowerScheme === 'https') {
-      if (!hierPart.startsWith('//') || !isValidAuthorityAndPath(hierPart.slice(2), false)) return false;
-      try {
-        const parsed = new URL(value);
-        return parsed.hostname !== '';
-      } catch {
-        return false;
-      }
-    }
-    if (hierPart.startsWith('//')) {
-      const afterSlashes = hierPart.slice(2);
-      const pSlash = afterSlashes.indexOf('/');
-      const auth = pSlash === -1 ? afterSlashes : afterSlashes.slice(0, pSlash);
-      const pathPart = pSlash === -1 ? '' : afterSlashes.slice(pSlash);
-      if (pathPart.includes('[') || pathPart.includes(']')) return false;
-      if (auth !== '' && !isValidAuthorityAndPath(afterSlashes, true)) return false;
-      return URL.canParse(value);
-    }
-    if (hierPart.includes('[') || hierPart.includes(']')) return false;
-    return URL.canParse(value);
-  }
-
-  if (hierOrRel.startsWith('//')) {
-    if (!isValidAuthorityAndPath(hierOrRel.slice(2), true)) return false;
-    return URL.canParse('https:' + value);
-  }
-  if (hierOrRel.includes('[') || hierOrRel.includes(']')) return false;
-  return URL.canParse(value, 'https://uri-reference.invalid');
 }
 
 function bearerChallengeFailure(
@@ -673,10 +609,10 @@ function bearerChallengeFailure(
       if ((param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
         return `Bearer challenge ${param.name} contains invalid characters`;
       }
-      if (param.name === 'error_uri' && !isValidUriReference(param.value)) {
-        return 'Bearer challenge error_uri must be a valid URI-reference';
+      if (param.name === 'error_uri' && !isValidHttpUrl(param.value, true)) {
+        return 'Bearer challenge error_uri must be an absolute HTTP(S) web page URL';
       }
-      if (param.name === 'resource_metadata' && !isValidHttpUrl(param.value)) {
+      if (param.name === 'resource_metadata' && !isValidHttpUrl(param.value, false)) {
         return 'Bearer challenge resource_metadata must be a valid HTTP(S) URL';
       }
     }

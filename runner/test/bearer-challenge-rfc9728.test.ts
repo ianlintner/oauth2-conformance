@@ -5,10 +5,11 @@
  * and `oidc-basic.userinfo.missing-token-401`).
  *
  * Each scenario must accept both legacy RFC 6750 challenges and RFC 9728
- * challenges carrying `resource_metadata="..."`, handle RFC 9110 quoted-string
- * and multi-challenge syntax properly, and reject missing headers, non-Bearer
- * schemes, unexpected `error=` on missing-token 401s, missing or duplicate `error`
- * on invalid-token 401s, and duplicate `realm` parameters.
+ * challenges carrying `resource_metadata="..."`, enforce RFC 9110 sender syntax
+ * (no empty list elements, no BWS around `=`), validate RFC 6750 §3 absolute
+ * web `error_uri` values, and reject missing headers, non-Bearer schemes,
+ * unexpected error params on missing-token 401s, missing/wrong/duplicate
+ * `error` on invalid-token 401s, and duplicate `realm` parameters.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,13 +45,9 @@ const MISSING_TOKEN_PASS = [
   'Bearer resource_metadata="https://rs.example/meta?a=1,error=x"',
   'Basic realm="legacy", Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Negotiate YQ==, Bearer realm="a"',
-  'Bearer ,',
-  'Bearer , realm="example"',
-  'Bearer ,, realm="example", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer, Basic realm="legacy"',
   'Bearer , Basic realm="legacy"',
-  'Bearer realm="a",, Basic realm="legacy"',
   'Bearer\t, Basic realm="legacy"',
-  'Bearer \t, realm="example"',
   'Bearer \t, Basic realm="legacy"',
   'Bearer realm="a", Bearer realm="b"',
   'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", DPoP algs="ES256"',
@@ -60,9 +57,23 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
   { label: 'missing header', headers: {} },
   { label: 'empty header', headers: { 'www-authenticate': '' } },
   { label: 'only commas', headers: { 'www-authenticate': ', ,' } },
+  { label: 'leading empty list element', headers: { 'www-authenticate': ', Bearer realm="a"' } },
+  { label: 'trailing comma after bare Bearer', headers: { 'www-authenticate': 'Bearer ,' } },
+  { label: 'trailing comma after Bearer param', headers: { 'www-authenticate': 'Bearer realm="a",' } },
+  { label: 'empty auth-param list element', headers: { 'www-authenticate': 'Bearer , realm="example"' } },
+  {
+    label: 'repeated empty auth-param list elements',
+    headers: { 'www-authenticate': 'Bearer ,, realm="example", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"' },
+  },
+  { label: 'repeated commas between challenges', headers: { 'www-authenticate': 'Bearer realm="a",, Basic realm="legacy"' } },
+  { label: 'HTAB and comma empty auth-param element', headers: { 'www-authenticate': 'Bearer \t, realm="example"' } },
   { label: 'HTAB between scheme and auth-param', headers: { 'www-authenticate': 'Bearer\trealm="a"' } },
   { label: 'SP plus HTAB between scheme and auth-param', headers: { 'www-authenticate': 'Bearer \trealm="a"' } },
   { label: 'HTAB and comma before Bearer auth-param', headers: { 'www-authenticate': 'Bearer\t, realm="example"' } },
+  { label: 'BWS before = in auth-param', headers: { 'www-authenticate': 'Bearer realm ="api"' } },
+  { label: 'BWS after = in auth-param', headers: { 'www-authenticate': 'Bearer realm= "api"' } },
+  { label: 'BWS around = in auth-param', headers: { 'www-authenticate': 'Bearer realm = "api"' } },
+  { label: 'BWS around = in sibling Basic auth-param', headers: { 'www-authenticate': 'Basic realm = "legacy", Bearer realm="api"' } },
   { label: 'unquoted realm param', headers: { 'www-authenticate': 'Bearer realm=api' } },
   { label: 'duplicate param on sibling Basic challenge', headers: { 'www-authenticate': 'Basic realm="a", REALM="b", Bearer realm="api"' } },
   { label: 'malformed token68 on Bearer', headers: { 'www-authenticate': 'Bearer foo' } },
@@ -114,12 +125,10 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
 const INVALID_TOKEN_PASS = [
   'Bearer error="invalid_token"',
   'Bearer error=invalid_token',
-  'Bearer ,, error=invalid_token',
   'BEARER Error="invalid_token", Resource_Metadata="https://rs.example/.well-known/oauth-protected-resource"',
-  'Bearer error="invalid_token", error_uri="/errors/invalid-token"',
-  'Bearer error="invalid_token", error_uri="errors/invalid-token#detail"',
-  'Bearer error="invalid_token", error_uri="mailto:ops@rs.example"',
-  'Bearer error="invalid_token", error_uri="//user@rs.example/err"',
+  'Bearer error="invalid_token", error_uri="https://rs.example/errors/invalid-token"',
+  'Bearer error="invalid_token", error_uri="https://rs.example/errors#invalid_token"',
+  'Bearer error="invalid_token", error_uri="http://localhost:8080/docs/err?code=1"',
   'Bearer error="invalid_token", resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
   'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource", error="invalid_token"',
   'Bearer realm="example", error="invalid_token", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
@@ -134,6 +143,8 @@ const INVALID_TOKEN_PASS = [
 const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string> }> = [
   { label: 'missing header', headers: {} },
   { label: 'bare Bearer without error', headers: { 'www-authenticate': 'Bearer' } },
+  { label: 'empty list element before error param', headers: { 'www-authenticate': 'Bearer ,, error=invalid_token' } },
+  { label: 'BWS around = in error param', headers: { 'www-authenticate': 'Bearer error = "invalid_token"' } },
   { label: 'HTAB between scheme and error param', headers: { 'www-authenticate': 'Bearer\terror="invalid_token"' } },
   {
     label: 'resource_metadata without error',
@@ -142,15 +153,22 @@ const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
   { label: 'wrong error code', headers: { 'www-authenticate': 'Bearer error="insufficient_scope"' } },
   { label: 'wrong error code case', headers: { 'www-authenticate': 'Bearer error="INVALID_TOKEN"' } },
   { label: 'unquoted wrong error code case', headers: { 'www-authenticate': 'Bearer error=INVALID_TOKEN' } },
+  { label: 'relative path error_uri (/help)', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="/help"' } },
+  { label: 'relative path error_uri (../doc)', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="../doc"' } },
+  { label: 'relative path error_uri (errors/invalid-token#detail)', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="errors/invalid-token#detail"' } },
+  { label: 'query-only error_uri (?q)', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="?q"' } },
+  { label: 'fragment-only error_uri (#why)', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="#why"' } },
+  { label: 'network-path error_uri (//user@rs.example/help)', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="//user@rs.example/help"' } },
+  { label: 'mailto scheme error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="mailto:ops@rs.example"' } },
+  { label: 'javascript scheme error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="javascript:alert(1)"' } },
   { label: 'malformed error_uri percent encoding', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https://rs.example/%GG"' } },
-  { label: 'non-RFC3986 pipe in error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="a|b"' } },
-  { label: 'multiple fragments in error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="foo#bar#baz"' } },
-  { label: 'invalid scheme/colon in relative error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="1a:bar"' } },
+  { label: 'non-RFC3986 pipe in error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https://rs.example/a|b"' } },
+  { label: 'multiple fragments in error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https://rs.example/err#bar#baz"' } },
+  { label: 'invalid scheme/colon error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="1a:bar"' } },
   { label: 'opaque https error_uri without slashes', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https:example.com"' } },
   { label: 'empty-authority https error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https:///example.com"' } },
   { label: 'double-@ in https error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https://a@b@rs.example/err"' } },
   { label: 'userinfo in https error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="https://user@rs.example/err"' } },
-  { label: 'double-@ in relative-ref error_uri', headers: { 'www-authenticate': 'Bearer error=invalid_token, error_uri="//a@b@rs.example/err"' } },
   { label: 'HTAB in error_description', headers: { 'www-authenticate': 'Bearer error="invalid_token", error_description="a\tb"' } },
   { label: 'error prefix mismatch', headers: { 'www-authenticate': 'Bearer noterror="invalid_token"' } },
   { label: 'error suffix mismatch', headers: { 'www-authenticate': 'Bearer error="invalid_token_extra"' } },
@@ -198,24 +216,40 @@ test('missing-token Bearer 401 scenarios accept legacy and RFC 9728 challenges a
         `${scenario.id} must reject ${label}`,
       );
     }
+    // Negative status control
+    assert.ok(
+      compareResponse(expect, {
+        status: 403,
+        headers: { 'www-authenticate': 'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"' },
+        body: undefined,
+      }).length > 0,
+      `${scenario.id} must still reject wrong status`,
+    );
   }
 });
 
-test('strict bearerChallenge without allowBare rejects parameterless Bearer challenges per RFC 6750 §3', () => {
+test('strict bearerChallenge without allowBare rejects parameterless Bearer and malformed lists per RFC 6750 §3 & RFC 9110 §5.6.1.1', () => {
   const strictExpect: ScenarioExpectation = {
     status: 401,
     headers: {
       'www-authenticate': { $headerCheck: { check: 'bearerChallenge', forbidError: true } },
     },
   };
-  for (const header of ['Bearer', 'Bearer ,', 'Bearer , Basic realm="legacy"', 'Bearer \t, Basic realm="legacy"']) {
+  for (const header of [
+    'Bearer',
+    'Bearer ,',
+    'Bearer, Basic realm="legacy"',
+    'Bearer , Basic realm="legacy"',
+    'Bearer \t, Basic realm="legacy"',
+    'Bearer \t, realm="example"',
+    'Bearer realm = "example"',
+  ]) {
     const actual: ActualResponse = { status: 401, headers: { 'www-authenticate': header }, body: undefined };
-    assert.ok(compareResponse(strictExpect, actual).length > 0, `strict check must reject parameterless ${header}`);
+    assert.ok(compareResponse(strictExpect, actual).length > 0, `strict check must reject ${header}`);
   }
   for (const header of [
     'Bearer realm="example"',
     'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
-    'Bearer \t, realm="example"',
   ]) {
     const actual: ActualResponse = { status: 401, headers: { 'www-authenticate': header }, body: undefined };
     assert.deepEqual(compareResponse(strictExpect, actual), [], `strict check must accept ${header}`);
@@ -243,7 +277,96 @@ test('invalid-token and revocation Bearer 401 scenarios accept legacy and RFC 97
         `${scenario.id} must reject ${label}`,
       );
     }
+    // Negative status control
+    assert.ok(
+      compareResponse(expect, {
+        status: 200,
+        headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
+        body,
+      }).length > 0,
+      `${scenario.id} must reject non-401 status`,
+    );
+    // Negative body control where body.error is asserted
+    if (rel.includes('invalid-token')) {
+      assert.ok(
+        compareResponse(expect, {
+          status: 401,
+          headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
+          body: { error: 'access_denied' },
+        }).length > 0,
+        `${scenario.id} must reject mismatched body.error`,
+      );
+    }
   }
+});
+
+test('$anyHeader dispatches bearerChallenge checks at runtime', () => {
+  const anyMissingExpect: ScenarioExpectation = {
+    status: 401,
+    headers: {
+      $anyHeader: {
+        checks: [{ header: 'www-authenticate', check: 'bearerChallenge', forbidError: true, allowBare: true }],
+      },
+    },
+  };
+  assert.deepEqual(
+    compareResponse(anyMissingExpect, {
+      status: 401,
+      headers: { 'www-authenticate': 'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"' },
+      body: undefined,
+    }),
+    [],
+  );
+  assert.ok(
+    compareResponse(anyMissingExpect, {
+      status: 401,
+      headers: { 'www-authenticate': 'Bearer error="invalid_token"' },
+      body: undefined,
+    }).length > 0,
+  );
+
+  const anyInvalidExpect: ScenarioExpectation = {
+    status: 401,
+    headers: {
+      $anyHeader: {
+        checks: [{ header: 'www-authenticate', check: 'bearerChallenge', error: 'invalid_token' }],
+      },
+    },
+  };
+  assert.deepEqual(
+    compareResponse(anyInvalidExpect, {
+      status: 401,
+      headers: { 'www-authenticate': 'Bearer error="invalid_token", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"' },
+      body: undefined,
+    }),
+    [],
+  );
+  assert.ok(
+    compareResponse(anyInvalidExpect, {
+      status: 401,
+      headers: { 'www-authenticate': 'Bearer realm="api"' },
+      body: undefined,
+    }).length > 0,
+  );
+});
+
+test('parseAuthChallenges trims long internal whitespace runs in linear time', () => {
+  const expect: ScenarioExpectation = {
+    status: 401,
+    headers: {
+      'www-authenticate': { $headerCheck: { check: 'bearerChallenge', forbidError: true } },
+    },
+  };
+  const header = `Bearer realm="${' '.repeat(15000)}"`;
+  const start = performance.now();
+  const diffs = compareResponse(expect, {
+    status: 401,
+    headers: { 'www-authenticate': header },
+    body: undefined,
+  });
+  const elapsedMs = performance.now() - start;
+  assert.deepEqual(diffs, []);
+  assert.ok(elapsedMs < 50, `expected linear-time parse (< 50 ms), got ${elapsedMs.toFixed(2)} ms`);
 });
 
 test('schema, scenario parser, and matcher validators agree on $headerCheck and $anyHeader shapes', async () => {
