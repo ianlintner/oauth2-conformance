@@ -201,24 +201,14 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
   // silently vanishing from the comparison.
   const out = Object.create(null) as Record<string, HeaderExpectation>;
   for (const [name, raw] of Object.entries(headers)) {
+    if (name === '$anyHeader' && (raw === null || typeof raw !== 'object' || Array.isArray(raw))) {
+      throw new TypeError(`${label}.headers.$anyHeader must be an object with a checks list`);
+    }
     if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
       const matcher = raw as Record<string, unknown>;
       const keys = Object.keys(matcher);
-      if (keys.length === 1 && keys[0] === '$nonempty' && matcher.$nonempty === true) {
-        out[name] = { $nonempty: true };
-        continue;
-      }
-      if (keys.length === 1 && keys[0] === '$regex' && typeof matcher.$regex === 'string' && matcher.$regex.length > 0) {
-        if (!isValidRegex(matcher.$regex)) {
-          throw new TypeError(`${label}.headers.${name} has an invalid $regex pattern`);
-        }
-        out[name] = { $regex: matcher.$regex };
-        continue;
-      }
       if (name === '$anyHeader') {
-        const spec = keys.length === 1 && keys[0] === '$anyHeader'
-          ? record(matcher.$anyHeader, `${label}.headers.$anyHeader`)
-          : matcher;
+        const spec = matcher;
         for (const k of Object.keys(spec)) {
           if (k !== 'checks') {
             throw new TypeError(`${label}.headers.$anyHeader has unsupported property "${k}"`);
@@ -257,7 +247,7 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
             if (check.forbidError !== undefined && typeof check.forbidError !== 'boolean') {
               throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].forbidError must be a boolean`);
             }
-            if (check.error !== undefined && (typeof check.error !== 'string' || check.error.length === 0)) {
+            if (check.error !== undefined && (typeof check.error === 'string' && check.error.length === 0 || typeof check.error !== 'string')) {
               throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].error must be a nonempty string`);
             }
             if (check.forbidError !== undefined && check.error !== undefined) {
@@ -268,6 +258,17 @@ function parseHeaderExpectations(input: unknown, label: string): Record<string, 
           throw new TypeError(`${label}.headers.$anyHeader.checks[${index}].check must be oneOf, frameAncestors, noThirdPartyFetch or bearerChallenge`);
         });
         out.$anyHeader = { checks: parsedChecks };
+        continue;
+      }
+      if (keys.length === 1 && keys[0] === '$nonempty' && matcher.$nonempty === true) {
+        out[name] = { $nonempty: true };
+        continue;
+      }
+      if (keys.length === 1 && keys[0] === '$regex' && typeof matcher.$regex === 'string' && matcher.$regex.length > 0) {
+        if (!isValidRegex(matcher.$regex)) {
+          throw new TypeError(`${label}.headers.${name} has an invalid $regex pattern`);
+        }
+        out[name] = { $regex: matcher.$regex };
         continue;
       }
       if (name !== '$anyHeader' && keys.length === 1 && keys[0] === '$headerCheck') {

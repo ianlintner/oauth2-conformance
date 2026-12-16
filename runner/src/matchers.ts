@@ -370,14 +370,26 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         break;
       }
       if (input[pos] === ',') {
-        challenges.push({ scheme, params: [] });
-        pos++;
-        skipOws();
-        continue;
+        if (spCount > 0) {
+          // RFC 9110 §5.6.1.2 / §11.3: after required 1*SP, tolerate OWS + leading empty `#auth-param` elements.
+          while (pos < len && input[pos] === ',') {
+            pos++;
+            skipOws();
+          }
+          if (pos === len || !peekIsAuthParam()) {
+            challenges.push({ scheme, params: [] });
+            continue;
+          }
+        } else {
+          challenges.push({ scheme, params: [] });
+          pos++;
+          skipOws();
+          continue;
+        }
+      } else {
+        return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
       }
-      return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
-    }
-    if (spCount > 0 && input[pos] === ',') {
+    } else if (spCount > 0 && input[pos] === ',') {
       // RFC 9110 §5.6.1.2 / §11.3: tolerate leading empty elements in `#auth-param`,
       // distinguishing a subsequent auth-param from a sibling challenge.
       while (pos < len && input[pos] === ',') {
@@ -398,6 +410,7 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
     }
 
     const params: AuthParam[] = [];
+    const seenNames = new Set<string>();
     if (!peekIsAuthParam()) {
       // Non-Bearer schemes may use RFC 9110 token68 credentials:
       // token68 = 1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="
@@ -464,7 +477,15 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         val = readToken();
         if (val === '') return { error: 'missing auth-param value in WWW-Authenticate' };
       }
-      params.push({ name: name.toLowerCase(), value: val, quoted });
+      const lowerName = name.toLowerCase();
+      if (seenNames.has(lowerName)) {
+        return { error: `duplicate ${lowerName} auth-param in ${scheme} challenge` };
+      }
+      seenNames.add(lowerName);
+      if (lowerName === 'realm' && !quoted) {
+        return { error: `realm auth-param in ${scheme} challenge must be a quoted-string` };
+      }
+      params.push({ name: lowerName, value: val, quoted });
       skipOws();
       if (pos === len) break;
       if (input[pos] !== ',') {
@@ -514,14 +535,23 @@ function splitUriReferenceParts(value: string): { hierOrRel: string; hasFragment
   return { hierOrRel, hasFragment };
 }
 
-function isValidHttpAuthorityAndPath(afterSlashes: string): boolean {
+const RFC3986_USERINFO_RE = /^[A-Za-z0-9\-._~!$&'()*+,;=:%]*$/;
+
+function isValidAuthorityAndPath(afterSlashes: string, allowUserinfo: boolean): boolean {
   if (afterSlashes === '' || afterSlashes.startsWith('/')) return false;
   const slashIdx = afterSlashes.indexOf('/');
   const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
   const pathPart = slashIdx === -1 ? '' : afterSlashes.slice(slashIdx);
   if (authority === '' || pathPart.includes('[') || pathPart.includes(']')) return false;
-  const atIdx = authority.lastIndexOf('@');
-  const hostPort = atIdx === -1 ? authority : authority.slice(atIdx + 1);
+  const atIdx = authority.indexOf('@');
+  let hostPort = authority;
+  if (atIdx !== -1) {
+    if (!allowUserinfo) return false;
+    if (authority.indexOf('@', atIdx + 1) !== -1) return false;
+    const userinfo = authority.slice(0, atIdx);
+    if (!RFC3986_USERINFO_RE.test(userinfo)) return false;
+    hostPort = authority.slice(atIdx + 1);
+  }
   if (hostPort === '') return false;
   if (hostPort.startsWith('[')) {
     const closeBracket = hostPort.indexOf(']');
@@ -548,9 +578,9 @@ function isValidHttpUrl(value: string): boolean {
   const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/.exec(hierOrRel);
   if (schemeMatch === null) return false;
   const scheme = schemeMatch[1]!.toLowerCase();
-  const hierPart = schemeMatch[2]!;
+  const hierPart = schemeMatch[2]! ;
   if ((scheme !== 'https' && scheme !== 'http') || !hierPart.startsWith('//')) return false;
-  if (!isValidHttpAuthorityAndPath(hierPart.slice(2))) return false;
+  if (!isValidAuthorityAndPath(hierPart.slice(2), false)) return false;
   try {
     const parsed = new URL(value);
     return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname !== '';
@@ -573,7 +603,7 @@ function isValidUriReference(value: string): boolean {
     const hierPart = hierOrRel.slice(colonIdx + 1);
     const lowerScheme = scheme.toLowerCase();
     if (lowerScheme === 'http' || lowerScheme === 'https') {
-      if (!hierPart.startsWith('//') || !isValidHttpAuthorityAndPath(hierPart.slice(2))) return false;
+      if (!hierPart.startsWith('//') || !isValidAuthorityAndPath(hierPart.slice(2), false)) return false;
       try {
         const parsed = new URL(value);
         return parsed.hostname !== '';
@@ -587,7 +617,7 @@ function isValidUriReference(value: string): boolean {
       const auth = pSlash === -1 ? afterSlashes : afterSlashes.slice(0, pSlash);
       const pathPart = pSlash === -1 ? '' : afterSlashes.slice(pSlash);
       if (pathPart.includes('[') || pathPart.includes(']')) return false;
-      if (auth !== '' && !isValidHttpAuthorityAndPath(afterSlashes)) return false;
+      if (auth !== '' && !isValidAuthorityAndPath(afterSlashes, true)) return false;
       return URL.canParse(value);
     }
     if (hierPart.includes('[') || hierPart.includes(']')) return false;
@@ -595,7 +625,7 @@ function isValidUriReference(value: string): boolean {
   }
 
   if (hierOrRel.startsWith('//')) {
-    if (!isValidHttpAuthorityAndPath(hierOrRel.slice(2))) return false;
+    if (!isValidAuthorityAndPath(hierOrRel.slice(2), true)) return false;
     return URL.canParse('https:' + value);
   }
   if (hierOrRel.includes('[') || hierOrRel.includes(']')) return false;
@@ -610,38 +640,53 @@ function bearerChallengeFailure(
   if (parsed.error !== undefined) return parsed.error;
   const bearers = (parsed.challenges ?? []).filter((c) => c.scheme.toLowerCase() === 'bearer');
   if (bearers.length === 0) return 'missing Bearer challenge in WWW-Authenticate';
-  if (bearers.length > 1) return 'multiple Bearer challenges in WWW-Authenticate';
 
-  const bearer = bearers[0]!;
-  const seen = new Set<string>();
-  for (const param of bearer.params) {
-    if (seen.has(param.name)) {
-      return `duplicate ${param.name} auth-param in Bearer challenge`;
-    }
-    seen.add(param.name);
-    if (param.name === 'scope' && !RFC6749_SCOPE_RE.test(param.value)) {
-      return 'Bearer challenge scope contains invalid syntax';
-    }
-    if ((param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
-      return `Bearer challenge ${param.name} contains invalid characters`;
-    }
-    if (param.name === 'error_uri' && !isValidUriReference(param.value)) {
-      return 'Bearer challenge error_uri must be a valid URI-reference';
-    }
-    if (param.name === 'resource_metadata' && !isValidHttpUrl(param.value)) {
-      return 'Bearer challenge resource_metadata must be a valid HTTP(S) URL';
+  if (bearers.length > 1) {
+    // RFC 9110 §11.5 permits multiple challenges with the same scheme when each has a distinct realm.
+    const realms = new Set<string>();
+    for (const bearer of bearers) {
+      const realm = bearer.params.find((p) => p.name === 'realm');
+      if (realm === undefined) {
+        return 'multiple Bearer challenges require distinct realm auth-params';
+      }
+      if (realms.has(realm.value)) {
+        return 'duplicate realm across multiple Bearer challenges';
+      }
+      realms.add(realm.value);
     }
   }
-  if (check.forbidError === true && seen.has('error')) {
-    return 'Bearer challenge must not include error param';
-  }
-  if (check.error !== undefined) {
-    const errorParam = bearer.params.find((p) => p.name === 'error');
-    if (errorParam === undefined) {
-      return `Bearer challenge missing error="${check.error}"`;
+
+  for (const bearer of bearers) {
+    const seen = new Set<string>();
+    for (const param of bearer.params) {
+      if (seen.has(param.name)) {
+        return `duplicate ${param.name} auth-param in Bearer challenge`;
+      }
+      seen.add(param.name);
+      if (param.name === 'scope' && !RFC6749_SCOPE_RE.test(param.value)) {
+        return 'Bearer challenge scope contains invalid syntax';
+      }
+      if ((param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
+        return `Bearer challenge ${param.name} contains invalid characters`;
+      }
+      if (param.name === 'error_uri' && !isValidUriReference(param.value)) {
+        return 'Bearer challenge error_uri must be a valid URI-reference';
+      }
+      if (param.name === 'resource_metadata' && !isValidHttpUrl(param.value)) {
+        return 'Bearer challenge resource_metadata must be a valid HTTP(S) URL';
+      }
     }
-    if (errorParam.value !== check.error) {
-      return `Bearer challenge error must be "${check.error}"`;
+    if (check.forbidError === true && seen.has('error')) {
+      return 'Bearer challenge must not include error param';
+    }
+    if (check.error !== undefined) {
+      const errorParam = bearer.params.find((p) => p.name === 'error');
+      if (errorParam === undefined) {
+        return `Bearer challenge missing error="${check.error}"`;
+      }
+      if (errorParam.value !== check.error) {
+        return `Bearer challenge error must be "${check.error}"`;
+      }
     }
   }
   return undefined;
