@@ -5,10 +5,14 @@ Scenarios live in `scenarios/token-lifecycle/`, invariants in
 `requirements/*-token-lifecycle.yaml` and the other v0.2 catalogs.
 
 Measured against the Rust reference SUT (current main `271099d`, re-measured
-for C-V1-SEED/3): 35 stable scenarios pass, 1 is `reference-deviation` (RFC wins
-over Rust), 0 fail. Five formerly stale deviations were promoted on this card
-after passing on Rust with no contrary port evidence. Profile-wide requirement
-coverage is 54/69 (78.3%).
+for C-V1-SEED/3 with committed evidence in
+`docs/reports/rust-oauth2-server/token-lifecycle.json`): 35 stable scenarios
+pass, 1 is `reference-deviation` (RFC wins over Rust), 0 fail. Five formerly
+stale deviations were promoted after `outcome: pass` in that report and in
+`docs/reports/python-oauth2-server/token-lifecycle.json` (where they were
+recorded under their former `reference-deviation` status), with no contrary
+outcome in any committed report. Profile-wide requirement coverage is 54/69
+(78.3%); the MUST/NOT ratio is 38/41 (93%) in `docs/STATUS.md`.
 
 ## Runner extensions added in part 3/3
 

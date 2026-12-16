@@ -3,7 +3,7 @@ title: "A protected endpoint rejects an access token passed in the query string"
 requirements: [HARD-HOLE-query-access-token-rejected]
 profile: hardening
 status: stable
-note: "Local server-side policy at MAY: RFC 9700 section 4.3.2 and OAuth 2.1 section 5.1.1 say \"Clients MUST NOT pass access tokens in a URI query parameter.\" There is no server-side MUST to reject, so rejection is an optional hardening choice; the policy itself is unchanged. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
+note: "Local server-side policy at MAY: RFC 9700 section 4.3.2 and OAuth 2.1 section 5.1.1 say \"Clients MUST NOT pass access tokens in a URI query parameter.\" There is no server-side MUST to reject, so rejection is an optional hardening choice; the policy itself is unchanged. Promoted on C-V1-SEED/3: `outcome: pass` in docs/reports/rust-oauth2-server/hardening.json (local re-measurement at rust 271099d); no committed report records a contrary outcome. The MAY-level requirement and the coverage ratio are unchanged; see docs/hardening-coverage.md."
 steps:
   - id: auth
     use: login-and-authorize

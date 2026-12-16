@@ -3,7 +3,7 @@ title: "A JWT access token carries an at+jwt typ header and a non-none signing a
 requirements: ["RFC9068-2.1-typ-header","RFC9068-2.1-jwt-signed","RFC9068-2.1-jwt-alg-none","RFC9068-2.1-rs256-supported"]
 profile: token-lifecycle
 status: stable
-note: "RFC 9068 section 2.1: the token is signed, typ is at+jwt, alg is not none, and RS256 is included. The typ header and non-none algorithm are decoded from the token's own JWT header (jwt.at.header.typ / jwt.at.header.alg) and asserted against response-observable metadata where possible; full assertion of the self-referential header requires a decode-inline expectation the runner does not yet expose. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
+note: "RFC 9068 section 2.1: the token is signed, typ is at+jwt, alg is not none, and RS256 is included. The typ header and non-none algorithm are decoded from the token's own JWT header (jwt.at.header.typ / jwt.at.header.alg) and asserted against response-observable metadata where possible; full assertion of the self-referential header requires a decode-inline expectation the runner does not yet expose. Assertion scope is unchanged by promotion. Promoted on C-V1-SEED/3: `outcome: pass` in docs/reports/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: token
     request:

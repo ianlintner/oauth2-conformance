@@ -3,7 +3,7 @@ title: "A refresh request with no client authentication is rejected 401 invalid_
 requirements: ["RFC6749-6-refresh-client-authentication"]
 profile: token-lifecycle
 status: stable
-note: "RFC 6749 section 6 requires a confidential client to authenticate on refresh; the scenario asserts the RFC behavior. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
+note: "RFC 6749 section 6 requires a confidential client to authenticate on refresh; the scenario asserts the RFC behavior. Promoted on C-V1-SEED/3: `outcome: pass` in docs/reports/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: auth
     use: login-and-authorize

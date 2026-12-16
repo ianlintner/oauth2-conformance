@@ -4,6 +4,12 @@ Scenarios validated in this record live in `scenarios/hardening/{token-kind,hole
 
 ## Reference runs and results
 
+The C-V1-SEED/3 re-measurement of `holes/query-access-token-rejected` is in
+`docs/reports/rust-oauth2-server/hardening.json` (rust `271099d`, `outcome:
+pass`, `status: stable`, 32 pass / 10 deferred overall). The table below is the
+older directory-only run at `ba50d26` and is retained as history; its Rust
+`pass` for this scenario was previously recorded under `reference-deviation`.
+
 | SUT | SHA | Command (from `runner/`) | Result |
 |---|---|---|---|
 | Rust reference | `ba50d265281dfe5ba0987b30e49f620a631d9232` (`origin/main`, prebuilt debug binary) | `pnpm conformance run --base-url http://127.0.0.1:18087 --scenarios ../scenarios/hardening --implementation rust-oauth2-server --report <scratch>/hardening-rust-full.json` | 38 executed, **29 pass, 0 fail, 9 deferred** (`verdict=pass`) |
@@ -52,7 +58,7 @@ Observations are per scenario at the SHAs above. A scenario is `stable` only whe
 
 ## Coverage gate
 
-`pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile hardening` reports **18/36 requirements covered (50%)**; this `coveragePercent` is the *overall* requirement ratio, not a MUST-only ratio (`runner/src/cli.ts`, `commandCoverage`). CI gates it at `--min 45` next to the core 80 and operations/resource 55 lines in `.github/workflows/runner.yml`. The separate `docs/STATUS.md` profile row reports **23 stable / 4 `reference-deviation` / 15 draft** scenarios and **10/18 (56%) MUST/MUST NOT with a stable scenario**; those figures count profile members across all scenario directories (the extra stable/covered member is `RFC6749-4.1.3-invalid-client`, covered by a `core.*` scenario outside `scenarios/hardening`; the extra draft members are the Branch B cross-directory `pqc/default/pq-default-server-created` scenario plus the already-existing cross-directory drafts `core/token/wrong-redirect-uri.yaml` and `rfc9700/code-replay.yaml`, which cover `RFC6749-4.1.3-wrong-redirect-uri` and `RFC9700-4.5-code-replay` from elsewhere in `scenarios/`) and must not be attributed to the directory-only run above.
+`pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile hardening` reports **18/36 requirements covered (50%)**, up from 17/36 (47.2%) solely because the MAY-level `holes/query-access-token-rejected` scenario is now `stable`; its assertions and its requirement level are unchanged, and the MUST/MUST NOT ratio in `docs/STATUS.md` stays 10/18 (56%). CI gates this overall ratio at `--min 45` next to the core 80 and operations/resource 55 lines in `.github/workflows/runner.yml`. The separate `docs/STATUS.md` profile row reports **23 stable / 4 `reference-deviation` / 15 draft** scenarios and **10/18 (56%) MUST/MUST NOT with a stable scenario**; those figures count profile members across all scenario directories (the extra stable/covered member is `RFC6749-4.1.3-invalid-client`, covered by a `core.*` scenario outside `scenarios/hardening`; the extra draft members are the Branch B cross-directory `pqc/default/pq-default-server-created` scenario plus the already-existing cross-directory drafts `core/token/wrong-redirect-uri.yaml` and `rfc9700/code-replay.yaml`, which cover `RFC6749-4.1.3-wrong-redirect-uri` and `RFC9700-4.5-code-replay` from elsewhere in `scenarios/`) and must not be attributed to the directory-only run above.
 
 The 90% MUST target is **not met**. Eight MUST/MUST NOT requirements have no stable scenario anywhere in the profile; each is listed below with its owning port epic. No level or assertion was weakened to inflate coverage; the local key-strength policies remain SHOULD and are not attributed to RFC 8725.
 
@@ -73,8 +79,10 @@ These scenarios are RFC-correct (or explicit local hardening policy) and do not
 qualify as `stable` on Rust — four fail their assertion and are reported as
 deferred. All stay `reference-deviation`, not `draft`. The MAY-level
 `holes/query-access-token-rejected` was promoted on C-V1-SEED/3 because the
-current Rust reference passes it and no port evidence is contrary; its
-requirement stays MAY and no assertion or requirement level changed.
+current Rust reference passes it (`outcome: pass` in
+`docs/reports/rust-oauth2-server/hardening.json`) and no committed report
+records a contrary outcome; its requirement stays MAY, no assertion or level
+changed, and the MUST/MUST NOT ratio is unchanged at 10/18.
 
 | Requirement | Scenario | Rust behaviour | Owner |
 |---|---|---|---|

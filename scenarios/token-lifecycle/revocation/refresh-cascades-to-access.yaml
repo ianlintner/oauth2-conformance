@@ -3,7 +3,7 @@ title: "Revoking a refresh token also invalidates the access token of the same g
 requirements: ["RFC7009-2.1-refresh-revocation-cascades"]
 profile: token-lifecycle
 status: stable
-note: "SHOULD-level (RFC 7009 section 2.1): the server SHOULD invalidate access tokens of the same grant when the refresh token is revoked. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence."
+note: "SHOULD-level (RFC 7009 section 2.1): the server SHOULD invalidate access tokens of the same grant when the refresh token is revoked. Promoted on C-V1-SEED/3: `outcome: pass` in docs/reports/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: auth
     use: login-and-authorize

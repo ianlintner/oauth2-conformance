@@ -11,9 +11,12 @@ note: |
   introspects its own token.
   RFC 6749 section 4.1.2: "If an authorization code is used more than once, the
   authorization server MUST deny the request and SHOULD revoke (when possible)
-  all tokens previously issued based on that authorization code." Promoted to
-  stable on re-measurement: passes the current Rust reference (271099d) and the
-  committed Python port report, with no contrary port evidence.
+  all tokens previously issued based on that authorization code." Promoted on
+  C-V1-SEED/3: `outcome: pass` in
+  docs/reports/rust-oauth2-server/token-lifecycle.json (local re-measurement at
+  rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json
+  (recorded while this scenario was still reference-deviation); no committed
+  report records a contrary outcome.
 steps:
   - id: auth
     use: login-and-authorize

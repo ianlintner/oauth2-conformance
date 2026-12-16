@@ -84,9 +84,12 @@ requirements have no stable scenario, all for documented reference gaps or
 missing capabilities (below). No level was weakened to inflate the figure.
 
 C-V1-SEED/3 re-measured the two invalid-target scenarios against the current
-Rust reference main `271099d` (conformance mode, contract seed): both now pass
-and were promoted to `stable`. Earlier Python runs passed them; no port report
-contains a contrary outcome.
+Rust reference main `271099d`: both now pass and were promoted to `stable`.
+Evidence is committed in `docs/reports/rust-oauth2-server/resource.json`
+(`outcome: pass`, `status: stable`); no committed report records a contrary
+outcome (no Python/TS/Go `resource` report exists, so outcomes are `no data`).
+The older run recorded at `4932c0d` had deferred both; that table is historical
+and was not rewritten.
 
 ## Reference deviations (RFC wins; port fixes tracked in R-10/T-10/G-10)
 
@@ -153,11 +156,13 @@ without weakening its HTTPS requirement for real deployments.
 ## Cross-SUT note
 
 Rust passes all 20 stable resource scenarios at the current main `271099d`
-re-measurement (the older run at `4932c0d` recorded 18 pass / 16 deferred).
-Python passes 17 of the 18 stable scenarios in its older recorded run (one port
-gap noted above), passed the two now-promoted invalid-target scenarios, and
-passes 3 of the 6 remaining `reference-deviation` scenarios that Rust fails,
-deferring the other 3. Neither port claims `resource` in `conformance.yaml` at
-the recorded SHAs; the milestone closes when the capability gaps are
-implemented and all four ports claim and pass the profile in CI.
+re-measurement (committed report `docs/reports/rust-oauth2-server/resource.json`;
+the older run at `4932c0d` recorded 19 pass / 16 deferred). Python passes 17 of
+the 18 stable scenarios in its older recorded run (one port gap noted above);
+the two now-promoted invalid-target scenarios had `outcome: pass` in an earlier
+ad-hoc run but no committed Python `resource` report, and the 6 remaining
+reference-deviation scenarios have no committed report evidence either way.
+Neither port claims `resource` in `conformance.yaml` at the recorded SHAs; the
+milestone closes when the capability gaps are implemented and all four ports
+claim and pass the profile in CI.
 
