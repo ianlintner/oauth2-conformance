@@ -1,0 +1,618 @@
+{
+  "contract": "c10e6d15c9d3f5fd666d847365a3d97c7cb0c463",
+  "implementation": "python-oauth2-server",
+  "profile": "core",
+  "startedAt": "2026-12-14T05:45:10.575Z",
+  "finishedAt": "2026-12-14T05:45:11.176Z",
+  "executed": 44,
+  "passed": 41,
+  "failed": 0,
+  "deferred": 3,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "core.authorize.client-id-missing",
+      "title": "Authorization request without client_id is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.1-client-id-required"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 6749 4.1.2.1: with a missing client identifier the server informs the\nresource owner and MUST NOT redirect. The RFC does not fix an error body\nformat here (the Rust reference renders a 400 text page), so only the\nnon-redirect 400 is asserted, not a JSON error.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.code-issued",
+      "title": "A successful authorization response carries code, the echoed state and iss",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.2-authorization-code-issued",
+        "RFC6749-4.1.2-state-echoed",
+        "RFC9207-2-iss-on-success"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-CODE-ENTROPY, INV-ISS-ON-AUTHORIZE-RESPONSE. Redirect query\nvalues are compared after decoding, so iss is expected as the decoded issuer\nfrom examples/seed.yaml; the raw form-urlencoding of iss on the wire\n(RFC9207-2.1) is asserted by core.authorize.iss-form-urlencoded.\nRunner gap (part 3/3): with.loginPath is not part of the SUT contract\n(the reference uses /auth/login; login-and-authorize already acquires a code\nas of PR 3).\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.error-redirect-iss",
+      "title": "Authorization error delivered by redirect carries the issuer identifier",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-error"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-ISS-ON-AUTHORIZE-RESPONSE. Literal issuer is the one in\nexamples/seed.yaml. redirect.query values are compared after decoding.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.http-redirect-uri-rejected",
+      "title": "A non-loopback http redirect URI is not accepted",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-2.6-no-http-redirect-uri"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-NO-HTTP-REDIRECT-URI. RFC 9700 2.6 prohibits http redirection URIs apart\nfrom the RFC 8252 7.3 loopback exception. client-a is registered with an\nhttps redirect URI only; a request for the http form of a non-loopback host\nmust not be redirected to.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.iss-form-urlencoded",
+      "title": "The iss parameter on the authorization redirect is form-urlencoded on the wire",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2.1-iss-form-urlencoded"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 2.1: iss is form-urlencoded. This asserts the RAW Location value\n(expect.redirect.formEncodedQuery), distinct from the decoded comparison in\ncore.authorize.code-issued. It is not a byte-for-byte match: any valid\napplication/x-www-form-urlencoded serialization that decodes to the seed\nissuer passes (hex case, unreserved characters), but reserved characters such\nas \":\" and \"/\" left unescaped fail.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.metadata-issuer",
+      "title": "Published metadata issuer equals the iss value used in authorization responses",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2.3-iss-matches-metadata-issuer"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-ISS-MATCHES-METADATA. Together with core.authorize.error-redirect-iss\n(iss == http://localhost:8080) this proves iss equals metadata issuer.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.redirect-uri-mismatch",
+      "title": "Authorization request with an unregistered redirect_uri is rejected, not redirected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-3.1.2-redirect-uri-mismatch"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-REDIRECT-EXACT-MATCH. RFC 6749 section 3.1.2.4 / 4.1.2.1: an\ninvalid redirect_uri is reported to the resource owner and never redirected to.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.require-state",
+      "title": "With state enforcement on, a request without state is rejected and one with state is accepted",
+      "profile": "core",
+      "status": "draft",
+      "requirements": [
+        "RFC9700-4.7-require-state-configurable",
+        "RFC9700-4.7-require-state-rejects-missing",
+        "RFC9700-4.7-require-state-accepts-present"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "missing-state.status",
+          "expected": 400,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "RFC 9700 4.7 state handling. The Rust reference exposes a per-client\nrequire_state flag. Runner/SUT gaps (part 3/3, owner-gated SUT interface\nchange): the seed schema has no per-client require_state setting, so a\nscenario cannot select which clients enforce state; until that field exists\nthis scenario is draft and only documents the intended exchange. The step\nbelow is the require_state=true rejection case against a client that the\nfuture seed would mark as enforcing (client-state-required).\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.response-type-missing",
+      "title": "Authorization request without response_type is rejected via the redirect URI",
+      "profile": "core",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC6749-4.1.1-response-type-required"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize.redirect.query.error",
+          "expected": "invalid_request",
+          "actual": "unsupported_response_type",
+          "reason": "query parameter differs"
+        }
+      ],
+      "note": "RFC 6749 section 4.1.2.1: with a valid client and redirect_uri the error is\nreturned as invalid_request on the redirect URI. Rust passes this scenario on\ncurrent main; the Python port answers unsupported_response_type instead, so\nthe scenario is not promoted to stable.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.response-type-unsupported",
+      "title": "Implicit-flow response_type is rejected with unsupported_response_type",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.1-response-type-unsupported",
+        "RFC9700-2.1.2-implicit-grant-rejected-policy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-NO-IMPLICIT. response_type=token must never return an access\ntoken in the redirect. RFC 6749 section 4.1.2.1 specifies the error on the\nredirect URI. RFC9700-2.1.2 rejection is a local policy (MAY) pending owner\napproval.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.authorize.unknown-client",
+      "title": "Authorization request for an unknown client_id is rejected with invalid_client",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.1-unknown-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 6749 does not fix the HTTP status for an unredirectable authorization error; 401 follows the Rust reference and requirement text (invalid_client).",
+      "steps": 1
+    },
+    {
+      "id": "core.hardening.code-single-use",
+      "title": "An authorization code is redeemed at most once",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.3-code-single-use",
+        "RFC6749-10.5-code-single-use",
+        "RFC9700-2.1.1-code-replay-rejected"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-CODE-SINGLE-USE. Obtain a code, exchange it (200), exchange the\nsame code again (400 invalid_grant). The revival/revocation of tokens issued\nfrom the first exchange (RFC 9700 2.1.1) is NOT asserted here: it needs a\ntoken-introspection step (/oauth/introspect), which is v0.2 token-lifecycle\nscope and folded out of this scenario (see docs/core-coverage.md).\n",
+      "steps": 3
+    },
+    {
+      "id": "core.native.localhost-no-wildcard",
+      "title": "The localhost hostname does not receive the loopback port wildcard",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-localhost-no-wildcard"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Local profile policy (conservative localhost strictness), not an RFC-imposed MUST.\nRFC 8252 section 7.3 requires the any-port exception only for loopback IP literals;\nsection 8.3 says localhost is NOT RECOMMENDED and neither requires nor prohibits\nthe exception for it. This profile keeps the http://localhost/cb registration exact,\nso a request for http://localhost:9999/cb is refused with invalid_request.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.native.registered-loopback-any-port",
+      "title": "RFC 6749 registered-URI matching admits the RFC 8252 loopback any-port exception",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-3.1.2-localhost-port-wildcard"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-LOOPBACK-PORT-WILDCARD. Same wildcard as RFC 8252 section 7.3, stated against the RFC 6749 3.1.2 registered-URI rule; a different port (7777) from the rfc8252 scenarios. The runner logs in and requires the code redirect back to the wildcarded host:port, so a bare redirect to the login page does not pass.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.native.loopback-families-distinct",
+      "title": "IPv4 and IPv6 loopback registrations do not cross-match",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-loopback-families-distinct"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-LOOPBACK-FAMILIES-DISTINCT. A request for http://[::1]:9999/cb must not match the 127.0.0.1 registration.",
+      "steps": 1
+    },
+    {
+      "id": "core.native.loopback-ipv4-any-port",
+      "title": "A 127.0.0.1 redirect URI matches any port at request time",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-loopback-ipv4-any-port"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-LOOPBACK-PORT-WILDCARD. Registered http://127.0.0.1/cb must accept a request for http://127.0.0.1:9999/cb. The runner logs in and asserts the authorization redirect is issued back to the wildcarded host:port with a code; a mismatch must be rejected with 400 and never redirected to the URI.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.native.loopback-ipv6-any-port",
+      "title": "An [::1] redirect URI matches any port at request time",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-loopback-ipv6-any-port"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-LOOPBACK-PORT-WILDCARD. Registered http://[::1]/cb must accept http://[::1]:9999/cb. The runner logs in and asserts the authorization redirect is issued back to the wildcarded host:port with a code.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.native.loopback-path-exact",
+      "title": "The loopback port wildcard does not relax path matching",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-loopback-path-exact"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-LOOPBACK-PORT-WILDCARD. A request path that differs from the registered /cb must not match, even for a loopback host. Rejected as invalid_request (unregistered redirect URI).",
+      "steps": 1
+    },
+    {
+      "id": "core.native.loopback-scheme-exact",
+      "title": "http and https loopback redirect URIs are distinct",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-loopback-scheme-exact"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-LOOPBACK-PORT-WILDCARD. The registered http URI must not match an https request for the same host and path.",
+      "steps": 1
+    },
+    {
+      "id": "core.native.non-loopback-exact",
+      "title": "A non-loopback redirect URI requires an exact match with no port wildcarding",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.3-non-loopback-exact"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REDIRECT-EXACT-MATCH. A request for https://client.example:9999/callback must not match the registered https://client.example/callback. Reuses client-a with an error path so the mismatch is observable.",
+      "steps": 1
+    },
+    {
+      "id": "core.native.private-uri-scheme-exact",
+      "title": "A claimed private-use scheme redirect URI matches byte for byte",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC8252-7.1-private-uri-scheme-exact"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REDIRECT-EXACT-MATCH. A request differing from the registered com.example.app:/oauth2redirect (here a different path) must not match.",
+      "steps": 1
+    },
+    {
+      "id": "core.pkce.method-without-challenge",
+      "title": "A code_challenge_method without a code_challenge is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.2-method-without-challenge"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-S256-ONLY. A code_challenge_method without a code_challenge must be\nrejected (RFC 7636 4.4.1, missing code_challenge when PKCE is required).\n",
+      "steps": 1
+    },
+    {
+      "id": "core.pkce.missing-challenge",
+      "title": "An authorization request without code_challenge is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.1-code-challenge-required"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-S256-ONLY. RFC 7636 4.4.1: a server that requires PKCE returns the authorization error response invalid_request on the redirect URI.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.pkce.missing-verifier",
+      "title": "An exchange omitting the verifier is rejected invalid_grant",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.3-missing-verifier"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-PKCE-BINDING.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.pkce.plain-method-rejected",
+      "title": "The plain code_challenge_method is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.2-plain-rejected"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-S256-ONLY. Local profile policy: core is S256-only, so plain is rejected with invalid_request (RFC 7636 4.4.1, unsupported transformation). RFC 7636 4.2 does not itself prohibit servers from supporting plain.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.pkce.s256-exchanged",
+      "title": "An S256-protected code exchanges with the matching verifier",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.2-s256-supported"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-S256-ONLY, INV-PKCE-BINDING.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.pkce.verifier-as-challenge",
+      "title": "Sending the challenge string as the verifier is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.3-verifier-as-challenge"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-PKCE-BINDING. Comparison is against S256(verifier); the challenge value itself is not a valid verifier.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.pkce.verifier-long",
+      "title": "A code_verifier longer than 128 characters is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.1-verifier-length"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-VERIFIER-LENGTH. 129-character verifier.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.pkce.verifier-short",
+      "title": "A code_verifier shorter than 43 characters is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.1-verifier-length"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-VERIFIER-LENGTH. 42-character verifier.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.pkce.wrong-verifier",
+      "title": "A non-matching verifier is rejected invalid_grant",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC7636-4.3-verifier-mismatch"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-PKCE-BINDING.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.token.basic-auth-success",
+      "title": "A client authenticating with HTTP Basic succeeds and returns a token",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-2.3.1-basic-auth-urlencoded"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-BASIC-AUTH-FORM-ENCODED. client-enc's secret is the literal p@ss:w+rd %,\nso RFC 6749 2.3.1 requires the header to carry\nbase64(\"client-enc:p%40ss%3Aw%2Brd+%25\"). Uses client_credentials so no live\nauthorization code is required; the grant itself is outside the core profile\nand only supplies a successful token response.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.token.basic-auth-wrong-secret",
+      "title": "A client presenting a wrong secret over Basic is rejected 401 invalid_client",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.2-invalid-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-BASIC-AUTH-FORM-ENCODED. Header = base64(\"client-cc:wrong-secret\").",
+      "steps": 1
+    },
+    {
+      "id": "core.token.code-exchange-succeeds",
+      "title": "A well-formed authorization-code exchange returns a token response",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.3-code-exchange-succeeds",
+        "RFC7636-4.6-s256-verify"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-PKCE-BINDING. client-a authenticates with HTTP Basic and the S256 verifier matches the challenge.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.token.code-redirect-uri-mismatch",
+      "title": "A code exchange whose redirect_uri differs from authorization is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.3-redirect-uri-mismatch"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-CODE-REDIRECT-BINDING.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.token.code-wrong-client-auth",
+      "title": "A code exchange with wrong client authentication is rejected invalid_client",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.3-invalid-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-CODE-CLIENT-BINDING.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.token.dual-auth-rejected",
+      "title": "Credentials in both Basic header and body are rejected as a single method is required",
+      "profile": "core",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC6749-2.3-client-credentials-single-method"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token.status",
+          "expected": 400,
+          "actual": 200,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "token.error",
+          "expected": "invalid_request",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-CLIENT-SINGLE-AUTH-METHOD. A client MUST NOT use more than one\nauthentication method in one request (RFC 6749 section 2.3). client-cc is\npermitted client_credentials, so the single-method rule is what is tested\n(client-a is not, and would answer unauthorized_client first). RFC 6749\nsection 5.2 lists multiple credentials / more than one authentication\nmechanism under invalid_request (400). Rust passes this scenario on current\nmain; the Python port accepts credentials from both the Basic header and the\nbody and returns 200, so the scenario is not promoted to stable.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.token.error-format",
+      "title": "A token endpoint error is a JSON object with an error field on the RFC status",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.2-error-format"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-ERROR-RESPONSE-SHAPE. RFC 6749 section 5.2 defines the JSON error object\n(error, optional error_description, error_uri) and the status (400 unless\nstated otherwise). Asserts the JSON shape of an unsupported grant_type error.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.token.invalid-client",
+      "title": "Unknown client is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.2-invalid-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "core.token.missing-grant-type",
+      "title": "Missing grant_type is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.2-missing-grant-type"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "core.token.error-no-store",
+      "title": "Token error responses are not cacheable",
+      "profile": "core",
+      "status": "draft",
+      "requirements": [
+        "RFC6749-5.1-no-store"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Conservative expectation: RFC 6749 5.1 states the no-store MUST for responses\ncarrying tokens (success); the 5.2 error example shows the header but states no\nseparate MUST. See docs/core-coverage.md (no-store attribution).\n",
+      "steps": 1
+    },
+    {
+      "id": "core.token.ropc-rejected",
+      "title": "The resource owner password credentials grant is rejected as unsupported_grant_type",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-2.4-ropc-prohibited"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-NO-ROPC. RFC 9700 section 2.4 prohibits the ROPC grant; the\nserver returns unsupported_grant_type for the password grant_type.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.token.success-no-store",
+      "title": "A successful token response is not cacheable",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.1-no-store"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-TOKEN-RESPONSE-NOT-CACHEABLE. RFC 6749 section 5.1 mandates\nCache-Control: no-store and Pragma: no-cache on responses carrying tokens.\nclient_credentials supplies the success path without a live code.\n",
+      "steps": 1
+    },
+    {
+      "id": "core.token.unknown-code",
+      "title": "A token request carrying a code the server never issued is rejected invalid_grant",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.3-unknown-code"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-CODE-SINGLE-USE. A fabricated uuid code must be rejected; no live code is required.",
+      "steps": 1
+    },
+    {
+      "id": "core.token.unsupported-grant-type",
+      "title": "Unsupported grant type is rejected",
+      "profile": "core",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.2-unsupported-grant-type"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "The request authenticates client-a (Basic client-a:test-only-secret) so the\ngrant type is what is rejected, not a missing client identity.\n",
+      "steps": 1
+    }
+  ]
+}

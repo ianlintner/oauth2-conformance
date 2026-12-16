@@ -202,7 +202,11 @@ export function parsePortManifest(text: string): PortManifest {
     if (typeof item['requirement'] !== 'string' || typeof item['reason'] !== 'string') {
       throw new Error('each deviation needs string `requirement` and `reason`');
     }
-    return { requirement: item['requirement'], reason: item['reason'] };
+    return {
+      requirement: item['requirement'],
+      reason: item['reason'],
+      ...(typeof item['profile'] === 'string' && item['profile'].length > 0 ? { profile: item['profile'] } : {}),
+    };
   });
 
   const match = text.split('\n').map((line) => SNAPSHOT_HEADER.exec(line)).find((entry) => entry !== null);
@@ -223,6 +227,22 @@ export interface PortReport {
   implementation: string;
   profile: string;
   results: PortReportResult[];
+}
+
+/**
+ * A non-wildcard report ran a single profile, so every result in it must carry
+ * that same profile. A disagreement means a corrupt (hand-edited) entry whose
+ * lone failure would otherwise be silently dropped from the counts (a result
+ * whose `profile` matches no claim is skipped, hiding exactly the failure that
+ * matters). Returns a human-readable description of the first disagreement, or
+ * `undefined` when the report is consistent. `*` reports legitimately carry
+ * per-result profiles (one run across many profiles) and are always consistent.
+ */
+export function reportProfileConflict(report: PortReport): string | undefined {
+  if (report.profile === '*') return undefined;
+  const offender = report.results.find((result) => result.profile !== report.profile);
+  if (offender === undefined) return undefined;
+  return `report profile is ${JSON.stringify(report.profile)} but a result declares profile ${JSON.stringify(offender.profile)}`;
 }
 
 export interface PortCell {
@@ -283,6 +303,9 @@ export function computePortStatus(manifest: PortManifest, reports: PortReport[],
       // Later reports win; duplicate scenario ids collapse to the last one, but a
       // scenario run under different profiles stays distinct (keyed by profile + id)
       // so a shared fixture cannot overwrite one profile's result with another's.
+      // Keep `result.profile` as the authorative attribution: a `*` report carries
+      // per-result profiles, and a single-profile report's results are uniform (the
+      // CLI rejects any disagreement before aggregation in `commandStatus`).
       resultsByScenario.set(`${result.profile}\u0000${result.id}`, { status: result.status, outcome: result.outcome, profile: result.profile });
     }
   }
@@ -309,7 +332,7 @@ export function computePortStatus(manifest: PortManifest, reports: PortReport[],
 function cellText(cell: PortCell): string {
   if (!cell.claimed) return '—';
   const deviationSuffix = cell.deviations.length > 0 ? `; ${cell.deviations.length} deviation${cell.deviations.length === 1 ? '' : 's'}` : '';
-  if (cell.results === undefined) return `claimed${deviationSuffix}`;
+  if (cell.results === undefined) return `claimed (no report at pin)${deviationSuffix}`;
   const { passed, failed, deferred } = cell.results;
   return `claimed: ${passed} pass / ${failed} fail / ${deferred} deferred${deviationSuffix}`;
 }

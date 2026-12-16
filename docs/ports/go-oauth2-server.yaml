@@ -1,11 +1,11 @@
-# snapshot: ianlintner/go-oauth2-server@7ce54b9c48893e2da3edbe1c94462e08fce5cf36
+# snapshot: ianlintner/go-oauth2-server@06018742e93fc31cadc1a44978335844f8aea201
 # Conformance claim for this implementation, read by the language-neutral
 # `oauth2-conformance` runner contract
 # (https://github.com/ianlintner/oauth2-conformance).
 #
-# Pinned contract commit: 985fef7aca4835a7ab4fb92c94e8f979f7308189
-# (also pinned in conformance-contract.yaml; the manifest schema's `contract`
-# field is a full 40-char SHA before a tag is cut, per ROADMAP.md flow step 2).
+# Pinned contract commit: 22561c277a833b97d0e459e6e7c6ab13ce8ce0c0
+# Both this manifest and conformance-contract.yaml name the same authoritative
+# revision that CI checks out (see README.md).
 #
 # Every profile listed under `profiles` is exercised by
 # `scripts/conformance-run.sh`. A stable scenario that fails in a claimed
@@ -21,12 +21,29 @@
 # NOTE (token-lifecycle): all stable token-lifecycle scenarios now pass. The
 # two reference-deviation scenarios (revocation.cross-client and
 # revocation.refresh-cascades-to-access) are SHOULD-level deviations that the
-# runner defers rather than fails; this implementation intentionally matches the
-# reference SUT's behaviour for both.
+# runner defers rather than fails. revocation.cross-client still matches the
+# reference SUT's behaviour. Revoking a refresh token, or replaying a refresh
+# token or an authorization code, now also revokes the access tokens of the same
+# grant (RFC 7009 §2.1, RFC 9700 §4.14.2), so revocation.refresh-cascades-to-access
+# deviates from the reference on purpose. The contract runner was not run for
+# this change: whether the deferred scenario now asserts and passes is unverified.
 implementation: go-oauth2-server
-contract: 985fef7aca4835a7ab4fb92c94e8f979f7308189
+contract: 22561c277a833b97d0e459e6e7c6ab13ce8ce0c0
 # sender-constrained (v0.5): see docs/sender-constrained.md. Only the 7
 # stable DPoP scenarios of the contract are exercised and pass; the other 28
 # are draft, so this claim does NOT cover nonces, mTLS, ath/key-binding
 # resource scenarios or rate limiting.
-profiles: [core, token-lifecycle, oidc-basic, extended-grants, sender-constrained]
+# operations (v0.6): the full 27-scenario operations tree at the pin runs in
+# its own CI step with conformance/sut-config.operations.yaml. All 15 stable
+# scenarios pass (4 health/ready, 1 events-health, 4 metrics, 6 social-login).
+# Draft scenarios are reported, not claimed: passing are
+# runtime/ready-503-when-storage-unhealthy (§7.9 storage-fault, ticket 2) and
+# social-login/callback-success-with-mock-idp (§7.10 mock IdP, ticket 5).
+# Not passing (DEFER) are social-login/post-login-redirect-validated (its
+# {{unsafe_return_to}} variable is unbound by the pinned contract; ticket 5)
+# and all 9 persistence/* drafts, which need a shared durable store in
+# conformance mode (today conformance forces :memory:) — deferred to the
+# proposed epic G-OPS-PERSIST. No reviewed deviation exists: the runner
+# ignores this field and fails a claimed profile on any stable failure.
+deviations: []
+profiles: [core, token-lifecycle, oidc-basic, extended-grants, sender-constrained, operations]

@@ -13,6 +13,7 @@
 
 import { headerValue } from './compare.js';
 import type { HelperContext } from './runner.js';
+import { StepFailure } from './step-failure.js';
 
 function requireString(value: unknown, name: string): string {
   if (typeof value !== 'string' || value === '') throw new Error(`login-and-authorize: with.${name} must be a nonempty string`);
@@ -176,7 +177,8 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
   // from being mistaken for an authorization result.
   const loginLocation = login.redirect?.location;
   if (loginLocation !== undefined && isLoginRedirect(loginLocation, loginPath) && /[?&]error=/.test(loginLocation)) {
-    throw new Error(`login-and-authorize: SUT login refused (${loginLocation})`);
+    if (/[?&]error=too_many_attempts(?:[&#]|$)/.test(loginLocation)) throw new StepFailure('throttled');
+    throw new Error('login-and-authorize: SUT login refused');
   }
 
   const loginCookie = cookieFrom(login, cookie);

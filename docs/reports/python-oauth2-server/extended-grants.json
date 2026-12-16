@@ -1,0 +1,1082 @@
+{
+  "contract": "c10e6d15c9d3f5fd666d847365a3d97c7cb0c463",
+  "implementation": "python-oauth2-server",
+  "profile": "extended-grants",
+  "startedAt": "2026-12-14T05:45:20.080Z",
+  "finishedAt": "2026-12-14T05:45:21.195Z",
+  "executed": 51,
+  "passed": 18,
+  "failed": 0,
+  "deferred": 33,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "extended-grants.assertions.error-codes",
+      "title": "Grant failures use invalid_grant, client auth failures use invalid_client",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7523-3.1-assert-grant-invalid-grant",
+        "RFC7523-3.2-assert-client-invalid-client"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "grant-error",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable assertion_bad_sig"
+        }
+      ],
+      "note": "Invariant INV-EXT-ASSERT-ERRORS. Draft: needs runner-side assertion signing and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable assertion_bad_sig"
+    },
+    {
+      "id": "extended-grants.assertions.iss-sub-aud-exp",
+      "title": "Assertions missing iss, sub, aud or exp are rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7523-3-assert-iss-sub",
+        "RFC7523-3-assert-aud",
+        "RFC7523-3-assert-exp"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "missing-claims",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable assertion_no_claims"
+        }
+      ],
+      "note": "Invariant INV-EXT-ASSERT-CLAIMS. Draft: needs runner-side assertion signing and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable assertion_no_claims"
+    },
+    {
+      "id": "extended-grants.assertions.jti-replay",
+      "title": "A replayed assertion jti is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7523-3-assert-jti-replay"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "first",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable assertion"
+        }
+      ],
+      "note": "Invariant INV-EXT-ASSERT-JTI-REPLAY. Draft: needs runner-side assertion signing and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable assertion"
+    },
+    {
+      "id": "extended-grants.assertions.signature",
+      "title": "An assertion with a bad signature is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7523-3-assert-signature"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "bad-sig",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable assertion_bad_sig"
+        }
+      ],
+      "note": "Invariant INV-EXT-ASSERT-SIGNATURE. Draft: needs runner-side assertion signing and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable assertion_bad_sig"
+    },
+    {
+      "id": "extended-grants.assertions.single-jwt",
+      "title": "The assertion parameter must carry exactly one JWT",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7523-2.2-assert-single-jwt"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "two-jwts.status",
+          "expected": 400,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "two-jwts.error",
+          "expected": "invalid_grant",
+          "actual": "invalid_client",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-ASSERT-SINGLE. Draft: needs runner-side assertion signing and a seeded client JWK (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.device.access-denied",
+      "title": "A denied device grant returns access_denied",
+      "profile": "extended-grants",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC8628-3.5-access-denied"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-DEVICE-DENIED. RFC 8628 3.5 / RFC 6749 5.2: access_denied is a 400 error response. The Rust reference answers 403 for a denied device code (recorded deviation; RFC wins).",
+      "steps": 3
+    },
+    {
+      "id": "extended-grants.device.approved-success",
+      "title": "An approved device grant returns a standard token response",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-3.5-approved-success"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 3
+    },
+    {
+      "id": "extended-grants.device.authorization-pending",
+      "title": "Polling before approval returns authorization_pending",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-3.5-authorization-pending"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.device.authz-tls",
+      "title": "Device authorization endpoint is advertised in metadata",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-3.1-device-authz-tls"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.device.discovery-endpoint",
+      "title": "Metadata advertises device_authorization_endpoint",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-4-discovery-device-endpoint"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.device.empty-and-unknown-params",
+      "title": "Empty and unrecognized parameters are ignored at the device endpoint",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-3.1-empty-params-ignored"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.device.expired-token",
+      "title": "An expired device_code returns expired_token",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8628-3.5-expired-token"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "poll.error",
+          "expected": "expired_token",
+          "actual": "authorization_pending",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-DEVICE-EXPIRED. Draft: needs the seeded device-grant client client-dev (SUT seed extension, part 3/3). Needs SUT clock control or a short seeded lifetime (part 3/3).",
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.device.repeated-param-rejected",
+      "title": "A repeated device authorization parameter is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8628-3.1-params-not-repeated"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "device.status",
+          "expected": 400,
+          "actual": 200,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "device.error",
+          "expected": "invalid_request",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-EXT-DEVICE-PARAMS-NOT-REPEATED. Runner now supports duplicate form keys (ordered { name, value }[]), so this sends a duplicated client_id. Draft, reference-deviation pending Rust fix: the Rust SUT derives Deserialize on DeviceAuthorizationRequest and extracts it via web::Form, so a duplicated key is rejected by serde_urlencoded as a framework deserialization error (400 with a non-OAuth body) rather than the RFC 8628 3.1-required application/json {\"error\":\"invalid_request\"}. The Rust handler must first inspect the raw form for a repeated parameter and answer invalid_request.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.device.response-members",
+      "title": "Device authorization response carries the required members",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-3.2-response-members",
+        "RFC8628-3.2-interval-positive-integer"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.device.slow-down-on-fast-polling",
+      "title": "Polling faster than the advertised interval yields slow_down",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8628-3.5-slow-down-on-fast-polling",
+        "RFC8628-3.5-slow-down-interval"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-DEVICE-SLOW-DOWN. Draft: needs the seeded device-grant client client-dev (SUT seed extension, part 3/3). Review follow-up. Two immediate polls violate the advertised interval so the second is slow_down; the +5 second increase on later polls needs a clock/sleep helper (part 3/3).",
+      "steps": 3
+    },
+    {
+      "id": "extended-grants.device.token-request-grant-type",
+      "title": "Device token request requires a device_code",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC8628-3.4-token-request-grant-type"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.device.unknown-client",
+      "title": "Unknown or missing client_id is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8628-3.1-unknown-client-rejected"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "missing.status",
+          "expected": 400,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "missing.error",
+          "expected": "invalid_request",
+          "actual": "invalid_client",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-DEVICE-UNKNOWN-CLIENT. Draft: existing seed but status codes are SUT behaviour (RFC 6749 5.2) and unvalidated.",
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.exchange.actor-token-type",
+      "title": "actor_token_type must not be sent without actor_token",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8693-2.1-tx-actor-token-type"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "subject.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "subject.capture.subj",
+          "expected": "body.access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "actor-type-only",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable subj"
+        }
+      ],
+      "note": "Invariant INV-EXT-TX-ACTOR-TYPE. Draft: needs a seeded token-exchange client (part 3/3).",
+      "steps": 1,
+      "error": "unbound variable subj"
+    },
+    {
+      "id": "extended-grants.exchange.invalid-target",
+      "title": "An unacceptable target is rejected with invalid_target",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8693-2.2.2-tx-error-invalid-request",
+        "RFC8693-2.2.2-tx-invalid-target"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "subject.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "subject.capture.subj",
+          "expected": "body.access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "bad-target",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable subj"
+        }
+      ],
+      "note": "Invariant INV-EXT-TX-INVALID-TARGET. Draft: needs a seeded token-exchange client (part 3/3).",
+      "steps": 1,
+      "error": "unbound variable subj"
+    },
+    {
+      "id": "extended-grants.exchange.response-members",
+      "title": "A successful exchange returns issued_token_type and a differing scope",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8693-2.2.1-tx-response-members",
+        "RFC8693-2.2.1-tx-scope-when-differs"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "subject.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "subject.capture.subj",
+          "expected": "body.access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "exchange",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable subj"
+        }
+      ],
+      "note": "Invariant INV-EXT-TX-RESPONSE. Draft: needs a seeded token-exchange client (part 3/3).",
+      "steps": 1,
+      "error": "unbound variable subj"
+    },
+    {
+      "id": "extended-grants.exchange.subject-token-required",
+      "title": "Token exchange requires a subject_token",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8693-2.1-tx-grant-type",
+        "RFC8693-2.1-tx-subject-token-required"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "no-subject.error",
+          "expected": "invalid_request",
+          "actual": "unauthorized_client",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-TX-SUBJECT-REQUIRED. Draft: needs a seeded token-exchange client (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.exchange.validate-tokens",
+      "title": "An invalid subject token is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC8693-2.1-tx-validate-tokens"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "bad.error",
+          "expected": "invalid_request",
+          "actual": "unauthorized_client",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-TX-VALIDATE. Draft: needs a seeded token-exchange client (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.jar.alg-none-rejected",
+      "title": "A request object signed with alg none is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-10.5-jar-alg-none-rejected"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-JAR-NO-ALG-NONE. Draft: SUT must claim JAR support; static unsigned fixture; RFC 9101 allows redirect-based errors so the 400 is unvalidated.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.jar.claims",
+      "title": "A request object carries iss, aud and the authorization parameters",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-4-jar-claims"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable request_object"
+        }
+      ],
+      "note": "Invariant INV-EXT-JAR-CLAIMS. Draft: needs runner-side JWT signing for request objects and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable request_object"
+    },
+    {
+      "id": "extended-grants.jar.client-id-match",
+      "title": "A request object client_id differing from the outer client_id is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-6.3-jar-client-id-match"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "mismatch",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable request_object"
+        }
+      ],
+      "note": "Invariant INV-EXT-JAR-CLIENT-ID-MATCH. Draft: needs runner-side JWT signing for request objects and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable request_object"
+    },
+    {
+      "id": "extended-grants.jar.only-request-object-params",
+      "title": "Parameters outside the request object are ignored",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-6.3-jar-only-request-object-params"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable request_object"
+        }
+      ],
+      "note": "Invariant INV-EXT-JAR-OBJECT-WINS. Draft: needs runner-side JWT signing for request objects and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable request_object"
+    },
+    {
+      "id": "extended-grants.jar.require-signed",
+      "title": "A client requiring signed request objects rejects unsigned ones",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-10.5-jar-require-signed"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-JAR-REQUIRE-SIGNED. Draft: needs runner-side JWT signing for request objects and a seeded client JWK (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.jar.signature-verified",
+      "title": "A request object with a bad signature is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-6.2-jar-signature-verified",
+        "RFC9101-6.2-jar-bad-signature-error"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "bad-signature",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable request_object"
+        }
+      ],
+      "note": "Invariant INV-EXT-JAR-SIGNATURE. Draft: needs runner-side JWT signing for request objects and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable request_object"
+    },
+    {
+      "id": "extended-grants.jar.unsigned-allowed-by-policy",
+      "title": "Unsigned request objects are accepted only where policy allows",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9101-4-jar-unsigned-allowed-by-policy"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable request_object"
+        }
+      ],
+      "note": "Invariant INV-EXT-JAR-UNSIGNED-POLICY. Draft: needs runner-side JWT signing for request objects and a seeded client JWK (part 3/3).",
+      "steps": 0,
+      "error": "unbound variable request_object"
+    },
+    {
+      "id": "extended-grants.par.client-auth-required",
+      "title": "A confidential client that does not authenticate is rejected at PAR",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2-par-client-auth"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-PAR-CLIENT-AUTH. Draft: PAR endpoint presence is SUT dependent.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.par.created-response",
+      "title": "A valid pushed request returns 201 with a high-entropy request_uri",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2.2-par-created-response",
+        "RFC9126-2.2-par-request-uri-unguessable"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-PAR-CREATED. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3). Entropy is only checked as a minimum length.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.par.endpoint-form-post",
+      "title": "PAR endpoint accepts a form-urlencoded POST",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2-par-endpoint-https"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-PAR-ENDPOINT. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3). https is not assertable on a loopback issuer.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.par.invalid-request-rejected",
+      "title": "A pushed request missing response_type is rejected with an RFC 6749 error body",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2.1-par-invalid-request-rejected",
+        "RFC9126-2.3-par-error-format"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-PAR-INVALID-REQUEST. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.par.jwt-audience",
+      "title": "PAR accepts issuer, token or PAR endpoint as client-assertion audience",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2-par-jwt-audience"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "push",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable assertion_aud_par"
+        }
+      ],
+      "note": "Invariant INV-EXT-PAR-JWT-AUDIENCE. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3). Needs runner-side JWT signing for private_key_jwt.",
+      "steps": 0,
+      "error": "unbound variable assertion_aud_par"
+    },
+    {
+      "id": "extended-grants.par.metadata-endpoint",
+      "title": "Metadata advertises pushed_authorization_request_endpoint",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-5-par-metadata-endpoint"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-PAR-METADATA. Draft: metadata only; not yet validated against a SUT.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.par.request-uri-client-bound",
+      "title": "A request_uri pushed by one client is rejected when used by another",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2.2-par-request-uri-client-bound"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "use.status",
+          "expected": 400,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-PAR-CLIENT-BOUND. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3). client-enc is the intended counterpart.",
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.par.request-uri-expired",
+      "title": "An expired request_uri is rejected as invalid",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-4-par-expired-request-uri-rejected"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "expired-use.status",
+          "expected": 400,
+          "actual": 302,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-PAR-EXPIRED-REQUEST-URI. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3). Review follow-up (RFC 9126 section 4: an expired request_uri MUST be rejected). Needs SUT clock control or a short request_uri lifetime.",
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.par.request-uri-forbidden",
+      "title": "A pushed request containing request_uri is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9126-2.1-par-request-uri-forbidden"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "push.status",
+          "expected": 400,
+          "actual": 201,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "push.error",
+          "expected": "invalid_request",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-EXT-PAR-NO-REQUEST-URI. Draft: needs a PAR-capable SUT claim of extended-grants (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.par.request-uri-single-use",
+      "title": "A request_uri is rejected on second use",
+      "profile": "extended-grants",
+      "status": "stable",
+      "requirements": [
+        "RFC9126-2.2-par-request-uri-single-use"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-PAR-SINGLE-USE. RFC 9126 2.2: a request_uri is single-use. The first step must redeem the request_uri completely (a real authorization returning a code) so the second use is asserted against a request_uri the SUT actually consumed; a push-then-reuse without the first use only proves the value is unknown. response_type=code is also sent on the authorize query: RFC 9126 4 requires only client_id+request_uri, but both Rust and Python currently demand response_type (deviation recorded in extended-grants-gaps.md).",
+      "steps": 4
+    },
+    {
+      "id": "extended-grants.rar.introspection",
+      "title": "Introspection returns the token authorization_details",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9396-9.2-rar-introspection"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "token.capture.at",
+          "expected": "body.access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "introspect",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable at"
+        }
+      ],
+      "note": "Invariant INV-EXT-RAR-INTROSPECTION. Draft: needs an authorization_details-capable SUT and a seeded types policy (part 3/3).",
+      "steps": 1,
+      "error": "unbound variable at"
+    },
+    {
+      "id": "extended-grants.rar.metadata",
+      "title": "Metadata advertises authorization_details_types_supported",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9396-10-rar-metadata"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-EXT-RAR-METADATA. Draft: metadata only; not yet validated against a SUT.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.rar.token-request-and-response",
+      "title": "authorization_details are accepted at the token endpoint and returned",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9396-6-rar-token-request",
+        "RFC9396-7-rar-token-response"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-RAR-TOKEN. Draft: needs an authorization_details-capable SUT and a seeded types policy (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.rar.type-required",
+      "title": "An authorization_details entry without type is rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9396-2-rar-type-required"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "par.status",
+          "expected": 400,
+          "actual": 201,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "par.error",
+          "expected": "invalid_authorization_details",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-EXT-RAR-TYPE-REQUIRED. Draft: needs an authorization_details-capable SUT and a seeded types policy (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.rar.unknown-type-and-fields",
+      "title": "Unknown types and invalid fields are rejected",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC9396-5-rar-unknown-type-rejected",
+        "RFC9396-5-rar-invalid-fields-rejected"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "unknown-type.status",
+          "expected": 400,
+          "actual": 201,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "unknown-type.error",
+          "expected": "invalid_authorization_details",
+          "reason": "missing field"
+        },
+        {
+          "path": "bad-fields.status",
+          "expected": 400,
+          "actual": 201,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "bad-fields.error",
+          "expected": "invalid_authorization_details",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-EXT-RAR-VALIDATION. Draft: needs an authorization_details-capable SUT and a seeded types policy (part 3/3).",
+      "steps": 2
+    },
+    {
+      "id": "extended-grants.registration.delete",
+      "title": "Delete requires the registration token and returns 204",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7592-2.3-reg-delete-204",
+        "RFC7592-2.3-reg-delete-invalid-token"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 201,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "register.capture.cid",
+          "expected": "body.client_id",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "register.capture.rat",
+          "expected": "body.registration_access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "delete-bad-token.status",
+          "expected": 401,
+          "actual": 404,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "delete",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable rat"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-DELETE. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3).",
+      "steps": 2,
+      "error": "unbound variable rat"
+    },
+    {
+      "id": "extended-grants.registration.error-format",
+      "title": "An invalid registration returns an RFC 7591 error",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7591-3.2.2-reg-error-format"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 400,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "register.error",
+          "expected": "invalid_redirect_uri",
+          "actual": "access_denied",
+          "reason": "value differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-ERROR-FORMAT. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.registration.json-post",
+      "title": "The registration endpoint accepts a JSON POST",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7591-3-reg-endpoint-json-post",
+        "RFC7591-3-reg-endpoint-tls"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 201,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "register.capture.cid",
+          "expected": "body.client_id",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "register.capture.rat",
+          "expected": "body.registration_access_token",
+          "reason": "capture expression found no value"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-JSON-POST. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3). TLS not assertable on loopback.",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.registration.management-uri-and-token",
+      "title": "Registration returns a management URI and access token",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7592-3-reg-mgmt-uri-and-token"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 201,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-MGMT. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.registration.read",
+      "title": "A registered client is readable with its token and not with a wrong one",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7592-2.1-reg-read",
+        "RFC7592-2.1-reg-read-invalid-token"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 201,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "register.capture.cid",
+          "expected": "body.client_id",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "register.capture.rat",
+          "expected": "body.registration_access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "read",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable rat"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-READ. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3).",
+      "steps": 1,
+      "error": "unbound variable rat"
+    },
+    {
+      "id": "extended-grants.registration.response-members",
+      "title": "Registration response carries client_id, secret expiry and metadata",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7591-3.2.1-reg-response-client-id",
+        "RFC7591-3.2.1-reg-secret-expires-at",
+        "RFC7591-3.2.1-reg-returns-metadata"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 201,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "register.client_name",
+          "expected": "conformance-dyn",
+          "reason": "missing field"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-RESPONSE. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3).",
+      "steps": 1
+    },
+    {
+      "id": "extended-grants.registration.update",
+      "title": "An update replaces metadata and cannot overwrite client_secret",
+      "profile": "extended-grants",
+      "status": "draft",
+      "requirements": [
+        "RFC7592-2.2-reg-update-replaces",
+        "RFC7592-2.2-reg-update-secret-not-overwritable"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "register.status",
+          "expected": 201,
+          "actual": 403,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "register.capture.cid",
+          "expected": "body.client_id",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "register.capture.rat",
+          "expected": "body.registration_access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "update",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable rat"
+        }
+      ],
+      "note": "Invariant INV-EXT-REG-UPDATE-REPLACES. Draft: needs SUT registration endpoint enabled in conformance mode (part 3/3). Secret non-overwrite needs a follow-up authenticated read.",
+      "steps": 1,
+      "error": "unbound variable rat"
+    }
+  ]
+}

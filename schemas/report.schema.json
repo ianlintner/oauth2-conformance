@@ -22,13 +22,20 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "status", "outcome"],
+        "required": ["id", "status", "outcome", "profile"],
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "title": { "type": "string" },
-          "profile": { "type": "string" },
+          "profile": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The profile this scenario was selected under. The runner always emits it (runner.ts labels each result with `options.profile ?? scenario.profile`), so every producer artifact carries it; requiring it prevents a report whose single failure has no profile from being silently attributed to no claim."
+          },
           "status": { "enum": ["draft", "stable", "reference-deviation", "retired"] },
           "outcome": { "enum": ["pass", "fail", "deferred"] },
+          "requirements": { "type": "array", "items": { "type": "string" } },
+          "steps": { "type": "integer", "minimum": 0 },
+          "error": { "type": "string" },
           "diffs": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
           "note": { "type": "string" }
         }

@@ -6,6 +6,7 @@
  *   validate  load every data file, proving schemas and cross-references agree
  *   coverage  print the requirement/scenario coverage matrix
  *   status    generate (or --check) docs/STATUS.md from the checked-out contract
+ *   refresh-ports  refresh docs/ports and docs/reports from a local --from dir
  *
  * Ported from typescript-oauth2-server `src/conformance/cli.ts` (@d1999bf).
  */
@@ -31,6 +32,8 @@ import { startLogoutReceiver } from './logout-receiver.js';
 import { startMockIdp, type MockIdp } from './mock-idp.js';
 import { readLogoutToken, frontchannelCapture } from './logout-helpers.js';
 import { validateRepository } from './schema-validate.js';
+import { readReport, reportFilesUnder } from './report-input.js';
+import { refreshPorts } from './refresh-ports.js';
 import { parseContractRef } from './manifest.js';
 import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, type PortManifest, type PortReport } from './status-report.js';
 
@@ -79,6 +82,7 @@ export function usage(): string {
     '  validate-schemas  [--root DIR]   JSON Schema 2020-12 check of every data file',
     '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--min PERCENT] [--json]',
     '  status    [--root DIR] [--ports DIR] [--reports DIR] [--out FILE] [--check]   write (or --check) docs/STATUS.md',
+    '  refresh-ports --from DIR [--root DIR]   refresh port snapshots and committed reports from local artifacts',
     '',
     'Exit codes: 0 success, 1 conformance/validation failure, 2 usage error.',
   ].join('\n');
@@ -164,10 +168,26 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
     }
   }
   const reports: PortReport[] = [];
-  if (flags.reports !== undefined) {
-    for (const file of await filesIn(path.resolve(stringFlag(flags, 'reports')), /\.json$/)) {
-      reports.push(await readReport(file));
+  const committed = path.resolve(root, 'docs', 'reports');
+  const reportsDir = path.resolve(stringFlag(flags, 'reports', committed));
+  try {
+    for (const file of await reportFilesUnder(reportsDir)) {
+      const record = await readReport(file, path.join(root, 'schemas'));
+      const segments = path.relative(reportsDir, file).split(path.sep);
+      // An external, flat --reports directory has no implementation folder.
+      // computePortStatus still requires both the declared identity and pin.
+      const flat = reportsDir !== committed && segments.length === 1;
+      if (!flat && segments.length !== 2) {
+        throw new Error(`INVALID ${file}: expected reports layout <reports-dir>/<implementation>/<report>.json`);
+      }
+      if (!flat && segments[0] !== record.implementation) {
+        throw new Error(`INVALID ${file}: declares implementation ${JSON.stringify(record.implementation)} but is filed under ${segments[0]}`);
+      }
+      reports.push(record);
     }
+  } catch (cause) {
+    console.error(cause instanceof Error ? cause.message : 'invalid report input');
+    return 1;
   }
   manifests.sort((a, b) => a.implementation.localeCompare(b.implementation));
   const markdown = renderStatus(
@@ -193,6 +213,14 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
   await mkdir(path.dirname(out), { recursive: true });
   await writeFile(out, markdown, 'utf8');
   console.log(`status: wrote ${path.relative(process.cwd(), out)}`);
+  return 0;
+}
+
+/** Refresh checked-in port snapshots/reports from a local artifact directory. */
+async function commandRefreshPorts(flags: Record<string, string | boolean>): Promise<number> {
+  const result = await refreshPorts({ from: stringFlag(flags, 'from'), root: rootFlag(flags, 'root') });
+  console.log(`refreshed: ${result.updated.length > 0 ? result.updated.join(', ') : 'none'}`);
+  for (const repo of result.missing) console.log(`missing: ${repo}`);
   return 0;
 }
 
@@ -296,6 +324,8 @@ export async function main(argv: string[]): Promise<number> {
       return commandCoverage(flags);
     case 'status':
       return commandStatus(flags);
+    case 'refresh-ports':
+      return commandRefreshPorts(flags);
     case 'help':
     case '--help':
     case '-h':
@@ -307,9 +337,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-export async function readReport(file: string): Promise<RunReport> {
-  return JSON.parse(await readFile(file, 'utf8')) as RunReport;
-}
+export { readReport };
 
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (invokedDirectly) {

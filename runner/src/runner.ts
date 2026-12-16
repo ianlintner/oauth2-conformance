@@ -17,6 +17,7 @@
 import { compareResponse, captureValue, type Diff } from './compare.js';
 import { formEntries, interpolate, type Scenario, type ScenarioStep } from './scenario.js';
 import { encodeForm, resolveUrl, sendRequest, type TransportOptions } from './http.js';
+import { StepFailure } from './step-failure.js';
 import { decodeJwtSegments } from './jwt.js';
 import { scenarioInProfile } from './profile.js';
 
@@ -164,7 +165,10 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
           const capturedFromHttp = step.use === undefined && step.assert === undefined;
         if (step.use !== undefined) {
           const helper = options.helpers?.[step.use];
-          if (helper === undefined) throw new Error(`unknown step helper: ${step.use}`);
+          if (helper === undefined) {
+            error = `unknown step helper: ${step.use}`;
+            throw new Error(error);
+          }
           actual = await helper({
             send: (request) =>
               sendRequest(
@@ -296,7 +300,9 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
           );
         }
       } catch (cause) {
-        error = cause instanceof Error ? cause.message : String(cause);
+        // Exceptions can carry URLs, request bodies or response snippets. Only
+        // emit categories we construct ourselves, never an exception message.
+        error ??= StepFailure.diagnostic(cause);
         diffs.push({ path: step.id, expected: '<step completes>', actual: undefined, reason: `step threw: ${error}` });
         break stepsLoop;
       }

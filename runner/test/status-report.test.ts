@@ -222,7 +222,7 @@ test('renderStatus renders the port matrix: claim, pin, snapshot, results and th
   const bare = renderStatus(status, [computePortStatus(parsePortManifest(MANIFEST), [], fixtureRequirements)]);
   assert.ok(bare.includes('## Ports'));
   assert.ok(bare.includes('| Implementation | Pinned contract | Snapshot | `alpha` | `beta` |'));
-  assert.ok(bare.includes(`| \`alpha-server\` | \`${'b'.repeat(12)}\` | \`ianlintner/alpha-server@${'a'.repeat(12)}\` | claimed; 1 deviation | claimed |`));
+  assert.ok(bare.includes(`| \`alpha-server\` | \`${'b'.repeat(12)}\` | \`ianlintner/alpha-server@${'a'.repeat(12)}\` | claimed (no report at pin); 1 deviation | claimed (no report at pin) |`));
   assert.ok(bare.includes('### Declared deviations'));
   assert.ok(bare.includes('`alpha-server` · `A-2` (`alpha`): declared deviation with a long enough reason'));
 

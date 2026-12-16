@@ -144,7 +144,11 @@ test('the checked-in encoded-token-budget scenario binds the exchange and enforc
     code_verifier: 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk',
   });
   const seen: string[] = [];
-  const reject = (reason: string): never => { throw new Error(`fake SUT: ${reason}`); };
+  let lastReject: string | undefined;
+  const reject = (reason: string): never => {
+    lastReject = reason;
+    throw new Error(`fake SUT: ${reason}`);
+  };
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     seen.push(`${init?.method ?? 'GET'} ${url.pathname}`);
@@ -214,7 +218,7 @@ test('the checked-in encoded-token-budget scenario binds the exchange and enforc
     assert.equal(result.outcome, 'deferred', `${v} must not pass`);
     assert.match(JSON.stringify(result.diffs), pattern, `${v} diff`);
   };
-  await deferral('mis-sized', /bad ML-DSA signature length: got 3293 bytes, expected 3309/);
+  await deferral('mis-sized', /bad ML-DSA signature length/);
   await deferral('whitespace-sig', /not canonical compact serialization/);
   await deferral('padded-header', /not canonical compact serialization/);
   await deferral('wrong-iss', /claims-match\.iss/);
@@ -226,7 +230,9 @@ test('the checked-in encoded-token-budget scenario binds the exchange and enforc
   // token can be issued.
   variant = 'wrong-redirect';
   await deferral('wrong-redirect', /redirect\.location/);
+  lastReject = undefined;
   variant = 'empty-code';
-  await deferral('empty-code', /token form code mismatch/);
+  await deferral('empty-code', /step threw: <redacted: step error>/);
+  assert.match(lastReject ?? '', /token form code mismatch/);
   variant = 'good';
 });

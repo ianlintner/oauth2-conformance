@@ -16,6 +16,7 @@ import type { ActualResponse } from './compare.js';
 import { base64urlDecode, decodeBase64urlStrict } from './jwt.js';
 import type { HelperContext } from './runner.js';
 import { interpolate } from './scenario.js';
+import { StepFailure } from './step-failure.js';
 
 const DEFAULT_ALGS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512', 'EdDSA', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'];
 const DEFAULT_TYP = 'token-introspection+jwt';
@@ -132,7 +133,7 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   // for RFC 9964 Table 1: a 4412-char ML-DSA-65 signature must be exactly
   // 4412 characters on the ORIGINAL token, not after normalization.
   if (token !== token.trim() || /[^A-Za-z0-9._-]/.test(token)) {
-    fail('token is not canonical compact serialization (whitespace, padding or non-base64url characters are not accepted)');
+    throw new StepFailure('verifyJwsNotCanonical');
   }
   const parts = token.split('.');
   if (parts.length !== 3) fail(`token is not a compact JWS (expected 3 segments, got ${parts.length})`);
@@ -180,7 +181,7 @@ export async function verifyJws(context: HelperContext): Promise<ActualResponse>
   // RFC 9964 §7.3: an ML-DSA signature is exactly the Table 1 length; a
   // truncated (or otherwise mis-sized) signature is rejected before verify.
   if (spec.akp !== undefined && signature.length !== spec.akp.sigBytes) {
-    fail(`signature verification failed (bad ML-DSA signature length: got ${signature.length} bytes, expected ${spec.akp.sigBytes})`);
+    throw new StepFailure('verifyJwsBadMlDsaLength');
   }
   // The encoded token budget is observable on the original segment: canonical
   // base64url of the Table 1 byte length has a fixed character count (3309 ->

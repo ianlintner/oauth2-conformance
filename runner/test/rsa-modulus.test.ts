@@ -109,15 +109,15 @@ test('$hasKeyType failure reports key types/counts and never raw JWK bytes', () 
   const diffs = compareResponse(expect, jwksResponse(keys));
   assert.equal(diffs.length, 1);
   assert.match(diffs[0]!.reason, /no JWK with kty AKP/);
-  // The summary must name the key types and counts, not echo key material.
-  assert.equal(diffs[0]!.actual, 'EC x1, RSA x1');
+  // The observation must name recognized key types only, never raw JWK bytes or arbitrary strings.
+  assert.deepEqual(diffs[0]!.actual, ['RSA', 'EC']);
   const serialized = JSON.stringify(diffs[0]);
   assert.ok(!serialized.includes('PRIVATE-SENTINEL'));
   assert.ok(!serialized.includes('AAAASEED'));
   assert.ok(!serialized.includes('BBBBSEED'));
 });
 
-test('$hasKeyType summarizes a malformed non-string kty with a placeholder instead of throwing', () => {
+test('$hasKeyType omits malformed non-string kty without throwing', () => {
   const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
   const keys = [
     { kty: 'RSA', n: 'AAAA', e: 'AQAB' },
@@ -126,7 +126,7 @@ test('$hasKeyType summarizes a malformed non-string kty with a placeholder inste
   const diffs = compareResponse(expect, jwksResponse(keys));
   assert.equal(diffs.length, 1);
   assert.match(diffs[0]!.reason, /no JWK with kty AKP/);
-  // The failing summary must name a placeholder, not throw on String({toString:null}).
-  assert.match(diffs[0]!.actual as string, /non-string kty/);
+  // The failing summary must only list recognized key types, not throw on String({toString:null}).
+  assert.deepEqual(diffs[0]!.actual, ['RSA']);
   assert.doesNotThrow(() => JSON.stringify(diffs[0]));
 });

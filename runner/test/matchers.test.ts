@@ -15,7 +15,7 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { captureValue, compareResponse, type ActualResponse } from '../src/compare.js';
+import { captureValue, compareResponse, ABSENT_REDACTED, type ActualResponse } from '../src/compare.js';
 import { isHasKeyTypeMatcher } from '../src/matchers.js';
 
 const runnerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -153,6 +153,18 @@ test('$absent matcher passes when the member is absent, fails when present', () 
   assert.equal(diffs[0]!.path, 'refresh_token');
 });
 
+test('$absent diff redacts the present value so a secret never reaches a committed report', () => {
+  const expect = { status: 200, json: { client_secret: { $absent: true }, d: { $absent: true } } } as never;
+  const diffs = compareResponse(expect, response(200, { client_secret: 'hunter2-token', d: 'private-key-material' }));
+  assert.equal(diffs.length, 2);
+  for (const diff of diffs) {
+    assert.notEqual(diff.actual, 'hunter2-token');
+    assert.notEqual(diff.actual, 'private-key-material');
+  }
+  // The redacted marker states that a forbidden member was present, without the value.
+  assert.ok(diffs.every((diff) => diff.actual === ABSENT_REDACTED));
+});
+
 test('expect.json interpolates {{var}} string leaves against the capture scope', () => {
   const scope = new Map<string, string>([['iss', 'https://sut.example']]);
   const expect = { status: 200, json: { issuer: '{{iss}}' } } as never;
@@ -217,8 +229,9 @@ test('$gtCapture failure diff states the > operator, not <', () => {
   const expect = { status: 200, json: { ordering: { $gtCapture: ['exp', 'iat'] } } } as never;
   const diffs = compareResponse(expect, response(200, { ordering: true }), scope);
   assert.equal(diffs.length, 1);
-  assert.equal(diffs[0]?.expected, '$gtCapture exp > iat');
-  assert.match(diffs[0]?.reason ?? '', /100 is not > 200/);
+  assert.equal(diffs[0]?.expected, '$gtCapture');
+  assert.match(diffs[0]?.reason ?? '', /is not >/);
+  assert.doesNotMatch(JSON.stringify(diffs), /100|200/);
 });
 
 test('$ltCapture failure diff states the < operator', () => {
@@ -226,7 +239,9 @@ test('$ltCapture failure diff states the < operator', () => {
   const expect = { status: 200, json: { ordering: { $ltCapture: ['iat', 'exp'] } } } as never;
   const diffs = compareResponse(expect, response(200, { ordering: true }), scope);
   assert.equal(diffs.length, 1);
-  assert.equal(diffs[0]?.expected, '$ltCapture iat < exp');
+  assert.equal(diffs[0]?.expected, '$ltCapture');
+  assert.match(diffs[0]?.reason ?? '', /is not </);
+  assert.doesNotMatch(JSON.stringify(diffs), /100|200/);
 });
 
 test('matchers work end-to-end through the CLI against a mock SUT', async () => {

@@ -1,0 +1,455 @@
+{
+  "contract": "c10e6d15c9d3f5fd666d847365a3d97c7cb0c463",
+  "implementation": "python-oauth2-server",
+  "profile": "operations",
+  "startedAt": "2026-12-14T05:45:28.371Z",
+  "finishedAt": "2026-12-14T05:45:28.776Z",
+  "executed": 27,
+  "passed": 17,
+  "failed": 0,
+  "deferred": 10,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "operations.persistence.code-single-use-across-replicas",
+      "title": "An authorization code redeemed on one instance is rejected on another sharing the store",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.1-code-single-use-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "exchange-on-a",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-CODE-REPLICAS (OPS-5.1 MUST; RFC 6749 4.1.2).\nDraft: contract section 7.5 requires the instances to share one durable\nstore. The Rust reference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:, so it cannot supply that capability.\nNot promoted: a 400 from an isolated instance would only prove the code is\nunknown there, not that it was already consumed. Harness:\nexamples/sut-config.multi-instance.yaml; see reference/persistence-harness.md.\n",
+      "steps": 1,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.persistence.code-used-survives-restart",
+      "title": "A code consumed before a restart is still single-use afterwards",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.1-code-used-survives-restart"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "restart",
+          "expected": "<step completes>",
+          "reason": "step threw: sut-restart: no restart command configured (pass --sut-config with a restart.command)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-CODE-RESTART (OPS-5.1 MUST; RFC 6749 4.1.2).\nDraft: contract section 7.4 requires state to survive the restart of the\nsame process on the same base URL. The Rust reference at origin/main\nfail-closes conformance mode unless OAUTH2_DATABASE_URL=sqlite::memory:, so\nno consumed code survives a restart. Not promoted: a 400 after restart would\nonly prove the code was never persisted. Harness:\nexamples/sut-config.multi-instance.yaml; see reference/persistence-harness.md.\n",
+      "steps": 2,
+      "error": "sut-restart: no restart command configured (pass --sut-config with a restart.command)"
+    },
+    {
+      "id": "operations.persistence.device-code-single-use-across-replicas",
+      "title": "An approved device code redeemed on one instance is rejected on another",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.5-device-code-single-use-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "device-on-a",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-DEVICE-REPLICAS (OPS-5.5 MAY; RFC 8628 3.4/3.5).\nDraft: contract section 7.5 requires one shared durable store; the Rust\nreference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:. Not promoted: a 400 from an instance\nwith an isolated store would only prove the device code is unknown there,\nnot that it was already redeemed. Harness:\nexamples/sut-config.multi-instance.yaml; see reference/persistence-harness.md.\n",
+      "steps": 0,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.persistence.dpop-replay-across-replicas",
+      "title": "A DPoP proof replayed with the same jti on another instance is rejected",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.4-dpop-replay-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token-control-on-b",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-DPOP-REPLAY-REPLICAS (OPS-5.4 SHOULD; RFC 9449\n11.1). Draft: contract section 7.5 requires a shared replay store; the Rust\nreference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:. Both proofs use the same signing key\nand the same jti, but each carries the htu of the instance it is sent to,\nso an htu mismatch cannot masquerade as replay detection. A control token\nrequest on b uses a fresh key and jti and must succeed: without it, any 400\non b could be an unrelated binding failure. Not promoted: isolated in-memory\nstores cannot share the replay record. Harness:\nexamples/sut-config.multi-instance.yaml; see reference/persistence-harness.md.\n",
+      "steps": 2,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.persistence.dpop-replay-survives-restart",
+      "title": "A DPoP proof consumed before a restart is still rejected afterwards",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.4-dpop-replay-survives-restart"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token-before-restart.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "token-before-restart.token_type",
+          "expected": "DPoP",
+          "reason": "missing field"
+        },
+        {
+          "path": "token-before-restart.access_token",
+          "reason": "missing field"
+        },
+        {
+          "path": "token-before-restart.capture.at",
+          "expected": "body.access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "restart",
+          "expected": "<step completes>",
+          "reason": "step threw: sut-restart: no restart command configured (pass --sut-config with a restart.command)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-DPOP-REPLAY-RESTART (OPS-5.4 SHOULD; RFC 9449\n11.1). Draft: contract section 7.4 requires the replay record to survive a\nrestart of the same process on the same base URL. The Rust reference at\norigin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:, so its replay record is gone after a\nrestart. Not promoted: a replay rejection caused by a fresh, empty store\nwould not prove persistence. Harness: examples/sut-config.multi-instance.yaml;\nsee reference/persistence-harness.md.\n",
+      "steps": 2,
+      "error": "sut-restart: no restart command configured (pass --sut-config with a restart.command)"
+    },
+    {
+      "id": "operations.persistence.par-request-uri-single-use-across-replicas",
+      "title": "A PAR request_uri consumed on one instance is rejected on another",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.5-par-request-uri-single-use-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "push",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-PAR-REPLICAS (OPS-5.5 SHOULD; RFC 9126 2.2).\nDraft: contract section 7.5 requires one shared durable store; the Rust\nreference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:. The first use is a complete\nauthorization on instance a (so the second use is asserted against a\nconsumed request_uri, not an unknown one); the second use goes to instance b\nwith the same request_uri and no session, as in the stable single-instance\nPAR scenario, where the server checks the request_uri before binding a\nsession. Not promoted: isolated in-memory stores cannot share the consumed\nrecord. Harness: examples/sut-config.multi-instance.yaml; see\nreference/persistence-harness.md.\n",
+      "steps": 0,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.persistence.refresh-reuse-revokes-family-across-replicas",
+      "title": "Reuse of a rotated refresh token on one instance revokes the family on another",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.2-refresh-reuse-revokes-family-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "exchange-on-a",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-REFRESH-FAMILY (OPS-5.2 SHOULD; RFC 9700 4.14.2).\nDraft: contract section 7.5 requires one shared durable store; the Rust\nreference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:. Not promoted: isolated in-memory stores\ncannot demonstrate that a reuse detected on instance a revokes the family\non instance b. Harness: examples/sut-config.multi-instance.yaml; see\nreference/persistence-harness.md.\n",
+      "steps": 1,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.persistence.refresh-rotation-across-replicas",
+      "title": "A rotated refresh token is usable on another instance sharing the store",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.2-refresh-rotation-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "exchange-on-a",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-REFRESH-ROTATION (OPS-5.2 SHOULD). Draft: contract\nsection 7.5 requires one shared durable store across the instances; the Rust\nreference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:. Not promoted: success/failure against\nisolated in-memory stores would say nothing about rotation across replicas.\nHarness: examples/sut-config.multi-instance.yaml; see\nreference/persistence-harness.md.\n",
+      "steps": 1,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.persistence.revocation-across-replicas",
+      "title": "Revocation on one instance is visible to introspection and resource requests on another",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-5.3-revocation-across-replicas"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "exchange-on-a",
+          "expected": "<step completes>",
+          "reason": "step threw: request-on-instance: no instances configured (pass --sut-config with instances)"
+        }
+      ],
+      "note": "Invariant INV-OPS-PERSIST-REVOCATION (OPS-5.3 MUST; RFC 7009 2.1, RFC 7662).\nDraft: contract section 7.5 requires one shared durable store; the Rust\nreference at origin/main fail-closes conformance mode unless\nOAUTH2_DATABASE_URL=sqlite::memory:. Not promoted: an inactive token on an\nisolated instance would only prove the token is unknown, not revoked.\nHarness: examples/sut-config.multi-instance.yaml; see\nreference/persistence-harness.md.\n",
+      "steps": 1,
+      "error": "request-on-instance: no instances configured (pass --sut-config with instances)"
+    },
+    {
+      "id": "operations.runtime.events-health-endpoint",
+      "title": "Event ingest health reports whether the ingest path is available",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.4-event-ingest-health-endpoint"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-EVENTS-HEALTH-REPORTS-AVAILABILITY. MAY-level clause: the\nendpoint must report enabled/disabled and plugin state, not necessarily an\nenabled ingest path. Both shapes are accepted by the inline schema.\n",
+      "steps": 1
+    },
+    {
+      "id": "operations.runtime.health-200-no-auth",
+      "title": "Liveness answers 200 with a service status and requires no credentials",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.1-health-200-no-auth"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-HEALTH-UNAUTHENTICATED. No Authorization header is sent.\n§3.1 requires only a status body identifying the service, so `status` and\n`service` are checked as nonempty strings; their exact values are an\nimplementation choice and are deliberately not asserted here.\n",
+      "steps": 1
+    },
+    {
+      "id": "operations.runtime.metrics-duration-histogram",
+      "title": "A request duration histogram observes requests with a finite and an +Inf bucket",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.3-metrics-duration-histogram"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-METRICS-DURATION-HISTOGRAM. The histogram sample count\ngrows across a liveness request and the +Inf bucket is present, proving the\nobservation was recorded rather than merely declared by a HELP line. §3.3\ndoes not fix family names, so the harness `--sut-config metrics` map supplies\nthem. `le=\"+Inf\"` is a Prometheus exposition convention, not a port-specific\nname. Growth is evidence that requests were observed, not attribution to the\nprobe alone: the /metrics scrapes are themselves requests.\n",
+      "steps": 7
+    },
+    {
+      "id": "operations.runtime.metrics-failed-authentications-counter",
+      "title": "Rejected client authentication increments the dedicated failure counter",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.3-metrics-failed-authentications-counter"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-METRICS-FAILED-AUTH-COUNTER. §3.3 requires failed\nauthentications to increment a dedicated counter. This scenario exercises\nthree of the failure kinds named in the requirement: unknown client and bad\nclient secret (invalid_client) plus bad refresh token (invalid_grant). The\npassword-grant kinds (bad password, unknown user) are not asserted here: the\nseed has no resource-owner password credential and the profile does not\nrequire that grant. Error codes, not just a non-200 status, pin the failure\nsemantics; the scenario schema accepts either one status or a deny-list.\nThe counter family name comes from the harness `--sut-config metrics` map,\nnot from the contract; no SUT interface change is involved.\n",
+      "steps": 8
+    },
+    {
+      "id": "operations.runtime.metrics-prometheus-text-format",
+      "title": "Metrics expose Prometheus text exposition with annotated, parseable samples",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.3-metrics-prometheus-text-format"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-METRICS-PROMETHEUS-TEXT. §3.3 requires text/plain;\nversion=0.0.4. The captured body is parsed by the runner-only\nprometheus-sample helper; no SUT interface change is involved. Family names\nare supplied by the harness `--sut-config metrics` map: §3.3 defines the\nbehaviour, not the exported names, so scenario variables keep this check\nportable across ports.\n",
+      "steps": 3
+    },
+    {
+      "id": "operations.runtime.metrics-request-counter-status-class",
+      "title": "The status-class request counter increases when a request completes",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.3-metrics-request-counter-status-class"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-METRICS-STATUS-CLASS-COUNTER. Read the 2xx series before\nand after a liveness request; the raw text is captured from /metrics and the\nprometheus-sample helper selects the configured status-class sample. §3.3\ndefines the counter behaviour but not the family or label names, so those\ncome from the harness `--sut-config metrics` map: this check stays portable\nacross ports. Growth is evidence that at least one 2xx request occurred in\nthe interval; it cannot attribute the increment to the probe alone because\nthe two /metrics scrapes are themselves 2xx requests.\n",
+      "steps": 6
+    },
+    {
+      "id": "operations.runtime.ready-200-database-ok",
+      "title": "Readiness answers 200 with status ready and a passing database check",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.2-ready-200-database-ok"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-READY-DB-CHECK. §3.2 requires the exact\n{\"status\":\"ready\",\"checks\":{\"database\":\"ok\"}} shape when storage is healthy.\n",
+      "steps": 1
+    },
+    {
+      "id": "operations.runtime.ready-503-when-storage-unhealthy",
+      "title": "Readiness answers 503 while the SUT storage health check is failing",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-3.2-ready-503-when-storage-unhealthy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-READY-503-STORAGE-UNHEALTHY. Draft: requires a SUT that\nadvertises `storage-fault` and implements POST /conformance/storage-fault\n(contract 7.9). The fault is injected in the SUT, and `/ready` must observe\nit: the runner never fabricates readiness. No Capability/seed field exists\nyet, so this scenario defers on SUTs without the capability. The fault is\ndisabled in the last step so later scenarios see a healthy store.\n",
+      "steps": 4
+    },
+    {
+      "id": "operations.runtime.ready-conformance-detail-no-secrets",
+      "title": "The readiness conformance object carries identifiers and counts only",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.2-ready-conformance-detail-no-secrets"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-CONFORMANCE-DETAIL-NO-SECRETS. MUST NOT: the inline schema\ncloses the conformance object to exactly the documented fields and requires\nsigning_key_ids to be short identifiers, not key material. `additionalProperties:\nfalse` is deliberately stricter than the prose \"counts and identifiers only\":\na harmless extra identifier would fail this check. That is intentional for a\nMUST NOT assertion that has to fail closed on leaked material.\n",
+      "steps": 1
+    },
+    {
+      "id": "operations.runtime.ready-conformance-detail",
+      "title": "Conformance-mode readiness reports seed state and signing key identifiers",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-3.2-ready-conformance-detail"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-CONFORMANCE-READY-DETAIL. MAY-level clause: asserted when\nthe SUT runs in conformance mode (contract/sut-interface.md §1), where the\nRust reference adds the conformance object to /ready.\n",
+      "steps": 1
+    },
+    {
+      "id": "operations.social-login.callback-provider-mismatch-invalid-request",
+      "title": "A callback for a different provider than the session's is rejected with invalid_request",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-4.3-callback-provider-mismatch-invalid-request"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-CALLBACK-PROVIDER-BOUND. Harness precondition\n(`reference/social-login-harness.md`): `google` is configured. Login starts with google;\nthe callback replays the session cookie and the issued state (so the state\ncheck passes) but names `github`, another supported provider, in the path.\nThe dummy `code` is never exchanged: the provider check precedes it.\n",
+      "steps": 2
+    },
+    {
+      "id": "operations.social-login.callback-state-mismatch-access-denied",
+      "title": "A callback whose state differs from the session state is rejected with access_denied",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-4.2-callback-state-mismatch-access-denied"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-CALLBACK-STATE-BOUND (RFC 6749 section 10.12).\nHarness precondition (`reference/social-login-harness.md`): `google` is configured. The\ncallback replays the login session cookie with a state that is not the one\nthe server issued; the provider segment matches the session, so only the\nstate differs. The dummy `code` is never exchanged.\n",
+      "steps": 2
+    },
+    {
+      "id": "operations.social-login.callback-state-missing-access-denied",
+      "title": "A callback without state is rejected with access_denied",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-4.2-callback-state-missing-access-denied"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-CALLBACK-STATE-REQUIRED (RFC 6749 section 10.12).\nHarness precondition (`reference/social-login-harness.md`): `google` is configured. The\nlogin step establishes a real session with an expected state; the callback\nreplays that session cookie (captured with `cookie.first`) but omits\n`state`, so the rejection is the state check rather than a missing session.\nThe dummy `code` is never exchanged: the state check precedes any provider\ncall.\n",
+      "steps": 2
+    },
+    {
+      "id": "operations.social-login.callback-success-with-mock-idp",
+      "title": "A social-login callback completes a code exchange against the runner-owned mock IdP",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-4.1-provider-base-url-configurable"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-PROVIDER-BASE-URL-CONFIGURED. Draft: needs a SUT\nthat advertises `provider-base-url-configurable` and points its provider\nauthorize/token/userinfo endpoints at the runner-owned mock IdP (contract\n7.10). The Rust reference hard-codes provider URLs, so this scenario defers\nthere. No live provider is contacted and no real credential is used: the\ncode, token and userinfo are synthetic. A successful callback must not be\nrejected with state/provider errors and must land on the server's default\npost-login destination with a usable session cookie.\n",
+      "steps": 3
+    },
+    {
+      "id": "operations.social-login.callback-unsupported-provider-invalid-request",
+      "title": "A callback for an unsupported provider is rejected with invalid_request",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-4.3-callback-unsupported-provider-invalid-request"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-CALLBACK-UNSUPPORTED-PROVIDER. Harness precondition\n(`reference/social-login-harness.md`): `google` is configured. The callback replays the\nlogin session cookie and issued state, so the state check passes, and names\na provider the server does not implement. Black-box limit: a session can\nonly be bound to a provider whose login the server supports, so an\nunsupported callback provider always also differs from the session's\nprovider. The Rust reference rejects it at the provider-binding check\n(before its unsupported-provider match arm); both paths answer\ninvalid_request, which is what the clause requires. The dummy `code` is\nnever exchanged.\n",
+      "steps": 2
+    },
+    {
+      "id": "operations.social-login.login-redirect-state",
+      "title": "Login initiation redirects to the provider with a session-bound state",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-4.2-login-redirect-state"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-LOGIN-STATE. Harness precondition (`reference/social-login-harness.md`): `google` is configured with placeholder credentials. The 302\nis observed, not followed (the runner never follows redirects), so no\nidentity provider is contacted. The provider host is deliberately not\nasserted: provider base URLs are a SHOULD (OPS-4.1-provider-base-url-configurable)\nthat the Rust reference does not yet implement. The step asserts that the\nLocation carries a nonempty `state` and that the response sets the session\ncookie in which the server records the expected state. The callback\nscenarios in this directory constrain that binding by replaying that cookie;\nnone shows a successful code exchange, so the binding is implied rather than\npositively proven (see `post-login-redirect-validated`, a draft).\n",
+      "steps": 2
+    },
+    {
+      "id": "operations.social-login.post-login-redirect-validated",
+      "title": "A successful social-login callback must not follow an unsafe post-login redirect",
+      "profile": "operations",
+      "status": "draft",
+      "requirements": [
+        "OPS-4.4-post-login-redirect-validated"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "login-google",
+          "expected": "<step completes>",
+          "reason": "step threw: unbound variable unsafe_return_to"
+        }
+      ],
+      "note": "Invariant INV-OPS-SOCIAL-POST-LOGIN-REDIRECT-VALIDATED. Draft: the runner now\nsupplies a real synthetic code through `mock-idp-authorize` (contract 7.10),\nso no external IdP is contacted. The remaining blocker is that no documented\nblack-box capability seeds an unsafe `return_to` target; `{{unsafe_return_to}}`\nis deliberately unbound so this scenario fails closed rather than passing\nvacuously with a safe default. Needs a SUT advertising\n`provider-base-url-configurable` plus a documented way to install the unsafe\ntarget before it can become stable. Do not promote by weakening a clause.\n",
+      "steps": 0,
+      "error": "unbound variable unsafe_return_to"
+    },
+    {
+      "id": "operations.social-login.provider-not-configured",
+      "title": "Login for a known provider without credentials is rejected with provider_not_configured",
+      "profile": "operations",
+      "status": "stable",
+      "requirements": [
+        "OPS-4.1-provider-not-configured"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-OPS-SOCIAL-PROVIDER-NOT-CONFIGURED. Harness precondition\n(`reference/social-login-harness.md`): the SUT knows `github` but runs with no github\ncredentials, while `google` is configured. The Rust reference ships every\nprovider disabled in application.conf and enables one only when both\nOAUTH2_<PROVIDER>_CLIENT_ID and OAUTH2_<PROVIDER>_CLIENT_SECRET are set, so\ngithub is deterministically unconfigured when only google credentials are\nsupplied. No identity provider is contacted.\n",
+      "steps": 1
+    }
+  ]
+}

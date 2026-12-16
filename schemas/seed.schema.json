@@ -5,7 +5,7 @@
   "description": "Test-mode-only state a system under test loads before a conformance run: clients, users, issuer and signing keys. Loaded via OAUTH2_CONFORMANCE_SEED=/path/seed.yaml.",
   "$defs": {
     "asymmetricSigningAlg": {
-      "description": "D-ALG-3 asymmetric JWS algs plus the C-PQ ML-DSA-44/65/87 values (AKP keys, RFC 9964 registers each as Optional); none and symmetric HS* are excluded.",
+      "description": "D-ALG-3 asymmetric JWS algs plus the C-PQ ML-DSA-44/65/87 values (AKP keys, RFC 9964 registers each as Optional); none and symmetric HS* are excluded. The ML-DSA-* values are additive surface reserved for the R-PQ release: no port under test may load a seed (or client field) carrying them yet, and a port that does not recognize them must fail closed and abort startup (contract section 5).",
       "enum": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87"]
     }
   },

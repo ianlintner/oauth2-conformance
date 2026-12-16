@@ -1,13 +1,25 @@
-# snapshot: ianlintner/python-oauth2-server@4482691b43ec6266ab4ca67b482a5cfb2387c9a6
+# snapshot: ianlintner/python-oauth2-server@fea47b70afa7fb8cc5383f738aec3e5a5c7db930
 # Conformance claim for this implementation, read by the language-neutral
 # `oauth2-conformance` runner contract
 # (https://github.com/ianlintner/oauth2-conformance).
 #
-# Pinned contract commit: 985fef7aca4835a7ab4fb92c94e8f979f7308189
-# (contract v0.5 sender-constrained part 3/3, on top of v0.4 extended-grants and
-# v0.3 oidc-basic; also pinned as CONFORMANCE_REF in the `conformance` job of .github/workflows/ci.yml; the
-# manifest schema has no field for a commit, so the two are kept in sync by
-# hand).
+# Pinned contract commit: c10e6d15c9d3f5fd666d847365a3d97c7cb0c463
+# (contract main after SUT interface v2 (PRs #24, #33, #37): seeded client jwks,
+# test-clock / dpop-nonce-mode / restart / multi-instance / mtls capability
+# advertisement and runner helpers, plus #36 (core.authorize.iss-form-urlencoded,
+# RFC 9207 2.1 raw-Location iss encoding) and #34 (token-lifecycle/hardening
+# security-review batch 1). Bumped to C-06 close commit c10e6d15 (PR #47), which
+# adds the `operations` profile (15 stable, 12 draft) and C-STAB promotions in
+# oidc-basic/sender-constrained. The `conformance` CI job starts a fresh SUT per
+# profile because the invalid-client limiter is process state. Also pinned as CONFORMANCE_REF in the
+# `conformance` job of .github/workflows/ci.yml; the manifest schema has no
+# field for a commit, so the two are kept in sync by hand).
+#
+# SUT interface v2 (this port): seed `jwks` + private_key_jwt, `test-clock` and
+# `dpop-nonce-mode` are implemented and advertised at
+# GET /conformance/capabilities (conformance mode only). `restart`,
+# `multi-instance` and `mtls` are NOT implemented and NOT advertised, so the
+# scenarios needing them stay draft/deferred here.
 #
 # Every profile listed under `profiles` MUST pass in the `conformance` CI job.
 #
@@ -30,8 +42,34 @@
 # owner-gated requirements remain deferred in the contract for all ports and are
 # known gaps, not deviations: RFC7662-4-expiry-checked and
 # RFC9700-2.2.2-public-refresh-rotated-or-bound.
+#
+# core (contract PR #21): the six scenarios promoted from reference-deviation to
+# stable — error-redirect-iss, response-type-unsupported, PKCE
+# plain-method-rejected/missing-challenge/method-without-challenge and
+# basic-auth-success — all pass against this port, so nothing to declare. The two
+# scenarios the contract still records as reference-deviation
+# (response-type-missing — this port answers unsupported_response_type instead of
+# invalid_request on the redirect — and dual-auth-rejected — this port accepts
+# credentials from both the Basic header and the body) are held back by the
+# contract itself, not by this manifest: a failing non-stable scenario is
+# reported as `deferred` by the runner and never gates here.
+#
+# operations (C-06, contract c10e6d1): the 15 `stable` scenarios are claimed and
+# pass (runtime health/readiness/metrics/events + social-login security). The 12
+# `draft` scenarios are deferred by the runner, not deviations: 9 persistence
+# scenarios need a shared durable store / restart / multi-instance (out of
+# cut, see epic R-06). `ready-503-when-storage-unhealthy` now passes via the
+# `storage-fault` SUT capability (R-06 ticket 2, POST
+# /conformance/storage-fault); `callback-success-with-mock-idp` passes via
+# `provider-base-url-configurable` (R-06 ticket 3, per-provider endpoint overrides
+# pointed at the runner-owned mock IdP in CI); only `post-login-redirect-validated`
+# needs a contract owner decision. The metrics scenarios read family names from
+# conformance/sut-config.operations.yaml (--sut-config in the CI loop). The
+# `docs/PHASE2-BACKLOG.md` "Accepted divergences" are deliberate Rust-vs-Python
+# differences; none is asserted by a claimed stable scenario at c10e6d1, so no
+# deviation is declared for them (see the PR body for the reconciliation).
 implementation: python-oauth2-server
-contract: 985fef7aca4835a7ab4fb92c94e8f979f7308189
-profiles: [core, token-lifecycle, oidc-basic, extended-grants, sender-constrained]
+contract: c10e6d15c9d3f5fd666d847365a3d97c7cb0c463
+profiles: [core, token-lifecycle, oidc-basic, extended-grants, sender-constrained, operations]
 endpoint: http://localhost:8080
 deviations: []

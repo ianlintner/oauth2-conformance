@@ -1,0 +1,75 @@
+# snapshot: ianlintner/typescript-oauth2-server@271fe4fa33e5b9bee7cc3bed67219898dbdcaa4b
+# This repository's implementation manifest for the shared oauth2-conformance
+# contract (github.com/ianlintner/oauth2-conformance).
+#
+# `contract` pins the exact contract revision CI checks out and runs against.
+# Before a tagged release exists this is a full 40-hex commit SHA on the
+# contract's main branch (ROADMAP.md flow step 2). Bumping it is a reviewed
+# change, not a drive-by edit. `profiles` lists the profiles this server
+# truthfully claims; `deviations` enumerates the known, declared protocol gaps
+# the contract runner still reports as stable failures so CI can enforce a
+# ratchet: an undeclared failure is a regression, and a deviation that stops
+# failing must be removed.
+implementation: ts-oauth2-server
+contract: 4b1a34f275d768922e83772377b510d567cb264b
+profiles: [core, token-lifecycle, oidc-basic, extended-grants, sender-constrained, operations]
+endpoint: http://localhost:8080
+# Deferred draft scenarios (persistence, contract-side — NOT deviations):
+#   operations.persistence.refresh-rotation-across-replicas
+#     Reason: the scenario's step "old-token-rejected-on-b" re-presents an
+#     already-consumed refresh token and expects a 400, but then expects the
+#     rotated successor ("rotated-token-accepted-on-b") to still be accepted.
+#     RFC 9700 §4.14.2 (and the Rust reference, origin/main) treat re-use of a
+#     consumed refresh token as replay and revoke the whole token family,
+#     including the rotated successor. The two expectations are mutually
+#     incompatible; the sibling scenario refresh-reuse-revokes-family-* encodes
+#     the correct family-revocation behavior. This is a draft-scenario defect
+#     for the contract owner, not an implementation deviation; the SUT and the
+#     Rust reference agree.
+#   operations.persistence.dpop-replay-across-replicas
+#   operations.persistence.dpop-replay-survives-restart
+#     Reason: these drafts pin the DPoP proof `htu` to the per-instance origin
+#     (http://127.0.0.1:18083 / :18085), but this SUT validates `htu` against
+#     the configured issuer (http://localhost:8080, fixed by the seed), so the
+#     proof's htu never matches and the positive control (a fresh key/jti token
+#     request) is rejected 400. The Rust reference resolves this with a separate
+#     per-instance public base URL (OAUTH2_SERVER_PUBLIC_BASE_URL) that drives
+#     the htu check independently of the issuer identifier. This SUT has no such
+#     surface yet; adding one is a medium-size parity change tracked as a
+#     follow-up, not a small draft-revealed bug. Not an implementation deviation:
+#     the drafts are `draft` and the SUT's issuer-based htu check is the
+#     established, CI-passing behaviour for the stable sender-constrained
+#     profile (whose scenarios pin htu to the issuer).
+# Owner-approved temporary deviations (Ian, 2026-12-10): the contract bump to
+# 4b1a34f promoted four RFC 8705 scenarios from draft to stable. TS has no
+# mTLS listener / proxy-cert ingress configured in the conformance harness and
+# no cnf.x5t#S256 cert-bound token issuance, so these four remain unmet.
+# Tracked as a future mTLS parity follow-up; remove each entry in the PR that
+# implements it (the ratchet requires a deviation that stops failing to go).
+deviations:
+  - requirement: RFC8705-3.1-cnf-x5t-binding
+    profile: sender-constrained
+    reason: >-
+      Owner-approved temporary deviation (Ian 2026-12-10): TS conformance
+      harness has no mTLS listener and does not issue cnf.x5t#S256
+      certificate-bound tokens; RFC 8705 mTLS parity is a future follow-up.
+  - requirement: RFC8705-3.3-discovery-cert-bound-tokens
+    profile: sender-constrained
+    reason: >-
+      Owner-approved temporary deviation (Ian 2026-12-10): TS metadata does
+      not advertise tls_client_certificate_bound_access_tokens because the
+      mTLS listener and RFC 8705 certificate-bound tokens are not implemented
+      in the conformance harness; tracked as a future mTLS parity follow-up.
+  - requirement: RFC8705-3-resource-cert-must-match
+    profile: sender-constrained
+    reason: >-
+      Owner-approved temporary deviation (Ian 2026-12-10): TS conformance
+      harness has no mTLS listener and cannot enforce presented-client-cert
+      matching on the resource; RFC 8705 mTLS parity is a future follow-up.
+  - requirement: RFC8705-2.1-tls-client-auth-subject-dn
+    profile: sender-constrained
+    reason: >-
+      Owner-approved temporary deviation (Ian 2026-12-10): TS conformance
+      harness has no mTLS listener and cannot authenticate clients by their
+      RFC 8705 tls_client_auth subject DN; tracked as a future mTLS parity
+      follow-up.

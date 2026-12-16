@@ -23,6 +23,7 @@
 import { interpolate } from './scenario.js';
 import { decodeBase64urlStrict } from './jwt.js';
 import { rsaModulusBits } from './matchers.js';
+import { StepFailure } from './step-failure.js';
 import type { HelperContext } from './runner.js';
 import type { ActualResponse } from './compare.js';
 
@@ -306,7 +307,7 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
       throw new Error('check-alg-jwks: with.require_pq_default must be boolean true');
     }
     if (context.sut?.pqDefault === undefined) {
-      throw new Error('check-alg-jwks: pq-default is not configured (set sutConfig.pqDefault)');
+      throw new StepFailure('pqDefaultUnconfigured');
     }
     // Provenance: pq-default must be proven against the SUT under test in THIS
     // run, never against a literal document or another issuer's capture.
@@ -345,7 +346,7 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
       throw new Error('check-alg-jwks: pq-default metadata issuer (or the SUT base URL) is not an absolute URL');
     }
     if (baseOrigin !== issuerOrigin || trimTrailingSlash(context.baseUrl) !== trimTrailingSlash(issuer)) {
-      throw new Error('check-alg-jwks: pq-default metadata issuer does not exactly match the SUT base URL (captured document is from a different SUT)');
+      throw new StepFailure('pqDefaultIssuerMismatch');
     }
     // Require the pq-default assertions: ML-DSA-65 is advertised and an AKP
     // ML-DSA-65 key is published before the generic checks run, so a server
@@ -358,7 +359,7 @@ export async function checkAlgJwks(context: HelperContext): Promise<ActualRespon
     const introspection = (metadata as Record<string, unknown>).introspection_signing_alg_values_supported;
     const introspectionAdvertised = introspection !== undefined ? advertise('introspection_signing_alg_values_supported') : true;
     if (!idTokenAdvertised || !introspectionAdvertised) {
-      throw new Error('check-alg-jwks: pq-default requires ML-DSA-65 to be advertised in id_token_signing_alg_values_supported (and introspection_signing_alg_values_supported when present)');
+      throw new StepFailure('pqDefaultNotAdvertised');
     }
     const keys = (jwks as { keys?: unknown }).keys;
     const akpMlDsa65 = Array.isArray(keys) && keys.some((key) => keyCompatibleWithAlg(key, 'ML-DSA-65'));
