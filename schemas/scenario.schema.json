@@ -5,38 +5,68 @@
   "description": "One black-box conformance scenario: ordered steps the runner executes against a system under test, with declared expectations. Evolved from the typescript-oauth2-server fixture format (request/expect/bind) plus captures and interpolation.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "requirements", "profile", "status", "steps"],
+  "required": [
+    "id",
+    "requirements",
+    "profile",
+    "status",
+    "steps"
+  ],
   "properties": {
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*(?:\\.[a-z0-9-]+)+$",
       "description": "Dot-delimited stable identifier, e.g. core.pkce.wrong-verifier."
     },
-    "title": { "type": "string", "minLength": 3 },
+    "title": {
+      "type": "string",
+      "minLength": 3
+    },
     "requirements": {
       "type": "array",
       "minItems": 1,
-      "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:[0-9])?-[A-Za-z0-9._-]+$" },
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9]*(?:[0-9])?-[A-Za-z0-9._-]+$"
+      },
       "description": "Requirement IDs this scenario proves."
     },
-    "profile": { "type": "string", "minLength": 1 },
+    "profile": {
+      "type": "string",
+      "minLength": 1
+    },
     "profiles": {
       "type": "array",
       "minItems": 1,
-      "items": { "type": "string", "minLength": 1 },
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
       "description": "Additional profiles this scenario is explicitly compatible with. Membership is opt-in: a scenario never enters a profile merely because that profile reuses one of its requirement IDs. Omit to run the scenario only under its canonical `profile`."
     },
-    "status": { "$ref": "#/$defs/status" },
-    "note": { "type": "string", "minLength": 1 },
+    "status": {
+      "$ref": "#/$defs/status"
+    },
+    "note": {
+      "type": "string",
+      "minLength": 1
+    },
     "steps": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/step" }
+      "items": {
+        "$ref": "#/$defs/step"
+      }
     }
   },
   "$defs": {
     "status": {
-      "enum": ["draft", "stable", "reference-deviation", "retired"],
+      "enum": [
+        "draft",
+        "stable",
+        "reference-deviation",
+        "retired"
+      ],
       "description": "Lifecycle of a scenario. Only stable runs count toward conformance."
     },
     "variable": {
@@ -46,29 +76,48 @@
     },
     "stringRecord": {
       "type": "object",
-      "propertyNames": { "type": "string", "minLength": 1 },
-      "additionalProperties": { "$ref": "#/$defs/variable" }
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/variable"
+      }
     },
     "nameValuePair": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "value"],
+      "required": [
+        "name",
+        "value"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "value": { "$ref": "#/$defs/variable" }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "$ref": "#/$defs/variable"
+        }
       },
       "description": "One ordered form/query field; a list of these lets a parameter be repeated."
     },
     "nameValuePairList": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/nameValuePair" }
+      "items": {
+        "$ref": "#/$defs/nameValuePair"
+      }
     },
     "formFields": {
       "description": "Form/query fields: either a string map or an ordered list of name/value pairs (list preserves duplicate keys).",
       "oneOf": [
-        { "$ref": "#/$defs/stringRecord" },
-        { "$ref": "#/$defs/nameValuePairList" }
+        {
+          "$ref": "#/$defs/stringRecord"
+        },
+        {
+          "$ref": "#/$defs/nameValuePairList"
+        }
       ]
     },
     "headerSemanticCheck": {
@@ -77,63 +126,195 @@
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["check", "values"],
+          "required": [
+            "check",
+            "values"
+          ],
           "properties": {
-            "check": { "enum": ["oneOf", "frameAncestors"] },
-            "values": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+            "check": {
+              "enum": [
+                "oneOf",
+                "frameAncestors"
+              ]
+            },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["check"],
-          "properties": { "check": { "const": "noThirdPartyFetch" } }
+          "required": [
+            "check"
+          ],
+          "properties": {
+            "check": {
+              "const": "noThirdPartyFetch"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check"
+          ],
+          "properties": {
+            "check": {
+              "const": "bearerChallenge"
+            },
+            "forbidError": {
+              "type": "boolean"
+            },
+            "allowBare": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "not": {
+            "required": [
+              "forbidError",
+              "error"
+            ]
+          }
         }
       ]
     },
     "headerMatcher": {
       "description": "A response-header assertion: an exact value, `$nonempty`, `$regex`, or a named semantic check.",
       "oneOf": [
-        { "$ref": "#/$defs/variable" },
+        {
+          "$ref": "#/$defs/variable"
+        },
         {
           "type": "object",
           "additionalProperties": false,
           "minProperties": 1,
           "maxProperties": 1,
           "properties": {
-            "$nonempty": { "const": true },
-            "$regex": { "type": "string", "minLength": 1 },
-            "$headerCheck": { "$ref": "#/$defs/headerSemanticCheck" }
+            "$nonempty": {
+              "const": true
+            },
+            "$regex": {
+              "type": "string",
+              "minLength": 1
+            },
+            "$headerCheck": {
+              "$ref": "#/$defs/headerSemanticCheck"
+            }
           }
         }
       ]
     },
     "headerExpectationRecord": {
       "type": "object",
-      "propertyNames": { "type": "string", "minLength": 1 },
-      "additionalProperties": { "$ref": "#/$defs/headerMatcher" },
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/headerMatcher"
+      },
       "properties": {
         "$anyHeader": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["checks"],
+          "required": [
+            "checks"
+          ],
           "properties": {
             "checks": {
               "type": "array",
               "minItems": 1,
               "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["header", "check"],
-                "properties": {
-                  "header": { "type": "string", "minLength": 1 },
-                  "check": { "enum": ["oneOf", "frameAncestors", "noThirdPartyFetch"] },
-                  "values": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
-                },
-                "allOf": [
+                "oneOf": [
                   {
-                    "if": { "properties": { "check": { "enum": ["oneOf", "frameAncestors"] } }, "required": ["check"] },
-                    "then": { "required": ["values"] }
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "header",
+                      "check",
+                      "values"
+                    ],
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "check": {
+                        "enum": [
+                          "oneOf",
+                          "frameAncestors"
+                        ]
+                      },
+                      "values": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "header",
+                      "check"
+                    ],
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "check": {
+                        "const": "noThirdPartyFetch"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "header",
+                      "check"
+                    ],
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "check": {
+                        "const": "bearerChallenge"
+                      },
+                      "forbidError": {
+                        "type": "boolean"
+                      },
+                      "allowBare": {
+                        "type": "boolean"
+                      },
+                      "error": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "not": {
+                      "required": [
+                        "forbidError",
+                        "error"
+                      ]
+                    }
                   }
                 ]
               }
@@ -146,29 +327,73 @@
     "step": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
-        "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$" },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+        },
         "use": {
           "type": "string",
-          "enum": ["login-and-authorize", "logout", "device-verify", "dpop-proof", "dpop-nonce-mode", "client-assertion", "request-object", "mtls-request", "x5t-s256", "sut-restart", "request-on-instance", "read-logout-token", "frontchannel-capture", "prometheus-sample", "storage-fault", "mock-idp-authorize", "verify-jws", "forge-jwt", "sleep", "step-up-protected-resource", "rotate-signing-key", "check-alg-jwks"],
+          "enum": [
+            "login-and-authorize",
+            "logout",
+            "device-verify",
+            "dpop-proof",
+            "dpop-nonce-mode",
+            "client-assertion",
+            "request-object",
+            "mtls-request",
+            "x5t-s256",
+            "sut-restart",
+            "request-on-instance",
+            "read-logout-token",
+            "frontchannel-capture",
+            "prometheus-sample",
+            "storage-fault",
+            "mock-idp-authorize",
+            "verify-jws",
+            "forge-jwt",
+            "sleep",
+            "step-up-protected-resource",
+            "rotate-signing-key",
+            "check-alg-jwks"
+          ],
           "description": "Runner helper invoked instead of a raw request. dpop-nonce-mode is implemented as a fail-closed control endpoint helper. mtls-request and x5t-s256 use harness-supplied certificates from --sut-config; sut-restart and request-on-instance also require harness configuration. A helper that is unconfigured fails closed so its scenario fails (deferred while draft), never passes vacuously. prometheus-sample extracts a numeric sample from captured Prometheus exposition text (runner-only; no SUT interface change). verify-jws verifies a compact JWS against the JWKS at a relative with.jwks_uri and throws on any failure (alg none, HS*, unknown kid, tampered payload); it returns {verified: true, alg, kid, typ} on success. sleep waits with.seconds (1-300, runner-local) and returns {slept_seconds}, giving auth_time/max_age scenarios a deterministic gap without any SUT capability. forge-jwt forges a compact JWT from a captured token via with.mode (alg_none, hs_with_public_key, inject_jwk, inject_jku, inject_x5u, typ, claims); it returns {jwt} and never reads private keys from YAML. rotate-signing-key is reserved for the C-09 ticket 4 key-rotation capability; its scenarios stay draft until implemented. check-alg-jwks cross-checks captured discovery metadata against a captured JWKS for the alg-agility capability (section 7.15); it needs harness --sut-config algAgility: {} and fails closed otherwise."
         },
-        "with": { "type": "object", "additionalProperties": true },
-        "request": { "$ref": "#/$defs/request" },
+        "with": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "request": {
+          "$ref": "#/$defs/request"
+        },
         "repeat": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["count"],
+          "required": [
+            "count"
+          ],
           "properties": {
-            "count": { "type": "integer", "minimum": 1, "maximum": 100 }
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
           },
           "description": "Bounded step repetition: replay the request `count` times, asserting `expect` each time (drives rate-limit buckets to their limit). Only valid with a `request`."
         },
-        "expect": { "$ref": "#/$defs/expect" },
+        "expect": {
+          "$ref": "#/$defs/expect"
+        },
         "capture": {
           "type": "object",
-          "propertyNames": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
           "additionalProperties": {
             "type": "string",
             "pattern": "^(?:text\\.body|cookie\\.first|(?:redirect\\.(?:query|fragment)|body|header|jwt\\.[A-Za-z_][A-Za-z0-9_]*\\.(?:header|payload))\\.[^\\s]+)$"
@@ -178,7 +403,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "json": { "type": "object", "additionalProperties": true }
+            "json": {
+              "type": "object",
+              "additionalProperties": true
+            }
           },
           "description": "Post-capture assertion against the capture scope instead of a live response."
         },
@@ -190,19 +418,55 @@
       },
       "allOf": [
         {
-          "if": { "required": ["use"] },
-          "then": { "not": { "required": ["request", "assert"] } },
+          "if": {
+            "required": [
+              "use"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "request",
+                "assert"
+              ]
+            }
+          },
           "else": {
-            "if": { "required": ["assert"] },
-            "then": { "not": { "required": ["request"] } },
-            "else": { "required": ["request", "expect"] }
+            "if": {
+              "required": [
+                "assert"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "request"
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "request",
+                "expect"
+              ]
+            }
           }
         },
         {
-          "if": { "required": ["repeat"] },
+          "if": {
+            "required": [
+              "repeat"
+            ]
+          },
           "then": {
-            "required": ["request"],
-            "not": { "required": ["use"] }
+            "required": [
+              "request"
+            ],
+            "not": {
+              "required": [
+                "use"
+              ]
+            }
           }
         }
       ]
@@ -210,51 +474,123 @@
     "request": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["method", "path"],
+      "required": [
+        "method",
+        "path"
+      ],
       "properties": {
-        "method": { "enum": ["GET", "POST", "PUT", "DELETE"] },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "DELETE"
+          ]
+        },
         "path": {
           "type": "string",
           "pattern": "^/(?!/)[^\\\\\\s]*$",
           "description": "Server-local absolute path. Must not begin with // or contain a backslash."
         },
-        "query": { "$ref": "#/$defs/formFields" },
-        "form": { "$ref": "#/$defs/formFields" },
-        "json": { "type": "object", "additionalProperties": true },
-        "headers": { "$ref": "#/$defs/stringRecord" }
+        "query": {
+          "$ref": "#/$defs/formFields"
+        },
+        "form": {
+          "$ref": "#/$defs/formFields"
+        },
+        "json": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "headers": {
+          "$ref": "#/$defs/stringRecord"
+        }
       },
-      "not": { "required": ["form", "json"], "description": "A request carries either a form body or a JSON body, never both." }
+      "not": {
+        "required": [
+          "form",
+          "json"
+        ],
+        "description": "A request carries either a form body or a JSON body, never both."
+      }
     },
     "expect": {
       "type": "object",
       "additionalProperties": false,
       "anyOf": [
-        { "required": ["status"] },
-        { "required": ["statusNot"] },
-        { "required": ["redirectNot"] }
+        {
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "required": [
+            "statusNot"
+          ]
+        },
+        {
+          "required": [
+            "redirectNot"
+          ]
+        }
       ],
       "properties": {
-        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
-        "statusNot": { "type": "array", "minItems": 1, "items": { "type": "integer", "minimum": 100, "maximum": 599 }, "description": "Status codes that must not be returned, e.g. forbidden redirects." },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "statusNot": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "description": "Status codes that must not be returned, e.g. forbidden redirects."
+        },
         "redirectNot": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "location": { "type": "string", "minLength": 1, "description": "Location header that must not be returned (forbidden redirect target)." }
+            "location": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Location header that must not be returned (forbidden redirect target)."
+            }
           },
           "description": "Forbidden redirect target assertions; a matching Location fails the scenario regardless of status code."
         },
-        "headers": { "$ref": "#/$defs/headerExpectationRecord" },
-        "json": { "type": "object", "additionalProperties": true },
-        "jsonSchema": { "type": "object", "description": "Inline JSON Schema the normalized body must satisfy." },
+        "headers": {
+          "$ref": "#/$defs/headerExpectationRecord"
+        },
+        "json": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "jsonSchema": {
+          "type": "object",
+          "description": "Inline JSON Schema the normalized body must satisfy."
+        },
         "redirect": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "location": { "type": "string", "minLength": 1 },
-            "locationPrefix": { "type": "string", "minLength": 1 },
-            "query": { "$ref": "#/$defs/stringRecord" },
-            "fragment": { "$ref": "#/$defs/stringRecord" },
+            "location": {
+              "type": "string",
+              "minLength": 1
+            },
+            "locationPrefix": {
+              "type": "string",
+              "minLength": 1
+            },
+            "query": {
+              "$ref": "#/$defs/stringRecord"
+            },
+            "fragment": {
+              "$ref": "#/$defs/stringRecord"
+            },
             "formEncodedQuery": {
               "$ref": "#/$defs/stringRecord",
               "description": "Raw Location query values must be valid application/x-www-form-urlencoded serializations decoding to the given strings (equivalent encodings accepted)."
