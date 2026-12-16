@@ -13,6 +13,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { refreshPorts } from '../src/refresh-ports.js';
+import { compareResponse } from '../src/compare.js';
+import { readReport } from '../src/cli.js';
+import { runScenarios } from '../src/runner.js';
 import { computePortStatus, parsePortManifest, renderStatus, type PortReport } from '../src/status-report.js';
 import type { Requirement } from '../src/requirement.js';
 
@@ -524,6 +527,197 @@ test('refresh-ports accepts a redacted $absent diff', async () => {
   assert.ok(!written.includes('hunter2-token'));
 });
 
+// These fixtures never contact a SUT. Check the bytes that cross each boundary,
+// not just the outcome or the field that happened to leak in an earlier runner.
+const sentinel = 'SYNMARK';
+const keyExpectation = { status: 200, json: { $hasKeyType: ['EC', 'OKP'] } };
+const observed = { keys: [{ kty: 'RSA', d: sentinel, kid: sentinel }, { kty: sentinel }, { kty: { d: sentinel } }] };
+
+function assertClean(value: unknown): void {
+  assert.ok(!JSON.stringify(value).includes(sentinel), 'synthetic diagnostic reached output');
+}
+
+test('report boundary: $hasKeyType exposes only recognized observed types, including malformed JWKS', () => {
+  for (const body of [observed, observed.keys]) {
+    const diffs = compareResponse(keyExpectation, { status: 200, headers: {}, body });
+    assertClean(diffs);
+    assert.deepEqual(diffs[0]?.actual, ['RSA']);
+  }
+  for (const body of [{ keys: sentinel }, { keys: [], d: sentinel }, sentinel]) {
+    for (const json of [keyExpectation.json, { $rsaModulusBitsAtLeast: { bits: 2048 } }]) {
+      const diffs = compareResponse({ status: 200, json }, { status: 200, headers: {}, body });
+      assert.equal(diffs.length, 1);
+      assertClean(diffs);
+    }
+  }
+  assert.deepEqual(compareResponse(keyExpectation, { status: 200, headers: {}, body: { keys: [{ kty: 'EC', d: sentinel }] } }), []);
+});
+
+test('report boundary: comparison reasons do not interpolate captured operands or header sources', () => {
+  const scope = new Map([['first', '678901'], ['second', '123456'], ['other', sentinel]]);
+  const diffs = compareResponse({
+    headers: { 'content-security-policy': { $headerCheck: { check: 'noThirdPartyFetch' } } },
+    json: { ordering: { $ltCapture: ['first', 'second'] }, forbidden: { $notContains: ['{{other}}'] } },
+  }, {
+    status: 200, headers: { 'content-security-policy': `img-src https://unused.invalid/${sentinel}` },
+    body: { ordering: true, forbidden: [sentinel] },
+  }, scope);
+  assert.equal(diffs.length, 3);
+  assert.doesNotMatch(JSON.stringify(diffs), /678901|123456|synmark/i);
+});
+
+test('report boundary: response values, captures, redirect reasons and thrown errors stay private', async () => {
+  const report = await runScenarios([{
+    id: 'a.s1', profile: 'core', requirements: ['R-1'], status: 'stable',
+    steps: [
+      { id: 'jwks', use: 'keys', expect: keyExpectation, capture: { prior: 'header.x-value' } },
+      { id: 'other', use: 'other', expect: {
+        headers: { 'set-cookie': 'different' },
+        json: { nested: 'different', echoed: '{{prior}}', array: { $contains: 'missing' } },
+        redirect: { location: '/other', formEncodedQuery: { state: 'different' } },
+      } },
+      { id: 'exception', use: 'throws' },
+    ],
+  }], {
+    baseUrl: 'https://unused.invalid', implementation: 'alpha', contract: PIN, profile: 'core',
+    helpers: {
+      keys: async () => ({ status: 200, headers: { 'x-value': sentinel }, body: observed }),
+      other: async () => ({ status: 200, headers: { 'set-cookie': sentinel, location: `/cb?state=${sentinel}` },
+        body: { nested: observed, array: [sentinel], echoed: 'different' } }),
+      throws: async () => { throw new Error(`advance-clock: SUT answered 404; ${sentinel}`); },
+    },
+  });
+  assert.equal(report.verdict, 'fail');
+  assert.equal(report.results[0]?.diffs.length, 8);
+  assert.equal(report.results[0]?.error, '<redacted: step error>');
+  assertClean(report);
+
+  // Exercise this exact failed run through the same file boundary as the CLI.
+  const { root, from, dir } = await reportInput();
+  await mkdir(path.join(dir, 'reports'));
+  const file = path.join(dir, 'reports', 'core.json');
+  await writeFile(file, JSON.stringify(report));
+  await refreshPorts({ from, root });
+  const saved = path.join(root, 'docs', 'reports', 'alpha', 'core.json');
+  const reload = await readReport(saved);
+  assert.deepEqual(reload.results[0]?.diffs?.[0]?.actual, ['RSA']);
+  assert.equal(reload.failed, 1);
+  const status = await cli(['status', '--root', root]);
+  assert.equal(status.code, 0, status.stderr);
+  const markdown = await readFile(path.join(root, 'docs', 'STATUS.md'), 'utf8');
+  assert.match(markdown, /0 pass \/ 1 fail \/ 0 deferred/);
+  assertClean({ status, markdown, reload, bytes: await readFile(saved, 'utf8') });
+});
+
+async function reportInput(): Promise<{ root: string; from: string; dir: string }> {
+  const root = await statusFixture();
+  const from = await mkdtemp(path.join(tmpdir(), 'from-'));
+  const dir = path.join(from, 'ianlintner', 'alpha');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'conformance.yaml'), `implementation: alpha\ncontract: ${PIN}\nprofiles: [core]\ndeviations: []\n`);
+  await writeFile(path.join(dir, 'run.json'), JSON.stringify({ head_sha: SHA }));
+  return { root, from, dir };
+}
+
+test('report boundary: run --report persists and prints only public assertion diagnostics', async () => {
+  const { root, from, dir } = await reportInput();
+  const scenarios = path.join(root, 'scenarios');
+  await writeFile(path.join(scenarios, 'a.yaml'), JSON.stringify({
+    id: 'a.s1', profile: 'core', requirements: ['R-1'], status: 'stable',
+    steps: [{ id: 'assertion', assert: { json: { missing: sentinel } } }],
+  }));
+  const file = path.join(dir, 'reports', 'core.json');
+  const run = await cli(['run', '--scenarios', scenarios, '--base-url', 'https://unused.invalid',
+    '--profile', 'core', '--implementation', 'alpha', '--contract', PIN, '--report', file]);
+  assert.equal(run.code, 1, run.stderr);
+  assert.match(run.stdout, /assertion.missing: missing field/);
+  const bytes = await readFile(file, 'utf8');
+  const loaded = await readReport(file);
+  assert.equal(loaded.failed, 1);
+  await refreshPorts({ from, root });
+  const published = await readFile(path.join(root, 'docs', 'reports', 'alpha', 'core.json'), 'utf8');
+  assertClean({ run, bytes, loaded, published });
+});
+
+test('report boundary: legacy diagnostics cannot survive reload, refresh, or STATUS rendering', async () => {
+  const { root, from, dir } = await reportInput();
+  await mkdir(path.join(dir, 'reports'));
+  const file = path.join(dir, 'reports', 'core.json');
+  const legacy = {
+    ...fullReport('alpha', 'core'),
+    results: [report('alpha', 'core').results[0], {
+      id: 'a.s2', profile: 'core', status: 'stable', outcome: 'fail', error: sentinel, note: sentinel, title: sentinel,
+      diffs: [
+        { path: 'jwks.', expected: '<JWK with kty EC or OKP>', actual: observed.keys, reason: 'no JWK with kty EC or OKP' },
+        { path: sentinel, expected: sentinel, actual: { nested: [sentinel] }, reason: `step threw: ${sentinel}`, extra: sentinel },
+        { expected: '$absent', actual: '<redacted: forbidden member present>', reason: sentinel },
+      ],
+    }],
+  };
+  // A shadowed JSON member cannot be detected by walking the parsed value.
+  const raw = JSON.stringify(legacy).replace('"status":', `"title":"${sentinel}","title":"clean","status":`);
+  assert.ok(raw.includes(sentinel));
+  await writeFile(file, raw);
+  const loaded = await readReport(file);
+  await refreshPorts({ from, root });
+  const saved = path.join(root, 'docs', 'reports', 'alpha', 'core.json');
+  const bytes = await readFile(saved, 'utf8');
+  const reloaded = await readReport(saved);
+  const status = await cli(['status', '--root', root]);
+  assert.equal(status.code, 0, status.stderr);
+  const markdown = await readFile(path.join(root, 'docs', 'STATUS.md'), 'utf8');
+  assert.match(markdown, /1 pass \/ 1 fail \/ 0 deferred/);
+  assert.equal(reloaded.results[1]?.outcome, 'fail');
+  assert.deepEqual(reloaded.results[1]?.diffs?.[0]?.actual, ['RSA']);
+  assert.equal(reloaded.results[1]?.diffs?.length, 3);
+  assertClean({ bytes, loaded, reloaded, status, markdown, source: await readFile(path.join(path.dirname(saved), 'SOURCE.md'), 'utf8') });
+  assert.deepEqual(reloaded, loaded);
+  await refreshPorts({ from, root });
+  assert.equal(await readFile(saved, 'utf8'), bytes);
+});
+
+test('report boundary: invalid JSON errors do not quote input on refresh or status', async () => {
+  const { root, from, dir } = await reportInput();
+  const bad = `{"error":${sentinel}}`;
+  await mkdir(path.join(dir, 'reports'));
+  await writeFile(path.join(dir, 'reports', 'core.json'), bad);
+  const committed = path.join(root, 'docs', 'reports', 'alpha');
+  await mkdir(committed, { recursive: true });
+  await writeFile(path.join(committed, 'core.json'), bad);
+  const status = await cli(['status', '--root', root]);
+  const refresh = await cli(['refresh-ports', '--root', root, '--from', from]);
+  assert.equal(status.code, 1);
+  assert.equal(refresh.code, 2);
+  assertClean({ status, refresh });
+});
+
+test('report boundary: a symlinked report root is rejected before refresh', async () => {
+  const { root, from, dir } = await reportInput();
+  const elsewhere = await mkdtemp(path.join(tmpdir(), 'elsewhere-'));
+  await writeFile(path.join(elsewhere, 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+  await symlink(elsewhere, path.join(dir, 'reports'));
+  await assert.rejects(refreshPorts({ from, root }), /unexpected symlink in report input/);
+  await assert.rejects(readFile(path.join(root, 'docs', 'reports', 'alpha', 'core.json')));
+});
+
+test('report boundary: flat --reports reloads only matching implementation and pin; default stays strict', async () => {
+  const root = await statusFixture();
+  const dir = await mkdtemp(path.join(tmpdir(), 'flat-'));
+  await writeFile(path.join(dir, 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+  for (const [implementation, contract] of [['other', PIN], ['alpha', SHA]] as const) {
+    await writeFile(path.join(dir, `wrong-${implementation}.json`), JSON.stringify({
+      ...fullReport(implementation, 'core', contract), results: [{ id: 'a.extra', status: 'stable', outcome: 'pass', profile: 'core' }],
+    }));
+  }
+  const status = await cli(['status', '--root', root, '--reports', dir]);
+  assert.equal(status.code, 0, status.stderr);
+  assert.match(await readFile(path.join(root, 'docs', 'STATUS.md'), 'utf8'), /1 pass \/ 1 fail \/ 0 deferred/);
+  const committed = path.join(root, 'docs', 'reports');
+  await mkdir(committed);
+  await writeFile(path.join(committed, 'core.json'), JSON.stringify(fullReport('alpha', 'core')));
+  assert.equal((await cli(['status', '--root', root])).code, 1);
+});
+
 test('refresh-ports rejects a symlinked report JSON (fail closed, never silently skip)', async () => {
   const from = await mkdtemp(path.join(tmpdir(), 'from-'));
   const root = await mkdtemp(path.join(tmpdir(), 'out-'));
@@ -627,6 +821,10 @@ test('collector selects the qualifying run/artifact from paginated gh output', a
   const stop = lines.findIndex((line) => line.startsWith('write_claims_only()'));
   assert.ok(start !== -1 && stop !== -1 && start < stop, 'collector function markers not found');
   const funcs = lines.slice(start, stop).join('\n');
+  const drain = lines.findIndex((line) => line.startsWith('  runs_file='));
+  const parse = lines.findIndex((line) => line.startsWith('  run_id=""'));
+  assert.ok(drain > stop && parse > drain, 'production run selection block not found');
+  const selection = lines.slice(drain, parse).join('\n');
 
   const work = await mkdtemp(path.join(tmpdir(), 'collect-'));
   const bin = path.join(work, 'bin');
@@ -634,15 +832,16 @@ test('collector selects the qualifying run/artifact from paginated gh output', a
 
   // A stubbed `gh` emulating `gh api --paginate ... --jq <expr>`: it emits the
   // already-jq-extracted lines. The runs list puts the only qualifying run (99)
-  // LAST (as if it lived on a later page), so a selector that stops at the first
+  // on a later page, so a selector that stops at the first
   // candidate would miss it. The artifacts endpoint returns no artifact for any
-  // run except 99, which reports a live `conformance-report` artifact id.
+  // run except 99, which reports a live artifact id only under --paginate.
   const ghStub = path.join(bin, 'gh');
   await writeFile(
     ghStub,
     [
       '#!/usr/bin/env bash',
       'set -euo pipefail',
+      '[[ " $* " == *" --paginate "* ]] || exit 0',
       'path=""',
       'for a in "$@"; do case "$a" in *"actions"*) path="$a";; esac; done',
       'case "$path" in',
@@ -661,6 +860,9 @@ test('collector selects the qualifying run/artifact from paginated gh output', a
       '    printf "10\\tbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\thttps://github.com/ianlintner/demo/actions/runs/10\\n"',
       '    printf "20\\tcccccccccccccccccccccccccccccccccccccccc\\thttps://github.com/ianlintner/demo/actions/runs/20\\n"',
       '    printf "99\\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\thttps://github.com/ianlintner/demo/actions/runs/99\\n"',
+      // More than a pipe buffer *after* the match: an early consumer exit
+      // must not kill the paginated producer under pipefail.
+      '    printf "%2097152s\\n" x',
       '    ;;',
       'esac',
       'exit 0',
@@ -677,12 +879,8 @@ test('collector selects the qualifying run/artifact from paginated gh output', a
       'export PATH="' + bin + ':$PATH"',
       funcs,
       '',
-      // The collector's real orchestration: list runs to a file (draining the
-      // producer), then select from the file.
-      'repo="demo" workflow_id="ci"',
-      'runs_file="$(mktemp)"',
-      'list_successful_main_runs "$repo" "$workflow_id" > "$runs_file"',
-      'selected="$(select_run_with_artifact "$repo" < "$runs_file")"',
+      'repo="demo" workflow_id="ci" WORK="' + work + '"',
+      selection,
       'printf "selected=%s\\n" "$selected"',
       '',
     ].join('\n'),
@@ -691,9 +889,6 @@ test('collector selects the qualifying run/artifact from paginated gh output', a
 
   const result = await runSh(script);
   assert.equal(result.code, 0, result.stdout + result.stderr);
-  // The qualifying run (99, the only one with a live artifact) was selected even
-  // though it is the last record in the run list, proving the run list was fully
-  // drained to the file (no early-return SIGPIPE) and the artifact list was
-  // queried for each candidate until the artifact-bearing run was found.
+  // Both endpoints required pagination; the producer also had to finish.
   assert.match(result.stdout, /selected=99\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\thttps:\/\/github\.com\/ianlintner\/demo\/actions\/runs\/99/);
 });

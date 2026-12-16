@@ -1,0 +1,75 @@
+id: pqc.jwks.akp-pub-matches-sig
+title: "A server-issued ML-DSA-65 ID token verifies against the published AKP pub and kid"
+requirements: [PQ-JWKS-akp-pub-matches-sig]
+profile: pqc
+status: draft
+note: |
+  RFC 9964 section 7.3 requires "all algorithm-related key parameters MUST be
+  validated" and section 7.4 records the hazard of mismatched parameters; a
+  signature not of the Table 1 length (2420 / 3309 / 4627 bytes for
+  ML-DSA-44/65/87), an AKP key missing `pub` or `alg`, or an RSA/EC key used
+  for an ML-DSA token must all be rejected. This scenario exercises the
+  positive arm with the seeded client client-mldsa65
+  (id_token_signed_response_alg: ML-DSA-65): it runs the login-and-authorize
+  flow, exchanges the code for an ID token, and verifies that token with
+  verify-jws restricted to `algs: [ML-DSA-65]`, `expected_typ: JWT` and
+  `require_kid: true`. On the positive arm here the helper still enforces the
+  RFC 9964 Table 1 3309-byte signature length and the exact base64url `pub`
+  byte length before verifying (so a token signed with any other algorithm, an
+  AKP key that is not the published one, or a mis-sized signature all fail,
+  and the header `kid` resolves against the published JWKS); the mis-sized
+  rejection is additionally exercised as an explicit negative by
+  pqc.verify.akp-kty-mismatch-rejected. This scenario assumes the SUT runs
+  with examples/seed-pqc.yaml. Draft: no SUT advertises `pqc` or loads
+  examples/seed-pqc.yaml yet (R-PQ/T-PQ/G-PQ port work); needs that capability.
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-mldsa65
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-pqc-pub-matches
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LW1sZHNhNjU6dGVzdC1vbmx5LW1sZHNhNjUtc2VjcmV0" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json:
+        id_token: "x"
+    capture:
+      idt: body.id_token
+      id_alg: jwt.idt.header.alg
+      id_kid: jwt.idt.header.kid
+  - id: alg-is-mldsa65
+    assert:
+      json:
+        id_alg: ML-DSA-65
+        id_kid: { $nonempty: true }
+  - id: verify-id-token
+    use: verify-jws
+    with:
+      token: "{{idt}}"
+      jwks_uri: /.well-known/jwks.json
+      expected_typ: JWT
+      algs: [ML-DSA-65]
+      require_kid: true
+    expect: { status: 200, json: { verified: true, alg: ML-DSA-65, kid: "{{id_kid}}" } }

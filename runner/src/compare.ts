@@ -63,6 +63,13 @@ export interface Diff {
   reason: string;
 }
 
+// Both response values and resolved expectations can contain credentials. Keep
+// paths (from scenario keys) and fixed reasons, never the compared values. Only
+// purpose-built summaries (HTTP status, JWK types/sizes, $absent) opt out.
+function mismatch(path: string, reason: string, expected = '<redacted>'): Diff {
+  return { path, reason, expected, actual: '<redacted>' };
+}
+
 export function headerValue(headers: Record<string, string>, name: string): string | undefined {
   const target = name.toLowerCase();
   for (const [key, value] of Object.entries(headers)) {
@@ -111,11 +118,21 @@ function interpolateLeaves(value: unknown, scope?: CaptureScope): unknown {
   return value;
 }
 
+/** Only these fixed labels may cross the report boundary, never arbitrary kty text. */
+export function observedKeyTypes(keys: unknown[]): string[] {
+  const observed = new Set<string>();
+  for (const key of keys) {
+    const kty = key !== null && typeof key === 'object' ? (key as { kty?: unknown }).kty : undefined;
+    if (typeof kty === 'string' && ['RSA', 'EC', 'OKP', 'oct', 'AKP'].includes(kty)) observed.add(kty);
+  }
+  return [...observed];
+}
+
 /** Structural comparison where an expected `NORMALIZED` matches anything present. */
 function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[], scope?: CaptureScope): void {
   if (isNormalized(expected)) {
     if (actual === undefined) {
-      diffs.push({ path, expected: '<nondeterministic value>', actual, reason: 'missing required field' });
+      diffs.push(mismatch(path, 'missing required field'));
     }
     return;
   }
@@ -123,12 +140,14 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const requested = (expected as { $hasKeyType: string | string[] }).$hasKeyType;
     const accepted = Array.isArray(requested) ? requested : [requested];
     const keys = Array.isArray(actual) ? actual : (actual && typeof actual === 'object' ? (actual as { keys?: unknown }).keys : undefined);
-    if (!Array.isArray(keys) || keys.length === 0) {
-      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual, reason: 'missing JWK set' });
-      return;
-    }
-    if (!keys.some((key) => key !== null && typeof key === 'object' && accepted.includes((key as { kty?: unknown }).kty as string))) {
-      diffs.push({ path, expected: `<JWK with kty ${accepted.join(' or ')}>`, actual: keys, reason: `no JWK with kty ${accepted.join(' or ')}` });
+    // Even kty is untrusted: publish a bounded set of recognized names only.
+    const observed = observedKeyTypes(Array.isArray(keys) ? keys : []);
+    if (!accepted.some((type) => observed.includes(type))) {
+      const types = accepted.join(' or ');
+      diffs.push({
+        path, expected: `<JWK with kty ${types}>`, actual: observed,
+        reason: !Array.isArray(keys) || keys.length === 0 ? 'missing JWK set' : `no JWK with kty ${types}`,
+      });
     }
     return;
   }
@@ -136,7 +155,7 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const { bits, any } = (expected as { $rsaModulusBitsAtLeast: { bits: number; any?: boolean } }).$rsaModulusBitsAtLeast;
     const keys = Array.isArray(actual) ? actual : (actual && typeof actual === 'object' ? (actual as { keys?: unknown }).keys : undefined);
     if (!Array.isArray(keys) || keys.length === 0) {
-      diffs.push({ path, expected: `<RSA keys >= ${bits} bits>`, actual, reason: 'missing JWK set' });
+      diffs.push({ path, expected: `<RSA keys >= ${bits} bits>`, actual: [], reason: 'missing JWK set' });
       return;
     }
     const rsa = keys.filter((key) => key !== null && typeof key === 'object' && (key as { kty?: unknown }).kty === 'RSA');
@@ -159,24 +178,18 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
   if (isContainsMatcher(expected)) {
     const needle = (expected as { $contains: unknown }).$contains;
     if (!Array.isArray(actual) || !actual.includes(needle)) {
-      diffs.push({ path, expected: `$contains ${JSON.stringify(needle)}`, actual, reason: 'array does not contain the expected value' });
+      diffs.push(mismatch(path, 'array does not contain the expected value', '$contains'));
     }
     return;
   }
   if (isNotContainsMatcher(expected)) {
     const forbidden = (expected as { $notContains: string[] }).$notContains;
-    if (Array.isArray(actual)) {
-      const offenders = forbidden.filter((v) => actual.includes(v));
-      if (offenders.length > 0) {
-        diffs.push({ path, expected: `$notContains ${JSON.stringify(forbidden)}`, actual, reason: `forbidden value present: ${offenders.join(', ')}` });
-      }
-    } else if (typeof actual === 'string') {
-      const offenders = forbidden.filter((v) => actual.includes(v));
-      if (offenders.length > 0) {
-        diffs.push({ path, expected: `$notContains ${JSON.stringify(forbidden)}`, actual, reason: `forbidden value present: ${offenders.join(', ')}` });
+    if (Array.isArray(actual) || typeof actual === 'string') {
+      if (forbidden.some((v) => actual.includes(v))) {
+        diffs.push(mismatch(path, 'forbidden value present', '$notContains'));
       }
     } else {
-      diffs.push({ path, expected: `$notContains ${JSON.stringify(forbidden)}`, actual, reason: 'expected a string or array for $notContains' });
+      diffs.push(mismatch(path, 'expected a string or array for $notContains', '$notContains'));
     }
     return;
   }
@@ -187,13 +200,13 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
       return;
     }
     if (typeof actual === 'string') {
-      if (actual === '') diffs.push({ path, expected: '$nonempty', actual, reason: 'expected a non-empty string' });
+      if (actual === '') diffs.push(mismatch(path, 'expected a non-empty string', '$nonempty'));
     } else if (Array.isArray(actual)) {
-      if (actual.length === 0) diffs.push({ path, expected: '$nonempty', actual, reason: 'expected a non-empty array or string' });
+      if (actual.length === 0) diffs.push(mismatch(path, 'expected a non-empty array or string', '$nonempty'));
     } else if (actual !== null && typeof actual === 'object') {
-      if (Object.keys(actual).length === 0) diffs.push({ path, expected: '$nonempty', actual, reason: 'expected a non-empty object' });
+      if (Object.keys(actual).length === 0) diffs.push(mismatch(path, 'expected a non-empty object', '$nonempty'));
     } else {
-      diffs.push({ path, expected: '$nonempty', actual, reason: 'expected a non-empty array, string or object' });
+      diffs.push(mismatch(path, 'expected a non-empty array, string or object', '$nonempty'));
     }
     return;
   }
@@ -201,16 +214,16 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const needle = (expected as { $includes: unknown }).$includes;
     if (typeof actual === 'string') {
       if (!actual.includes(String(needle))) {
-        diffs.push({ path, expected: `$includes ${JSON.stringify(needle)}`, actual, reason: 'string does not contain the expected substring' });
+        diffs.push(mismatch(path, 'string does not contain the expected substring', '$includes'));
       }
     } else if (Array.isArray(actual)) {
       // Exact membership only: a `$includes` audience assertion must not pass
       // on `["client-a-evil"]` when the expected audience is `client-a`.
       if (!actual.includes(needle)) {
-        diffs.push({ path, expected: `$includes ${JSON.stringify(needle)}`, actual, reason: 'array does not contain the expected value' });
+        diffs.push(mismatch(path, 'array does not contain the expected value', '$includes'));
       }
     } else {
-      diffs.push({ path, expected: `$includes ${JSON.stringify(needle)}`, actual, reason: 'expected a string or array for $includes' });
+      diffs.push(mismatch(path, 'expected a string or array for $includes', '$includes'));
     }
     return;
   }
@@ -220,17 +233,17 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     // never become regex syntax (ReDoS) — it only ever matches literally.
     const pattern = interpolateRegex(raw, scope);
     if (pattern.length > MAX_REGEX_LENGTH) {
-      diffs.push({ path, expected: '$regex pattern', actual: `${pattern.length} chars`, reason: 'regex pattern exceeds 512 characters' });
+      diffs.push(mismatch(path, 'regex pattern exceeds 512 characters', '$regex'));
       return;
     }
     const regex = compileScenarioRegex(pattern);
     const matches = (value: unknown): boolean => typeof value === 'string' && regex.test(value);
     if (Array.isArray(actual)) {
       if (!actual.some(matches)) {
-        diffs.push({ path, expected: `$regex ${pattern}`, actual, reason: 'no array member matches the expected regex' });
+        diffs.push(mismatch(path, 'no array member matches the expected regex', '$regex'));
       }
     } else if (!matches(actual)) {
-      diffs.push({ path, expected: `$regex ${pattern}`, actual, reason: 'value does not match the expected regex' });
+      diffs.push(mismatch(path, 'value does not match the expected regex', '$regex'));
     }
     return;
   }
@@ -239,27 +252,27 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const want = uriScheme(scope?.get(ref));
     const got = uriScheme(actual);
     if (want === undefined) {
-      diffs.push({ path, expected: `$schemeOfCapture ${ref}`, actual, reason: `capture ${ref} is missing or not an absolute URL` });
+      diffs.push(mismatch(path, 'capture is missing or not an absolute URL', '$schemeOfCapture'));
     } else if (got !== want) {
-      diffs.push({ path, expected: `scheme ${want} (of capture ${ref})`, actual, reason: 'URL scheme differs from the captured URL scheme' });
+      diffs.push(mismatch(path, 'URL scheme differs from the captured URL scheme'));
     }
     return;
   }
   if (isGtMatcher(expected)) {
     const threshold = (expected as { $gt: number }).$gt;
     if (typeof actual !== 'number') {
-      diffs.push({ path, expected: `$gt ${threshold}`, actual, reason: 'expected a number for $gt' });
+      diffs.push(mismatch(path, 'expected a number for $gt', '$gt'));
     } else if (actual <= threshold) {
-      diffs.push({ path, expected: `$gt ${threshold}`, actual, reason: `value ${actual} is not > ${threshold}` });
+      diffs.push(mismatch(path, 'value is not > threshold', '$gt'));
     }
     return;
   }
   if (isLtMatcher(expected)) {
     const threshold = (expected as { $lt: number }).$lt;
     if (typeof actual !== 'number') {
-      diffs.push({ path, expected: `$lt ${threshold}`, actual, reason: 'expected a number for $lt' });
+      diffs.push(mismatch(path, 'expected a number for $lt', '$lt'));
     } else if (actual >= threshold) {
-      diffs.push({ path, expected: `$lt ${threshold}`, actual, reason: `value ${actual} is not < ${threshold}` });
+      diffs.push(mismatch(path, 'value is not < threshold', '$lt'));
     }
     return;
   }
@@ -275,16 +288,17 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
     const a = rawA !== undefined && numeric.test(rawA.trim()) && Number.isFinite(Number(rawA)) ? Number(rawA) : undefined;
     const b = rawB !== undefined && numeric.test(rawB.trim()) && Number.isFinite(Number(rawB)) ? Number(rawB) : undefined;
+    const operator = captureCompareKey === '$ltCapture' ? '<' : '>';
     if (a === undefined || b === undefined) {
-      diffs.push({ path, expected: `${captureCompareKey} ${refs.join(captureCompareKey === '$ltCapture' ? ' < ' : ' > ')}`, actual: { [refs[0]!]: rawA, [refs[1]!]: rawB }, reason: 'capture comparison requires two finite numeric captures' });
+      diffs.push(mismatch(path, 'capture comparison requires two finite numeric captures', captureCompareKey));
     } else if (captureCompareKey === '$ltCapture' ? a >= b : a <= b) {
-      diffs.push({ path, expected: `${captureCompareKey} ${refs.join(captureCompareKey === '$ltCapture' ? ' < ' : ' > ')}`, actual: { [refs[0]!]: a, [refs[1]!]: b }, reason: captureCompareKey === '$ltCapture' ? `${a} is not < ${b}` : `${a} is not > ${b}` });
+      diffs.push(mismatch(path, `first capture is not ${operator} second capture`, captureCompareKey));
     }
     return;
   }
   if (Array.isArray(expected)) {
     if (!Array.isArray(actual)) {
-      diffs.push({ path, expected, actual, reason: 'expected an array' });
+      diffs.push(mismatch(path, 'expected an array'));
       return;
     }
     if (expected.length !== actual.length) {
@@ -295,7 +309,7 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
   }
   if (expected !== null && typeof expected === 'object') {
     if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) {
-      diffs.push({ path, expected, actual, reason: 'expected an object' });
+      diffs.push(mismatch(path, 'expected an object'));
       return;
     }
     for (const [key, value] of Object.entries(expected as Record<string, unknown>)) {
@@ -324,7 +338,7 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
         continue;
       }
       if (!has) {
-        diffs.push({ path: path === '' ? key : `${path}.${key}`, expected: value, actual: undefined, reason: 'missing field' });
+        diffs.push(mismatch(path === '' ? key : `${path}.${key}`, 'missing field'));
         continue;
       }
       deepDiff(value, actualObj[key], path === '' ? key : `${path}.${key}`, diffs, scope);
@@ -332,7 +346,7 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     return;
   }
   if (expected !== actual) {
-    diffs.push({ path, expected, actual, reason: 'value differs' });
+    diffs.push(mismatch(path, 'value differs'));
   }
 }
 
@@ -398,19 +412,19 @@ function checkFormEncodedQuery(location: string, key: string, expected: string):
     }
     if (name === key) raws.push(eq === -1 ? '' : pair.slice(eq + 1));
   }
-  if (raws.length === 0) return { path, expected, actual: undefined, reason: 'missing query parameter' };
-  if (raws.length > 1) return { path, expected, actual: raws, reason: 'query parameter appears more than once' };
+  if (raws.length === 0) return mismatch(path, 'missing query parameter');
+  if (raws.length > 1) return mismatch(path, 'query parameter appears more than once');
   const raw = raws[0] as string;
   if (!FORM_VALUE.test(raw)) {
-    return { path, expected, actual: raw, reason: 'raw value is not form-urlencoded (reserved characters must be percent-encoded)' };
+    return mismatch(path, 'raw value is not form-urlencoded (reserved characters must be percent-encoded)');
   }
   let decoded: string;
   try {
     decoded = decodeURIComponent(raw.replace(/\+/g, ' '));
   } catch {
-    return { path, expected, actual: raw, reason: 'raw value is not form-urlencoded (invalid percent escape)' };
+    return mismatch(path, 'raw value is not form-urlencoded (invalid percent escape)');
   }
-  if (decoded !== expected) return { path, expected, actual: decoded, reason: `raw value decodes to a different string (${raw})` };
+  if (decoded !== expected) return mismatch(path, 'raw value decodes to a different string');
   return undefined;
 }
 
@@ -435,32 +449,18 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
   if (expect.redirectNot !== undefined && expect.redirectNot.location !== undefined) {
     const location = actual.redirect?.location ?? headerValue(actual.headers, 'location');
     if (location !== undefined && location === expect.redirectNot.location) {
-      diffs.push({
-        path: 'redirect.location',
-        expected: `not ${expect.redirectNot.location}`,
-        actual: location,
-        reason: 'redirected to a forbidden Location',
-      });
+      diffs.push(mismatch('redirect.location', 'redirected to a forbidden Location'));
     }
   }
   for (const [name, value] of Object.entries(expect.headers ?? {})) {
     if (name === '$anyHeader' && isAnyHeaderCheckSpec(value)) {
       const { checks } = value as { checks: Array<{ header: string } & HeaderCheck> };
-      const failures = checks.map((item) => {
-        const { header, ...check } = item;
-        return `${header}: ${headerCheckFailure(check as HeaderCheck, headerValue(actual.headers, header)) ?? 'ok'}`;
-      });
       const ok = checks.some((item) => {
         const { header, ...check } = item;
         return headerCheckFailure(check as HeaderCheck, headerValue(actual.headers, header)) === undefined;
       });
       if (!ok) {
-        diffs.push({
-          path: 'headers.$anyHeader',
-          expected: checks.map((item) => `${item.header} ${item.check}`).join(' OR '),
-          actual: failures.join(' | '),
-          reason: 'no listed header satisfies its semantic check',
-        });
+        diffs.push(mismatch('headers.$anyHeader', 'no listed header satisfies its semantic check'));
       }
       continue;
     }
@@ -471,9 +471,9 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
     // Literal values still compare exactly (post-interpolation).
     if (isNonemptyMatcher(value)) {
       if (found === undefined) {
-        diffs.push({ path: `headers.${name}`, expected: '<nonempty>', actual: undefined, reason: 'missing header' });
+        diffs.push(mismatch(`headers.${name}`, 'missing header'));
       } else if (found.trim() === '') {
-        diffs.push({ path: `headers.${name}`, expected: '<nonempty>', actual: found, reason: 'header value is empty' });
+        diffs.push(mismatch(`headers.${name}`, 'header value is empty'));
       }
       continue;
     }
@@ -481,7 +481,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
       const check = (value as { $headerCheck: HeaderCheck }).$headerCheck;
       const failure = headerCheckFailure(check, found);
       if (failure !== undefined) {
-        diffs.push({ path: `headers.${name}`, expected: `$headerCheck ${check.check}`, actual: found, reason: failure });
+        diffs.push(mismatch(`headers.${name}`, 'semantic header check failed', '$headerCheck'));
       }
       continue;
     }
@@ -489,29 +489,29 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
       const raw = (value as { $regex: string }).$regex;
       const pattern = interpolateRegex(raw, scope);
       if (pattern.length > MAX_REGEX_LENGTH) {
-        diffs.push({ path: `headers.${name}`, expected: `/$regex/`, actual: `${pattern.length} chars`, reason: 'regex pattern exceeds 512 characters' });
+        diffs.push(mismatch(`headers.${name}`, 'regex pattern exceeds 512 characters', '$regex'));
         continue;
       }
       const regex = compileScenarioRegex(pattern);
       if (found === undefined) {
-        diffs.push({ path: `headers.${name}`, expected: `/$regex ${pattern}/`, actual: undefined, reason: 'missing header' });
+        diffs.push(mismatch(`headers.${name}`, 'missing header', '$regex'));
       } else if (!regex.test(found)) {
-        diffs.push({ path: `headers.${name}`, expected: `/$regex ${pattern}/`, actual: found, reason: 'header value does not match regex' });
+        diffs.push(mismatch(`headers.${name}`, 'header value does not match regex', '$regex'));
       }
       continue;
     }
     const literal = value as string;
     const expected = scope === undefined ? literal : interpolate(literal, scope);
     if (found === undefined) {
-      diffs.push({ path: `headers.${name}`, expected, actual: undefined, reason: 'missing header' });
+      diffs.push(mismatch(`headers.${name}`, 'missing header'));
     } else if (found !== expected) {
-      diffs.push({ path: `headers.${name}`, expected, actual: found, reason: 'header value differs' });
+      diffs.push(mismatch(`headers.${name}`, 'header value differs'));
     }
   }
 
   if (expect.json !== undefined) {
     if (actual.body === undefined) {
-      diffs.push({ path: 'body', expected: expect.json, actual: undefined, reason: 'expected a JSON body' });
+      diffs.push(mismatch('body', 'expected a JSON body'));
     } else {
       deepDiff(normalizePayload(interpolateLeaves(expect.json, scope)), normalizePayload(actual.body), '', diffs, scope);
     }
@@ -520,21 +520,21 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
   if (expect.redirect !== undefined) {
     const location = actual.redirect?.location ?? headerValue(actual.headers, 'location');
     if (location === undefined) {
-      diffs.push({ path: 'redirect.location', expected: expect.redirect.location ?? '<any>', actual: undefined, reason: 'missing Location header' });
+      diffs.push(mismatch('redirect.location', 'missing Location header'));
     } else {
       const parsed = actual.redirect ?? parseRedirect(location);
       if (expect.redirect.location !== undefined && parsed.location !== expect.redirect.location) {
-        diffs.push({ path: 'redirect.location', expected: expect.redirect.location, actual: parsed.location, reason: 'redirect target differs' });
+        diffs.push(mismatch('redirect.location', 'redirect target differs'));
       }
       if (expect.redirect.locationPrefix !== undefined && !parsed.location.startsWith(expect.redirect.locationPrefix)) {
-        diffs.push({ path: 'redirect.location', expected: `${expect.redirect.locationPrefix}*`, actual: parsed.location, reason: 'redirect target does not start with the expected prefix' });
+        diffs.push(mismatch('redirect.location', 'redirect target does not start with the expected prefix'));
       }
       for (const [key, value] of Object.entries(expect.redirect.query ?? {})) {
         const found = ownField(parsed.query, key);
         if (found === undefined) {
-          diffs.push({ path: `redirect.query.${key}`, expected: value, actual: undefined, reason: 'missing query parameter' });
+          diffs.push(mismatch(`redirect.query.${key}`, 'missing query parameter'));
         } else if (found !== value) {
-          diffs.push({ path: `redirect.query.${key}`, expected: value, actual: found, reason: 'query parameter differs' });
+          diffs.push(mismatch(`redirect.query.${key}`, 'query parameter differs'));
         }
       }
       for (const [key, value] of Object.entries(expect.redirect.formEncodedQuery ?? {})) {
@@ -544,9 +544,9 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
       for (const [key, value] of Object.entries(expect.redirect.fragment ?? {})) {
         const found = ownField(parsed.fragment, key);
         if (found === undefined) {
-          diffs.push({ path: `redirect.fragment.${key}`, expected: value, actual: undefined, reason: 'missing fragment parameter' });
+          diffs.push(mismatch(`redirect.fragment.${key}`, 'missing fragment parameter'));
         } else if (found !== value) {
-          diffs.push({ path: `redirect.fragment.${key}`, expected: value, actual: found, reason: 'fragment parameter differs' });
+          diffs.push(mismatch(`redirect.fragment.${key}`, 'fragment parameter differs'));
         }
       }
     }

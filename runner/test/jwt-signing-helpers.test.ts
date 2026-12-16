@@ -6,12 +6,17 @@ import { requestObject } from '../src/request-object.js';
 import { decodeJwtSegments } from '../src/jwt.js';
 import type { HelperContext } from '../src/runner.js';
 
-function ctx(withArgs: Record<string, unknown>, scope = new Map<string, string>()): HelperContext {
-  return { with: withArgs, scope, send: async () => ({ status: 0, headers: {} }) } as unknown as HelperContext;
+function ctx(withArgs: Record<string, unknown>, keys = new Map<string, string>()): HelperContext {
+  return {
+    with: withArgs,
+    scope: new Map<string, string>(),
+    signingKeys: keys,
+    send: async () => ({ status: 0, headers: {} }),
+  } as unknown as HelperContext;
 }
 
-async function assertionOf(withArgs: Record<string, unknown>, scope = new Map<string, string>()) {
-  const response = await clientAssertion(ctx(withArgs, scope));
+async function assertionOf(withArgs: Record<string, unknown>, keys = new Map<string, string>()) {
+  const response = await clientAssertion(ctx(withArgs, keys));
   assert.equal(response.status, 200);
   const body = response.body as { assertion: string; kid: string; jwk: Record<string, string> };
   return { ...body, ...decodeJwtSegments(body.assertion) } as {
@@ -23,8 +28,8 @@ async function assertionOf(withArgs: Record<string, unknown>, scope = new Map<st
   };
 }
 
-async function requestOf(withArgs: Record<string, unknown>, scope = new Map<string, string>()) {
-  const response = await requestObject(ctx(withArgs, scope));
+async function requestOf(withArgs: Record<string, unknown>, keys = new Map<string, string>()) {
+  const response = await requestObject(ctx(withArgs, keys));
   assert.equal(response.status, 200);
   const body = response.body as { request: string; kid: string; jwk: Record<string, string> };
   return { ...body, ...decodeJwtSegments(body.request) } as {
@@ -57,9 +62,9 @@ test('an assertion signature verifies against its embedded public jwk', async ()
 });
 
 test('a named key is reused so the SUT can pin the same kid across calls', async () => {
-  const scope = new Map<string, string>();
-  const a1 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, scope);
-  const a2 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, scope);
+  const keys = new Map<string, string>();
+  const a1 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, keys);
+  const a2 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', kid: 'k1' }, keys);
   assert.equal(a1.kid, 'k1');
   assert.equal(a1.kid, a2.kid);
   assert.equal(a1.jwk.x, a2.jwk.x);
@@ -87,6 +92,58 @@ test('tamper: alg_none drops the signature and sets alg to none', async () => {
 test('omit drops a named claim', async () => {
   const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', omit: ['exp', 'jti'] });
   assert.equal(a.payload.jti, undefined);
+});
+
+test('an AKP (ML-DSA) client assertion signs with ML-DSA and publishes an AKP public JWK', async () => {
+  const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP' });
+  assert.equal(a.header.alg, 'ML-DSA-65');
+  assert.equal(a.jwk.kty, 'AKP');
+  assert.deepEqual(Object.keys(a.jwk), ['kty', 'alg', 'pub'], 'public JWK is a strict {kty,alg,pub} subset');
+  assert.equal(a.jwk.alg, 'ML-DSA-65');
+  assert.equal((a.jwk as Record<string, unknown>).priv, undefined, 'no private key material');
+  assert.equal((a.jwk as Record<string, unknown>).d, undefined);
+  // The ML-DSA-65 signature is exactly 3309 raw bytes (RFC 9964 Table 1).
+  assert.equal(Buffer.from(a.assertion.split('.')[2]!, 'base64url').length, 3309);
+});
+
+test('the run-wide signing-key store supplies the same named ML-DSA key across assertions', async () => {
+  // A single run-wide store (HelperContext.signingKeys) must mint one ML-DSA
+  // key per (kid, alg) slot and reuse it: the private half never leaks, only
+  // the public JWK is published, and two assertions with the same kid agree.
+  const keys = new Map<string, string>();
+  const a1 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP', kid: 'pq-1' }, keys);
+  const a2 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP', kid: 'pq-1' }, keys);
+  assert.equal(a1.jwk.pub, a2.jwk.pub, 'same kid + same alg reuses the ML-DSA key');
+  assert.equal(a1.jwk.kty, 'AKP');
+  assert.equal((a1.jwk as Record<string, unknown>).priv, undefined);
+  // A different kid is a different key slot (still a valid AKP key).
+  const a3 = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty: 'AKP', kid: 'pq-2' }, keys);
+  assert.notEqual(a3.jwk.pub, a1.jwk.pub, 'a different kid is a different key');
+});
+
+test('an AKP assertion requires an ML-DSA alg (defaults to ML-DSA-65)', async () => {
+  await assert.rejects(
+    clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', key_kty: 'AKP', alg: 'ES256' })),
+    /with\.alg for key_kty AKP must be one of/,
+  );
+  const a = await assertionOf({ iss: 'c', sub: 'c', aud: 'u', key_kty: 'AKP', alg: 'ML-DSA-44' });
+  assert.equal(a.header.alg, 'ML-DSA-44');
+  assert.equal(a.jwk.alg, 'ML-DSA-44');
+});
+
+test('tamper: wrong_sig_length truncates the signature and fails verify-jws on any key type', async () => {
+  for (const key_kty of ['EC', 'AKP']) {
+    const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', key_kty, tamper: 'wrong_sig_length' });
+    const [h, pl, sig] = a.assertion.split('.');
+    const raw = Buffer.from(sig!, 'base64url');
+    const expectedFull = key_kty === 'AKP' ? 3309 : 64; // ES256 (IEEE P-1363) is 64 bytes
+    assert.ok(raw.length < expectedFull, `wrong_sig_length must shorten the ${key_kty} signature (got ${raw.length})`);
+    assert.ok(raw.length >= 1, 'at least one byte remains');
+    // A shortened signature must not verify against the published public key.
+    const key = createPublicKey({ key: a.jwk as never, format: 'jwk' });
+    const alg = a.header.alg as string;
+    assert.equal(verify(alg === 'ML-DSA-65' ? null : 'sha256', Buffer.from(`${h}.${pl}`), alg === 'ML-DSA-65' ? key : { key, dsaEncoding: 'ieee-p1363' as const }, raw), false);
+  }
 });
 
 test('rejects unknown tamper and omit entries', async () => {

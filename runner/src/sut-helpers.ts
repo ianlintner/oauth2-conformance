@@ -18,6 +18,7 @@ import { interpolate, parsePath } from './scenario.js';
 import { encodeForm, resolveUrl, sendRequest, toActualResponse } from './http.js';
 import { x5tS256, type MtlsClientCert, type SutRuntime } from './sut-runtime.js';
 import type { ActualResponse } from './compare.js';
+import { StepFailure } from './step-failure.js';
 import type { HelperContext } from './runner.js';
 
 /** Upper bound for one clock advance: a year, so a typo cannot silently expire everything forever. */
@@ -96,7 +97,7 @@ export async function advanceClock(context: HelperContext): Promise<ActualRespon
     body: JSON.stringify({ advance_seconds: value }),
   });
   if (response.status < 200 || response.status >= 300) {
-    throw new Error(`advance-clock: SUT answered ${response.status}; the test-clock capability is unavailable or conformance mode is off`);
+    throw new StepFailure('clock', response.status);
   }
   return response;
 }
@@ -190,7 +191,7 @@ export async function storageFault(context: HelperContext): Promise<ActualRespon
 export async function mockIdpAuthorize(context: HelperContext): Promise<ActualResponse> {
   const idp = context.mockIdp;
   if (idp === undefined) {
-    throw new Error('mock-idp-authorize: no mock IdP configured (pass --sut-config with mockIdp.origin)');
+    throw new StepFailure('mockIdp');
   }
   const raw = context.with.location;
   if (typeof raw !== 'string' || raw === '') {
@@ -230,7 +231,7 @@ export async function mockIdpAuthorize(context: HelperContext): Promise<ActualRe
  */
 export async function sutRestart(context: HelperContext): Promise<ActualResponse> {
   const config = context.sut?.restart;
-  if (config === undefined) throw new Error('sut-restart: no restart command configured (pass --sut-config with a restart.command)');
+  if (config === undefined) throw new StepFailure('restart');
   if (context.baseUrl === undefined) throw new Error('sut-restart: runner did not supply the SUT base URL');
   const timeoutMs = config.readyTimeoutMs ?? 60_000;
   const pollMs = config.pollIntervalMs ?? 250;
@@ -462,7 +463,7 @@ export function parseWwwAuthenticateAuthParams(header: string): Record<string, s
 export async function stepUpProtectedResource(context: HelperContext): Promise<ActualResponse> {
   const config = context.sut?.stepUpProtectedResource;
   if (config === undefined) {
-    throw new Error('step-up-protected-resource: no endpoint configured (set sutConfig.stepUpProtectedResource.path)');
+    throw new StepFailure('stepUp');
   }
   const bearer = context.with.bearer;
   if (typeof bearer !== 'string' || bearer === '') throw new Error('step-up-protected-resource: with.bearer must be a nonempty string');

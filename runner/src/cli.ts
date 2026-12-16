@@ -31,10 +31,11 @@ import { parseSutConfig } from './sut-runtime.js';
 import { startLogoutReceiver } from './logout-receiver.js';
 import { startMockIdp, type MockIdp } from './mock-idp.js';
 import { readLogoutToken, frontchannelCapture } from './logout-helpers.js';
-import { validateRepository, validateReport } from './schema-validate.js';
+import { validateRepository } from './schema-validate.js';
+import { readReport, reportFilesUnder } from './report-input.js';
 import { refreshPorts } from './refresh-ports.js';
 import { parseContractRef } from './manifest.js';
-import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, reportProfileConflict, type PortManifest, type PortReport } from './status-report.js';
+import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, type PortManifest, type PortReport } from './status-report.js';
 
 interface ParsedArgs {
   command: string;
@@ -76,7 +77,7 @@ export function usage(): string {
     'oauth2-conformance <command> [options]',
     '',
     'Commands:',
-    '  run       --base-url URL --scenarios DIR [--requirements DIR] [--profile ID] [--report FILE] [--sut-config FILE]',
+    '  run       --base-url URL --scenarios DIR [--requirements DIR] [--profile ID] [--only REQUIREMENT[,REQUIREMENT]] [--report FILE] [--sut-config FILE]',
     '  validate  --scenarios DIR [--requirements DIR] [--profiles DIR]',
     '  validate-schemas  [--root DIR]   JSON Schema 2020-12 check of every data file',
     '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--min PERCENT] [--json]',
@@ -149,24 +150,6 @@ async function filesIn(dir: string, pattern: RegExp): Promise<string[]> {
   }
 }
 
-/** Recursively collect files matching a pattern (docs/reports/<impl>/<profile>.json). */
-async function filesUnder(dir: string, pattern: RegExp): Promise<string[]> {
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw cause;
-  }
-  const found: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) found.push(...(await filesUnder(full, pattern)));
-    else if (entry.isFile() && pattern.test(entry.name)) found.push(full);
-  }
-  return found.sort();
-}
-
 /** Render the data-derived status document; with --check, fail when the checked-in copy differs. */
 async function commandStatus(flags: Record<string, string | boolean>): Promise<number> {
   const root = rootFlag(flags);
@@ -185,57 +168,26 @@ async function commandStatus(flags: Record<string, string | boolean>): Promise<n
     }
   }
   const reports: PortReport[] = [];
-  const reportsDir = path.resolve(stringFlag(flags, 'reports', path.join(root, 'docs', 'reports')));
-  const reportFiles = await filesUnder(reportsDir, /\.json$/);
-  if (reportFiles.length > 0) {
-    for (const file of reportFiles) {
-      const text = await readFile(file, 'utf8');
-      let data: unknown;
-      try {
-        data = JSON.parse(text);
-      } catch (cause) {
-        console.error(`INVALID ${file}: unparseable: ${cause instanceof Error ? cause.message : String(cause)}`);
-        return 1;
-      }
-      const violations = await validateReport(path.join(root, 'schemas'), data, path.relative(root, file));
-      if (violations.length > 0) {
-        for (const violation of violations) {
-          console.error(`INVALID ${file} (${violation.kind}): ${violation.message}`);
-        }
-        return 1;
-      }
-      const record = data as PortReport;
-      // The committed layout is <reportsDir>/<implementation>/<profile>.json. Bind
-      // the report at that canonical depth so a mislabeled artifact (e.g. a Python
-      // report committed under rust-oauth2-server/) cannot populate another port's
-      // counts. Files at any other depth are not a recognized layout and fail with
-      // a targeted error rather than a misleading implementation mismatch.
+  const committed = path.resolve(root, 'docs', 'reports');
+  const reportsDir = path.resolve(stringFlag(flags, 'reports', committed));
+  try {
+    for (const file of await reportFilesUnder(reportsDir)) {
+      const record = await readReport(file, path.join(root, 'schemas'));
       const segments = path.relative(reportsDir, file).split(path.sep);
-      if (segments.length !== 2 || segments[0] === '' || segments[1] === '') {
-        console.error(
-          `INVALID ${file}: expected reports layout <reports-dir>/<implementation>/<report>.json (got ${segments.length} directory component${segments.length === 1 ? '' : 's'})`,
-        );
-        return 1;
+      // An external, flat --reports directory has no implementation folder.
+      // computePortStatus still requires both the declared identity and pin.
+      const flat = reportsDir !== committed && segments.length === 1;
+      if (!flat && segments.length !== 2) {
+        throw new Error(`INVALID ${file}: expected reports layout <reports-dir>/<implementation>/<report>.json`);
       }
-      const reportedImpl = segments[0] as string;
-      if (reportedImpl !== record.implementation) {
-        console.error(
-          `INVALID ${file}: declares implementation ${JSON.stringify(record.implementation)} but is filed under ${reportedImpl}`,
-        );
-        return 1;
-      }
-      // A non-wildcard report ran a single profile, so every result must carry that
-      // profile; a disagreement means a corrupt (hand-edited) entry whose lone
-      // failure would otherwise be silently dropped from the counts. Reject it
-      // rather than attributing it to a profile it did not declare. `*` reports
-      // legitimately carry per-result profiles (one run across many profiles).
-      const conflict = reportProfileConflict(record);
-      if (conflict !== undefined) {
-        console.error(`INVALID ${file}: ${conflict}`);
-        return 1;
+      if (!flat && segments[0] !== record.implementation) {
+        throw new Error(`INVALID ${file}: declares implementation ${JSON.stringify(record.implementation)} but is filed under ${segments[0]}`);
       }
       reports.push(record);
     }
+  } catch (cause) {
+    console.error(cause instanceof Error ? cause.message : 'invalid report input');
+    return 1;
   }
   manifests.sort((a, b) => a.implementation.localeCompare(b.implementation));
   const markdown = renderStatus(
@@ -299,11 +251,20 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
   if (mockIdp !== undefined && sut !== undefined) sut.mockIdpInstance = mockIdp;
   let report: RunReport;
   try {
+    const only = flags.only !== undefined
+      ? stringFlag(flags, 'only').split(',').map((entry) => entry.trim()).filter((entry) => entry !== '')
+      : undefined;
+    // A provided-but-empty (or comma-only) --only must be rejected rather than
+    // normalized to [] and silently interpreted as "run everything".
+    if (only !== undefined && only.length === 0) {
+      throw new Error('--only requires at least one nonempty REQUIREMENT id');
+    }
     report = await runScenarios(scenarios, {
       baseUrl,
       implementation: stringFlag(flags, 'implementation', 'system-under-test'),
       contract: contractRef.value,
       ...(flags.profile !== undefined ? { profile: stringFlag(flags, 'profile') } : {}),
+      ...(only !== undefined ? { only } : {}),
       helpers: {
         'login-and-authorize': loginAndAuthorize,
         'logout': logout,
@@ -376,9 +337,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
-export async function readReport(file: string): Promise<RunReport> {
-  return JSON.parse(await readFile(file, 'utf8')) as RunReport;
-}
+export { readReport };
 
 const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 if (invokedDirectly) {

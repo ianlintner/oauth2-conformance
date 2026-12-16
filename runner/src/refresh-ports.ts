@@ -16,11 +16,10 @@
  * mislabeled artifact cannot silently become (or erase) a committed result.
  */
 
-import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { ABSENT_REDACTED } from './compare.js';
-import { parsePortManifest, reportProfileConflict, type PortManifest, type PortReport } from './status-report.js';
-import { validateReport } from './schema-validate.js';
+import { parsePortManifest, type PortManifest } from './status-report.js';
+import { readReport, reportFilesUnder } from './report-input.js';
 
 export interface RefreshPortsOptions {
   from: string;
@@ -58,30 +57,6 @@ interface ReportContent {
   text: string;
 }
 
-/**
- * Reject (rather than commit) any result diff that failed a `$absent` matcher
- * but carries a non-redacted `actual` value. A `$absent` failure means a
- * secret/credential/private-key member was published; the redacted marker is
- * the only `actual` value it is ever safe to persist. An artifact produced by
- * an older runner that predates the redaction would carry the raw value here,
- * so ingestion must not copy it verbatim into docs/reports. Returns a
- * human-readable description of the first offending diff, or `undefined`.
- */
-function unredactedAbsentDiff(report: PortReport): string | undefined {
-  for (const result of report.results) {
-    const diffs = (result as unknown as { diffs?: unknown }).diffs;
-    if (!Array.isArray(diffs)) continue;
-    for (const diff of diffs) {
-      if (typeof diff !== 'object' || diff === null) continue;
-      const entry = diff as Record<string, unknown>;
-      if (entry.expected === '$absent' && entry.actual !== ABSENT_REDACTED) {
-        return `result ${JSON.stringify(result.id)} has a failed $absent diff whose actual value is not redacted`;
-      }
-    }
-  }
-  return undefined;
-}
-
 async function dirsIn(dir: string): Promise<string[]> {
   let entries;
   try {
@@ -104,45 +79,6 @@ async function filesWithSuffix(dir: string, suffix: RegExp): Promise<string[]> {
   return entries.filter((entry) => entry.isFile() && suffix.test(entry.name)).map((entry) => entry.name).sort();
 }
 
-/**
- * `readdir(..., { withFileTypes: true })` reports a symlink as neither `isFile()`
- * nor `isDirectory()`, so a symlinked report would be silently skipped — neither
- * ingested nor flagged as nested, and the stale-cleanup pass would also miss it.
- * `gh run download` produces plain files, so any symlink is unexpected input:
- * fail closed rather than follow it or drop it.
- */
-async function rejectSymlink(dir: string, name: string): Promise<void> {
-  const stats = await lstat(path.join(dir, name));
-  if (stats.isSymbolicLink()) {
-    throw new Error(`unexpected symlink in report input: ${path.join(dir, name)}`);
-  }
-}
-
-/** Recursively collect files matching a suffix under `dir`, as absolute paths. */
-async function filesUnder(dir: string, suffix: RegExp): Promise<string[]> {
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch (cause) {
-    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw cause;
-  }
-  const found: string[] = [];
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isSymbolicLink()) {
-      // A symlink is neither file nor directory under withFileTypes, so the
-      // branches below would skip it entirely; flag it explicitly instead.
-      await rejectSymlink(dir, entry.name);
-    } else if (entry.isDirectory()) {
-      found.push(...(await filesUnder(full, suffix)));
-    } else if (entry.isFile() && suffix.test(entry.name)) {
-      found.push(full);
-    }
-  }
-  return found.sort();
-}
-
 /** Read one <repo> input directory, validating manifest identity and run.json. */
 async function readInput(from: string, owner: string, name: string): Promise<PortInput> {
   const repo = `${owner}/${name}`;
@@ -156,8 +92,8 @@ async function readInput(from: string, owner: string, name: string): Promise<Por
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'));
-  } catch (cause) {
-    throw new Error(`invalid JSON in ${path.join(dir, 'run.json')}: ${cause instanceof Error ? cause.message : String(cause)}`);
+  } catch {
+    throw new Error(`invalid JSON in ${path.join(dir, 'run.json')}`);
   }
   const run = (parsed ?? {}) as Record<string, unknown>;
   if (typeof run.head_sha !== 'string' || !HEAD_SHA.test(run.head_sha)) throw new Error(`${repo}/run.json needs a 40-char head_sha`);
@@ -194,7 +130,7 @@ async function readReports(root: string, input: PortInput): Promise<ReportConten
   // List every `*.json` under `reports/` (recursively) so a partly nested
   // artifact — some reports at the top level and some in a subdirectory — is
   // detected instead of silently dropping the nested ones during stale cleanup.
-  const allJson = await filesUnder(incoming, /\.json$/);
+  const allJson = await reportFilesUnder(incoming);
   const names = allJson
     .filter((file) => path.dirname(file) === incoming)
     .map((file) => path.relative(incoming, file))
@@ -222,35 +158,14 @@ async function readReports(root: string, input: PortInput): Promise<ReportConten
   const contents: ReportContent[] = [];
   for (const name of names) {
     const file = path.join(incoming, name);
-    const text = await readFile(file, 'utf8');
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch (cause) {
-      throw new Error(`invalid JSON in report ${file}: ${cause instanceof Error ? cause.message : String(cause)}`);
-    }
-    const violations = await validateReport(path.join(root, 'schemas'), data, path.relative(input.dir, file));
-    if (violations.length > 0) throw new Error(`INVALID ${file}: ${violations.map((v) => v.message).join('; ')}`);
-    const record = data as { implementation?: unknown };
+    const record = await readReport(file, path.join(root, 'schemas'));
     if (record.implementation !== input.manifest.implementation) {
       throw new Error(
         `report ${file} declares implementation ${JSON.stringify(record.implementation)}, ` +
           `but ${input.repo}/conformance.yaml declares ${input.manifest.implementation}`,
       );
     }
-    // Apply the same per-result profile check `status` runs before aggregation, so
-    // refresh cannot write a report STATUS will later refuse to read: a
-    // non-wildcard report whose lone failing result carries a mistyped profile
-    // would otherwise be silently dropped from the committed counts on re-read.
-    const conflict = reportProfileConflict(data as PortReport);
-    if (conflict !== undefined) throw new Error(`INVALID ${file}: ${conflict}`);
-    // Reject an unredacted `$absent` failure before writing: a `$absent` diff
-    // means a forbidden member (a secret) was present, and the only safe
-    // `actual` value is the redaction marker. An older runner that predates
-    // the redaction would emit the raw value here, which must not be committed.
-    const absent = unredactedAbsentDiff(data as PortReport);
-    if (absent !== undefined) throw new Error(`INVALID ${file}: ${absent}`);
-    contents.push({ name, text: `${text.trimEnd()}\n` });
+    contents.push({ name, text: `${JSON.stringify(record, null, 2)}\n` });
   }
   return contents;
 }

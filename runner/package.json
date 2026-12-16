@@ -6,7 +6,7 @@
   "description": "Language-neutral OAuth2/OIDC conformance runner: executes YAML scenarios against a black-box system under test.",
   "packageManager": "pnpm@10.29.3",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.6.0"
   },
   "exports": {
     ".": "./src/index.ts"

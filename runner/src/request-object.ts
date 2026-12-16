@@ -52,7 +52,9 @@ export async function requestObject(context: HelperContext): Promise<import('./c
   }
 
   const kid = str(context, 'kid') ?? 'request-object';
-  const { privateKey, publicJwk } = loadSigningKey(context.scope, kid);
+  const store = context.signingKeys;
+  if (store === undefined) throw new Error('request-object: no runner signing-key store (HelperContext.signingKeys) is configured');
+  const { privateKey, publicJwk } = loadSigningKey(store, kid);
 
   const claims: Record<string, unknown> = {
     iss: clientId,

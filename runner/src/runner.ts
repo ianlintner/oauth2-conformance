@@ -17,6 +17,7 @@
 import { compareResponse, captureValue, type Diff } from './compare.js';
 import { formEntries, interpolate, type Scenario, type ScenarioStep } from './scenario.js';
 import { encodeForm, resolveUrl, sendRequest, type TransportOptions } from './http.js';
+import { StepFailure } from './step-failure.js';
 import { decodeJwtSegments } from './jwt.js';
 import { scenarioInProfile } from './profile.js';
 
@@ -67,6 +68,21 @@ export interface HelperContext {
   with: Record<string, unknown>;
   /** Run-wide login sessions (loginPath\0username\0password -> cookie), shared by every scenario in one run. */
   sessions?: Map<string, string>;
+  /**
+   * Run-wide, runner-owned signing-key store. Deliberately NOT the scenario
+   * `scope`: private signing material must never be capturable, interpolatable,
+   * assertable, or serialized into a report diff. Signing helpers mint and
+   * reuse keys here, keyed by a `kid` slot, and publish only the public JWK.
+   */
+  signingKeys?: Map<string, string>;
+  /**
+   * Scenario-scope variable names captured from an actual HTTP response during
+   * THIS run's scenario execution (i.e. a capture on a `request` step, not on a
+   * `use` helper output nor a harness-supplied value). The pq-default provenance
+   * check uses this to bind its documents to the SUT under test rather than a
+   * literal or helper-forged value.
+   */
+  httpCaptures?: Set<string>;
   /** Primary SUT base URL (readiness polling by `sut-restart`). */
   baseUrl?: string;
   /** SUT interface v2 runtime supplied by the harness; absent capabilities fail closed. */
@@ -119,9 +135,16 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
   const selected = selectScenarios(scenarios, options);
   const results: ScenarioResult[] = [];
   const sessions = new Map<string, string>();
+  // Runner-owned signing-key store: separate from every scenario capture scope
+  // so private key material can never leak into a report diff (see #3).
+  const signingKeys = new Map<string, string>();
 
   for (const scenario of selected) {
     const scope = new Map<string, string>();
+    // Names captured from actual HTTP responses this scenario (vs helper output
+    // or harness-supplied values): the pq-default provenance check rejects any
+    // document reference that is not bound to such a capture.
+    const httpCaptures = new Set<string>();
     // Harness-supplied exposition family names are scenario variables, not
     // SUT claims: the contract defines metric behaviour, not family names.
     for (const [key, value] of Object.entries(options.sut?.metrics ?? {})) {
@@ -136,9 +159,16 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
       for (let iteration = 0; iteration < repetitions; iteration += 1) {
         try {
           let actual: import('./compare.js').ActualResponse;
+          // HTTP request steps (with a `request`) capture directly from the SUT
+          // response; `use` helpers and assert-only steps do not. Only the former
+          // count as SUT-response provenance for the pq-default check.
+          const capturedFromHttp = step.use === undefined && step.assert === undefined;
         if (step.use !== undefined) {
           const helper = options.helpers?.[step.use];
-          if (helper === undefined) throw new Error(`unknown step helper: ${step.use}`);
+          if (helper === undefined) {
+            error = `unknown step helper: ${step.use}`;
+            throw new Error(error);
+          }
           actual = await helper({
             send: (request) =>
               sendRequest(
@@ -148,6 +178,8 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
             scope,
             with: step.with ?? {},
             sessions,
+            signingKeys,
+            httpCaptures,
             baseUrl: options.baseUrl,
             ...(options.sut !== undefined ? { sut: options.sut } : {}),
             ...(options.sut?.logoutReceiverInstance !== undefined ? { logoutReceiver: options.sut.logoutReceiverInstance } : {}),
@@ -192,6 +224,7 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
             diffs.push({ path: `${step.id}.capture.${name}`, expected: expression, actual: undefined, reason: 'capture expression found no value' });
           } else {
             scope.set(name, value);
+            if (capturedFromHttp) httpCaptures.add(name);
           }
         }
         if (step.assert !== undefined) {
@@ -267,7 +300,9 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
           );
         }
       } catch (cause) {
-        error = cause instanceof Error ? cause.message : String(cause);
+        // Exceptions can carry URLs, request bodies or response snippets. Only
+        // emit categories we construct ourselves, never an exception message.
+        error ??= StepFailure.diagnostic(cause);
         diffs.push({ path: step.id, expected: '<step completes>', actual: undefined, reason: `step threw: ${error}` });
         break stepsLoop;
       }

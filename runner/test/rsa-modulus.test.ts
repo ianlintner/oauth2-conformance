@@ -99,3 +99,34 @@ test('$rsaModulusBitsAtLeast fails closed on a malformed RSA modulus', () => {
   assert.equal(diffs.length, 1);
   assert.match(diffs[0]!.reason, /invalid RSA modulus/);
 });
+
+test('$hasKeyType failure reports key types/counts and never raw JWK bytes', () => {
+  const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
+  const keys = [
+    { kty: 'RSA', n: 'PRIVATE-SENTINEL', e: 'AQAB' },
+    { kty: 'EC', crv: 'P-256', x: 'AAAASEED', y: 'BBBBSEED', d: 'PRIVATE-SENTINEL' },
+  ];
+  const diffs = compareResponse(expect, jwksResponse(keys));
+  assert.equal(diffs.length, 1);
+  assert.match(diffs[0]!.reason, /no JWK with kty AKP/);
+  // The observation must name recognized key types only, never raw JWK bytes or arbitrary strings.
+  assert.deepEqual(diffs[0]!.actual, ['RSA', 'EC']);
+  const serialized = JSON.stringify(diffs[0]);
+  assert.ok(!serialized.includes('PRIVATE-SENTINEL'));
+  assert.ok(!serialized.includes('AAAASEED'));
+  assert.ok(!serialized.includes('BBBBSEED'));
+});
+
+test('$hasKeyType omits malformed non-string kty without throwing', () => {
+  const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
+  const keys = [
+    { kty: 'RSA', n: 'AAAA', e: 'AQAB' },
+    { kty: { toString: null } },
+  ];
+  const diffs = compareResponse(expect, jwksResponse(keys));
+  assert.equal(diffs.length, 1);
+  assert.match(diffs[0]!.reason, /no JWK with kty AKP/);
+  // The failing summary must only list recognized key types, not throw on String({toString:null}).
+  assert.deepEqual(diffs[0]!.actual, ['RSA']);
+  assert.doesNotThrow(() => JSON.stringify(diffs[0]));
+});

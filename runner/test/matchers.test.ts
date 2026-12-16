@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureValue, compareResponse, ABSENT_REDACTED, type ActualResponse } from '../src/compare.js';
+import { isHasKeyTypeMatcher } from '../src/matchers.js';
 
 const runnerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -82,6 +83,20 @@ test('assert-only steps fail closed on a mismatched capture', () => {
   const scope = new Map<string, string>([['iat', '1700000000'], ['exp', '1700000000']]);
   const expect = { status: 200, json: { check: { $ltCapture: ['iat', 'exp'] } } } as never;
   assert.equal(compareResponse(expect, response(200, { check: true }), scope).length, 1);
+});
+
+test('$hasKeyType matcher accepts AKP alongside RSA/EC/OKP', () => {
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: 'AKP' }), true);
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: ['RSA', 'AKP'] }), true);
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: 'oct' }), false);
+  assert.equal(isHasKeyTypeMatcher({ $hasKeyType: [] }), false);
+});
+
+test('$hasKeyType matches a published AKP key end-to-end', () => {
+  const expect = { status: 200, json: { $hasKeyType: 'AKP' } } as never;
+  const body = { keys: [{ kty: 'RSA', n: 'AAAA', e: 'AQAB' }, { kty: 'AKP', alg: 'ML-DSA-65', pub: 'AAAA' }] };
+  assert.deepEqual(compareResponse(expect, response(200, body)), []);
+  assert.equal(compareResponse(expect, response(200, { keys: [{ kty: 'RSA', n: 'AAAA', e: 'AQAB' }] })).length, 1);
 });
 
 test('$contains matcher passes when the array contains the value, fails otherwise', () => {
@@ -214,8 +229,9 @@ test('$gtCapture failure diff states the > operator, not <', () => {
   const expect = { status: 200, json: { ordering: { $gtCapture: ['exp', 'iat'] } } } as never;
   const diffs = compareResponse(expect, response(200, { ordering: true }), scope);
   assert.equal(diffs.length, 1);
-  assert.equal(diffs[0]?.expected, '$gtCapture exp > iat');
-  assert.match(diffs[0]?.reason ?? '', /100 is not > 200/);
+  assert.equal(diffs[0]?.expected, '$gtCapture');
+  assert.match(diffs[0]?.reason ?? '', /is not >/);
+  assert.doesNotMatch(JSON.stringify(diffs), /100|200/);
 });
 
 test('$ltCapture failure diff states the < operator', () => {
@@ -223,7 +239,9 @@ test('$ltCapture failure diff states the < operator', () => {
   const expect = { status: 200, json: { ordering: { $ltCapture: ['iat', 'exp'] } } } as never;
   const diffs = compareResponse(expect, response(200, { ordering: true }), scope);
   assert.equal(diffs.length, 1);
-  assert.equal(diffs[0]?.expected, '$ltCapture iat < exp');
+  assert.equal(diffs[0]?.expected, '$ltCapture');
+  assert.match(diffs[0]?.reason ?? '', /is not </);
+  assert.doesNotMatch(JSON.stringify(diffs), /100|200/);
 });
 
 test('matchers work end-to-end through the CLI against a mock SUT', async () => {

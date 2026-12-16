@@ -94,6 +94,8 @@ export interface SutRuntime {
   rotateSigningKey?: { path: string };
   /** Presence enables the `check-alg-jwks` helper (contract section 7.15); no companion fields. */
   algAgility?: Record<string, never>;
+  /** Presence enables the `check-alg-jwks` with.require_pq_default assertion (contract section 7.16); no companion fields. */
+  pqDefault?: Record<string, never>;
 }
 
 /** RFC 8705 `x5t#S256`: base64url SHA-256 of the DER certificate, no padding. */
@@ -107,7 +109,7 @@ export function x5tS256(pem: string): string {
   return createHash('sha256').update(der).digest('base64url');
 }
 
-const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility'];
+const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility', 'pqDefault'];
 
 /** Prometheus exposition identifier grammars (metric family vs label name). */
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -288,6 +290,11 @@ export async function parseSutConfig(text: string, baseDir: string): Promise<Sut
   if (root.algAgility !== undefined) {
     exactKeys(obj(root.algAgility, 'algAgility'), [], 'algAgility');
     out.algAgility = {};
+  }
+
+  if (root.pqDefault !== undefined) {
+    exactKeys(obj(root.pqDefault, 'pqDefault'), [], 'pqDefault');
+    out.pqDefault = {};
   }
   return out;
 }
