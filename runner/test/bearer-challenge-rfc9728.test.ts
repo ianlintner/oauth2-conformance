@@ -32,12 +32,16 @@ function stepExpectation(scenario: Scenario, stepId: string): ScenarioExpectatio
 
 const MISSING_TOKEN_PASS = [
   'Bearer',
+  'bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
   'Bearer realm="example", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", scope="openid"',
   'Bearer realm="a, realm=b"',
+  'Bearer realm="a\\"b", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer realm="a, error=invalid_token"',
+  'Bearer resource_metadata="https://rs.example/meta?a=1,error=x"',
   'Basic realm="legacy", Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Negotiate YQ==, Bearer realm="a"',
   'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", DPoP algs="ES256"',
 ];
 
@@ -46,7 +50,10 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
   { label: 'empty header', headers: { 'www-authenticate': '' } },
   { label: 'trailing comma', headers: { 'www-authenticate': 'Bearer ,' } },
   { label: 'malformed token68 on Bearer', headers: { 'www-authenticate': 'Bearer foo' } },
+  { label: 'bare padding token68 on Negotiate', headers: { 'www-authenticate': 'Negotiate ===, Bearer realm="a"' } },
+  { label: 'empty auth-param value', headers: { 'www-authenticate': 'Bearer foo=' } },
   { label: 'unterminated quoted-string', headers: { 'www-authenticate': 'Bearer realm="unterminated' } },
+  { label: 'control char in quoted-string', headers: { 'www-authenticate': 'Bearer realm="a\x07b"' } },
   { label: 'non-Bearer scheme Basic', headers: { 'www-authenticate': 'Basic realm="example"' } },
   { label: 'non-Bearer prefix BearerFoo', headers: { 'www-authenticate': 'BearerFoo' } },
   { label: 'error param on missing token', headers: { 'www-authenticate': 'Bearer error="invalid_token"' } },
@@ -59,17 +66,24 @@ const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
     headers: { 'www-authenticate': 'Bearer ERROR="invalid_token"' },
   },
   { label: 'duplicate realm params', headers: { 'www-authenticate': 'Bearer realm="a", realm="b"' } },
+  {
+    label: 'duplicate resource_metadata params',
+    headers: { 'www-authenticate': 'Bearer resource_metadata="https://rs.example/a", resource_metadata="https://rs.example/b"' },
+  },
   { label: 'duplicate case-insensitive REALM params', headers: { 'www-authenticate': 'Bearer realm="a",REALM="b"' } },
   { label: 'multiple Bearer challenges', headers: { 'www-authenticate': 'Bearer realm="a", Bearer realm="b"' } },
 ];
 
 const INVALID_TOKEN_PASS = [
   'Bearer error="invalid_token"',
+  'BEARER Error="invalid_token", Resource_Metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer error="invalid_token", resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
   'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource", error="invalid_token"',
   'Bearer realm="example", error="invalid_token", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer error="invalid_token", error_description="Token expired", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Bearer realm="a, realm=b", error="invalid_token"',
+  'Negotiate YQ==, Bearer error="invalid_token"',
+  'Negotiate YQ=, Bearer error="invalid_token"',
   'Bearer error="invalid_token", DPoP algs="ES256"',
 ];
 
@@ -81,10 +95,12 @@ const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string>
     headers: { 'www-authenticate': 'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"' },
   },
   { label: 'wrong error code', headers: { 'www-authenticate': 'Bearer error="insufficient_scope"' } },
+  { label: 'wrong error code case', headers: { 'www-authenticate': 'Bearer error="INVALID_TOKEN"' } },
   { label: 'unquoted error value', headers: { 'www-authenticate': 'Bearer error=invalid_token' } },
   { label: 'error prefix mismatch', headers: { 'www-authenticate': 'Bearer noterror="invalid_token"' } },
   { label: 'error suffix mismatch', headers: { 'www-authenticate': 'Bearer error="invalid_token_extra"' } },
   { label: 'non-Bearer scheme', headers: { 'www-authenticate': 'Basic error="invalid_token"' } },
+  { label: 'bare padding token68 on Negotiate', headers: { 'www-authenticate': 'Negotiate ===, Bearer error="invalid_token"' } },
   {
     label: 'error belongs to another challenge',
     headers: { 'www-authenticate': 'Bearer realm="api", Basic error="invalid_token"' },

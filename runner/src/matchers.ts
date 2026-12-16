@@ -318,7 +318,12 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
     while (p < len && TCHAR_RE.test(input[p]!)) p++;
     if (p === pos) return false;
     while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
-    return p < len && input[p] === '=';
+    if (p >= len || input[p] !== '=') return false;
+    p++;
+    while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
+    // An auth-param value begins with '"' or a token (tchar). Trailing '=' / ',' / EOF
+    // indicates token68 padding (e.g. "Negotiate YQ==") or an empty value.
+    return p < len && (input[p] === '"' || TCHAR_RE.test(input[p]!));
   };
 
   const challenges: AuthChallenge[] = [];
@@ -341,14 +346,15 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
 
     const params: AuthParam[] = [];
     if (!peekIsAuthParam()) {
-      // Non-Bearer schemes may use RFC 9110 token68 credentials.
+      // Non-Bearer schemes may use RFC 9110 token68 credentials:
+      // token68 = 1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="
       if (scheme.toLowerCase() === 'bearer') {
         return { error: 'Bearer challenge must use auth-param syntax' };
       }
-      const start = pos;
+      const baseStart = pos;
       while (pos < len && /^[A-Za-z0-9\-._~+/]$/.test(input[pos]!)) pos++;
+      if (pos === baseStart) return { error: 'malformed challenge parameter in WWW-Authenticate' };
       while (pos < len && input[pos] === '=') pos++;
-      if (pos === start) return { error: 'malformed challenge parameter in WWW-Authenticate' };
       skipOws();
       challenges.push({ scheme, params });
       if (pos < len) {
@@ -377,13 +383,19 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
         let closed = false;
         while (pos < len) {
           const ch = input[pos]!;
-          if (ch === '\r' || ch === '\n' || ch === '\0') {
+          const code = ch.charCodeAt(0);
+          if ((code < 0x20 && ch !== '\t') || code === 0x7f) {
             return { error: 'invalid control character in quoted-string' };
           }
           if (ch === '\\') {
             pos++;
             if (pos >= len) return { error: 'unterminated escape in quoted-string' };
-            val += input[pos]!;
+            const esc = input[pos]!;
+            const escCode = esc.charCodeAt(0);
+            if ((escCode < 0x20 && esc !== '\t') || escCode === 0x7f) {
+              return { error: 'invalid control character in quoted-string escape' };
+            }
+            val += esc;
             pos++;
             continue;
           }

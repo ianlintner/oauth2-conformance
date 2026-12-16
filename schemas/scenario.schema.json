@@ -288,6 +288,35 @@
                         "values"
                       ]
                     }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "check": {
+                          "const": "bearerChallenge"
+                        }
+                      },
+                      "required": [
+                        "check"
+                      ]
+                    },
+                    "then": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "forbidError",
+                              "error"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "values"
+                            ]
+                          }
+                        ]
+                      }
+                    }
                   }
                 ]
               }
