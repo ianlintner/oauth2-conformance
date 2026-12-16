@@ -1,0 +1,128 @@
+/**
+ * Regression guards for RFC 9728 §5.1 compatibility on the four stable Bearer
+ * 401 scenarios (`token-lifecycle.bearer.missing-token`,
+ * `token-lifecycle.bearer.invalid-token`, `token-lifecycle.revocation.access-token`,
+ * and `oidc-basic.userinfo.missing-token-401`).
+ *
+ * Each scenario must accept both legacy RFC 6750 challenges and RFC 9728
+ * challenges carrying `resource_metadata="..."`, while still rejecting missing
+ * headers, non-Bearer schemes, unexpected `error=` on missing-token 401s,
+ * missing `error="invalid_token"` on invalid-token 401s, and duplicate `realm`.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { compareResponse, type ActualResponse } from '../src/compare.js';
+import { parseScenario, type Scenario, type ScenarioExpectation } from '../src/scenario.js';
+
+const repository = path.resolve(import.meta.dirname, '../..');
+
+async function loadScenario(relPath: string): Promise<Scenario> {
+  return parseScenario(parseYaml(await readFile(path.join(repository, relPath), 'utf8')));
+}
+
+function stepExpectation(scenario: Scenario, stepId: string): ScenarioExpectation {
+  const step = scenario.steps.find((s) => s.id === stepId);
+  assert.ok(step?.expect, `${scenario.id} step ${stepId} must define expect`);
+  return step.expect;
+}
+
+const MISSING_TOKEN_PASS = [
+  'Bearer',
+  'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
+  'Bearer realm="example", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource", scope="openid"',
+];
+
+const MISSING_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string> }> = [
+  { label: 'missing header', headers: {} },
+  { label: 'empty header', headers: { 'www-authenticate': '' } },
+  { label: 'trailing space only', headers: { 'www-authenticate': 'Bearer ' } },
+  { label: 'non-Bearer scheme Basic', headers: { 'www-authenticate': 'Basic realm="example"' } },
+  { label: 'non-Bearer prefix BearerFoo', headers: { 'www-authenticate': 'BearerFoo' } },
+  { label: 'error param on missing token', headers: { 'www-authenticate': 'Bearer error="invalid_token"' } },
+  {
+    label: 'resource_metadata plus error param on missing token',
+    headers: { 'www-authenticate': 'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource", error="invalid_token"' },
+  },
+  {
+    label: 'case-insensitive ERROR param on missing token',
+    headers: { 'www-authenticate': 'Bearer ERROR="invalid_token"' },
+  },
+  { label: 'duplicate realm params', headers: { 'www-authenticate': 'Bearer realm="a", realm="b"' } },
+  { label: 'duplicate case-insensitive REALM params', headers: { 'www-authenticate': 'Bearer realm="a",REALM="b"' } },
+];
+
+const INVALID_TOKEN_PASS = [
+  'Bearer error="invalid_token"',
+  'Bearer error="invalid_token", resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"',
+  'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource", error="invalid_token"',
+  'Bearer realm="example", error="invalid_token", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+  'Bearer error="invalid_token", error_description="Token expired", resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
+];
+
+const INVALID_TOKEN_FAIL: Array<{ label: string; headers: Record<string, string> }> = [
+  { label: 'missing header', headers: {} },
+  { label: 'bare Bearer without error', headers: { 'www-authenticate': 'Bearer' } },
+  {
+    label: 'resource_metadata without error',
+    headers: { 'www-authenticate': 'Bearer resource_metadata="http://localhost:8080/.well-known/oauth-protected-resource"' },
+  },
+  { label: 'wrong error code', headers: { 'www-authenticate': 'Bearer error="insufficient_scope"' } },
+  { label: 'error prefix mismatch', headers: { 'www-authenticate': 'Bearer noterror="invalid_token"' } },
+  { label: 'error suffix mismatch', headers: { 'www-authenticate': 'Bearer error="invalid_token_extra"' } },
+  { label: 'non-Bearer scheme', headers: { 'www-authenticate': 'Basic error="invalid_token"' } },
+  {
+    label: 'duplicate realm params',
+    headers: { 'www-authenticate': 'Bearer realm="a", realm="b", error="invalid_token"' },
+  },
+];
+
+test('missing-token Bearer 401 scenarios accept legacy and RFC 9728 challenges and reject invalid ones', async () => {
+  for (const rel of [
+    'scenarios/token-lifecycle/bearer/missing-token.yaml',
+    'scenarios/oidc-basic/userinfo/missing-token-401.yaml',
+  ]) {
+    const scenario = await loadScenario(rel);
+    assert.equal(scenario.status, 'stable');
+    const expect = stepExpectation(scenario, 'userinfo');
+
+    for (const header of MISSING_TOKEN_PASS) {
+      const actual: ActualResponse = { status: 401, headers: { 'www-authenticate': header }, body: undefined };
+      assert.deepEqual(compareResponse(expect, actual), [], `${scenario.id} should accept ${header}`);
+    }
+    for (const { label, headers } of MISSING_TOKEN_FAIL) {
+      const actual: ActualResponse = { status: 401, headers, body: undefined };
+      assert.ok(
+        compareResponse(expect, actual).length > 0,
+        `${scenario.id} must reject ${label}`,
+      );
+    }
+  }
+});
+
+test('invalid-token and revocation Bearer 401 scenarios accept legacy and RFC 9728 challenges and reject invalid ones', async () => {
+  for (const rel of [
+    'scenarios/token-lifecycle/bearer/invalid-token.yaml',
+    'scenarios/token-lifecycle/revocation/access-token.yaml',
+  ]) {
+    const scenario = await loadScenario(rel);
+    assert.equal(scenario.status, 'stable');
+    const expect = stepExpectation(scenario, 'userinfo');
+    const body = rel.includes('invalid-token') ? { error: 'invalid_token' } : undefined;
+
+    for (const header of INVALID_TOKEN_PASS) {
+      const actual: ActualResponse = { status: 401, headers: { 'www-authenticate': header }, body };
+      assert.deepEqual(compareResponse(expect, actual), [], `${scenario.id} should accept ${header}`);
+    }
+    for (const { label, headers } of INVALID_TOKEN_FAIL) {
+      const actual: ActualResponse = { status: 401, headers, body };
+      assert.ok(
+        compareResponse(expect, actual).length > 0,
+        `${scenario.id} must reject ${label}`,
+      );
+    }
+  }
+});

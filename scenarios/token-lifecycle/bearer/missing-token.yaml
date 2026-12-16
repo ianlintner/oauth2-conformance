@@ -1,9 +1,9 @@
 id: token-lifecycle.bearer.missing-token
-title: "A protected-resource request without credentials gets 401 and a bare Bearer challenge"
+title: "A protected-resource request without credentials gets 401 and a Bearer challenge"
 requirements: ["RFC6750-3-missing-token-challenge","RFC6750-3-challenge-scheme-bearer","RFC6750-3-realm-at-most-once"]
 profile: token-lifecycle
 status: stable
-note: "INV-BEARER-CHALLENGE. The exact header value Bearer also shows the challenge has no realm param."
+note: "INV-BEARER-CHALLENGE. Allows optional RFC 9728 resource_metadata / single realm params while forbidding error= (no token was presented) and duplicate realm params."
 steps:
   - id: userinfo
     request:
@@ -11,4 +11,4 @@ steps:
       path: /oauth/userinfo
     expect:
       status: 401
-      headers: {"www-authenticate":"Bearer"}
+      headers: { www-authenticate: { $regex: '^Bearer(?![^\n]*[\s,][eE][rR][rR][oO][rR]\s*=)(?![^\n]*[\s,][rR][eE][aA][lL][mM]\s*=[^\n]*[\s,][rR][eE][aA][lL][mM]\s*=)(?:$|\s+\S.*)$' } }
