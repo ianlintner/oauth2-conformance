@@ -349,8 +349,8 @@ function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error
     if (p >= len || input[p] !== '=') return false;
     p++;
     while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
-    if (p >= len) return true;
-    // Trailing `=` padding in token68 ends at `,` or EOF; anything starting a value is auth-param.
+    // Trailing `=` padding in token68 ends at EOF, `=`, or `,`; anything starting a value is auth-param.
+    if (p >= len) return false;
     return input[p] !== '=' && input[p] !== ',';
   };
 

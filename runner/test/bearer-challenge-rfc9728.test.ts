@@ -8,7 +8,7 @@
  * challenges carrying `resource_metadata="..."`, enforce RFC 9110 sender syntax
  * (no empty list elements, no BWS around `=`), validate RFC 6750 §3 absolute
  * web `error_uri` values, and reject missing headers, non-Bearer schemes,
- * unexpected error params on missing-token 401s, missing/wrong/duplicate
+ * unexpected error params on missing-token 401s, absent, wrong, or duplicate
  * `error` on invalid-token 401s, and duplicate `realm` parameters.
  */
 import { test } from 'node:test';
@@ -45,6 +45,8 @@ const MISSING_TOKEN_PASS = [
   'Bearer resource_metadata="https://rs.example/meta?a=1,error=x"',
   'Basic realm="legacy", Bearer resource_metadata="https://rs.example/.well-known/oauth-protected-resource"',
   'Negotiate YQ==, Bearer realm="a"',
+  'Bearer realm="a", Negotiate YWI=',
+  'Bearer realm="a", Negotiate YWI==',
   'Bearer, Basic realm="legacy"',
   'Bearer , Basic realm="legacy"',
   'Bearer\t, Basic realm="legacy"',
@@ -137,6 +139,7 @@ const INVALID_TOKEN_PASS = [
   'Bearer realm="a", error="invalid_token", Bearer realm="b", error="invalid_token"',
   'Negotiate YQ==, Bearer error="invalid_token"',
   'Negotiate YQ=, Bearer error="invalid_token"',
+  'Bearer error=invalid_token, Negotiate YWI=',
   'Bearer error="invalid_token", DPoP algs="ES256"',
 ];
 

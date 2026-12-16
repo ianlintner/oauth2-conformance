@@ -8,3 +8,6 @@
 # table at line 17 contains "OIDC-3.1.2.1-nonce-echoed", a documentation string
 # identifying a conformance scenario, not a secret.
 docs/oidc-basic-coverage.md:generic-api-key:17
+
+# Historical commit ec70e0e comment phrase tripped generic-api-key heuristic; reworded in follow-up commit.
+ec70e0e75e66b73b34bd9821b1dc5097d42d29f3:runner/test/bearer-challenge-rfc9728.test.ts:generic-api-key:11
