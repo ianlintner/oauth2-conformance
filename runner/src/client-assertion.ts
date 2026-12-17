@@ -30,7 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { interpolate } from './scenario.js';
-import { b64url, loadMlDsaSigningKey, loadRsaSigningKey, loadSigningKey, signEs256, signMlDsa, signRs256 } from './signing-key.js';
+import { b64url, loadMlDsaSigningKey, loadRsaSigningKey, loadSigningKey, signWithKey } from './signing-key.js';
 import type { HelperContext } from './runner.js';
 
 const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'jti', 'iat'] as const;
@@ -66,16 +66,17 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
   if (!(KEY_KTYS as readonly unknown[]).includes(keyKty)) {
     throw new Error(`client-assertion: with.key_kty must be one of ${KEY_KTYS.join(', ')}`);
   }
-  // For an AKP key the signing alg must be an ML-DSA alg (default ML-DSA-65);
-  // the header alg and the published JWK alg are the same value.
-  const alg = str(context, 'alg') ?? (keyKty === 'AKP' ? 'ML-DSA-65' : 'ES256');
-  if (keyKty === 'AKP' && !(ML_DSA_ALGS as readonly string[]).includes(alg)) {
+  // `with.alg` is an explicit header override (a deliberate negative-control
+  // mismatch like `alg: ES256, key_kty: RSA`); when absent the header alg must
+  // equal the key's effective alg so the emitted JWS is internally consistent.
+  const explicitAlg = str(context, 'alg');
+  if (keyKty === 'AKP' && explicitAlg !== undefined && !(ML_DSA_ALGS as readonly string[]).includes(explicitAlg)) {
     throw new Error(`client-assertion: with.alg for key_kty AKP must be one of ${ML_DSA_ALGS.join(', ')}`);
   }
-  const { privateKey, publicJwk } = keyKty === 'RSA'
+  const { privateKey, publicJwk, alg: effectiveAlg } = keyKty === 'RSA'
     ? loadRsaSigningKey(context.signingKeys ?? failKeyStore(), kid)
     : keyKty === 'AKP'
-      ? loadMlDsaSigningKey(context.signingKeys ?? failKeyStore(), kid, alg as 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87')
+      ? loadMlDsaSigningKey(context.signingKeys ?? failKeyStore(), kid, (explicitAlg as 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87') ?? 'ML-DSA-65')
       : loadSigningKey(context.signingKeys ?? failKeyStore(), kid);
 
   const exp = with_.exp;
@@ -83,7 +84,13 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
     throw new Error('client-assertion: with.exp must be a number (seconds from now)');
   }
 
-  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'JWT', alg, jwk: publicJwk };
+  // The header claims the caller's explicit alg when supplied, otherwise the
+  // key's effective alg; the signature is always computed with the effective
+  // alg (the algorithm the key actually supports), so the positive path is
+  // internally consistent while a deliberate `with.alg` mismatch stays broken
+  // (header disagrees with the key) exactly as the negative control requires.
+  const headerAlg = explicitAlg ?? effectiveAlg;
+  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'JWT', alg: headerAlg, jwk: publicJwk };
   const claims: Record<string, unknown> = {
     iss: str(context, 'iss'),
     sub: str(context, 'sub'),
@@ -95,11 +102,7 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
   for (const name of omit as string[]) delete claims[name];
 
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(claims))}`;
-  let signature = keyKty === 'RSA'
-    ? signRs256(privateKey, signingInput)
-    : keyKty === 'AKP'
-      ? signMlDsa(privateKey, signingInput)
-      : signEs256(privateKey, signingInput);
+  let signature = signWithKey(privateKey, effectiveAlg, signingInput);
   if (tamper === 'alg_none') {
     header.alg = 'none';
     delete header.jwk;

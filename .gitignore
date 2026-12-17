@@ -7,3 +7,4 @@ coverage/
 .env.*
 .worktrees/
 /.mtls-fixtures/
+/.client-keys-fixtures/

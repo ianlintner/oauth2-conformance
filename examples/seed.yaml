@@ -68,9 +68,10 @@ clients:
     redirect_uris: ["https://client.example/callback"]
     grant_types: ["urn:ietf:params:oauth:grant-type:device_code"]
   # private_key_jwt client (RFC 7523), extended-grants profile. The jwks entry
-  # is a synthetic test fixture carrying public key material only (no private
-  # key); the runner-side client-assertion helper generates the matching
-  # private key per run and the scenario copies the public side into this field.
+  # carries public key material only (no private key). Its private half is
+  # derived deterministically at run time by examples/client-keys/generate.py
+  # (SHA-256("oauth2-conformance/client-keys/client-jwt/v1") -> P-256 scalar)
+  # and supplied to the runner via --sut-config clientKeys; never committed.
   - client_id: client-jwt
     token_endpoint_auth_method: private_key_jwt
     redirect_uris: ["https://client.example/callback"]
@@ -80,8 +81,8 @@ clients:
         - kty: EC
           kid: client-assertion
           crv: P-256
-          x: MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4
-          y: 4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM
+          x: 235TEyO39f-aig8_I2QIY51b_vwt7lDkh7ixt0gARYk
+          y: WuXdBidtpk-nPjvyzDqQabe7t70DxNBMqdwuAkMLDes
           alg: ES256
   # RFC 8705 mTLS client. No secret or JWK: the registered Subject DN is the
   # credential, and every access token is bound to the presented certificate.
