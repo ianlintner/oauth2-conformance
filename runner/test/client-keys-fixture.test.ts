@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
+import { createPrivateKey, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,7 @@ import {
   isAlgCompatibleWithKey,
   loadConfiguredClientKey,
   preloadClientKeys,
+  signWithKey,
 } from '../src/signing-key.js';
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
@@ -126,6 +127,35 @@ test('valid PEM and JWK private keys preload and rebuild a public-only publicJwk
     assert.deepEqual(loaded!.publicJwk, jwkRun['client-assertion']!.publicJwk);
     for (const field of SECRET_FIELDS) assert.ok(!(field in loaded!.publicJwk));
     assert.equal(loadConfiguredClientKey(store, 'not-a-kid'), undefined);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('a preloaded configured key signs an artifact that verifies against the seed JWK', () => {
+  const out = tmpDir('ck-sign-');
+  try {
+    generateFixtures(out);
+    // Load the registered key via the runner's own plumbing, then prove its private half matches the seed's public (x, y).
+    const seedJwk = { kty: 'EC', crv: 'P-256', x: '235TEyO39f-aig8_I2QIY51b_vwt7lDkh7ixt0gARYk', y: 'WuXdBidtpk-nPjvyzDqQabe7t70DxNBMqdwuAkMLDes' };
+    const store = new Map<string, string>();
+    preloadClientKeys(store, { 'client-assertion': { keyPem: readFileSync(path.join(out, 'client-assertion.key.pem'), 'utf8'), publicJwk: seedJwk } });
+    const loaded = loadConfiguredClientKey(store, 'client-assertion');
+    assert.ok(loaded);
+    const input = Buffer.from('hello registered key');
+    const signature = signWithKey(loaded!.privateKey, 'ES256', input.toString());
+    const seedPublicKey = createPublicKey({ key: seedJwk, format: 'jwk' });
+    assert.equal(verify('sha256', input, { key: seedPublicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64url')), true, 'ES256 signature must verify against the seed-registered JWK');
+
+    // The unregistered RSA negative-control key also signs a verifiable artifact (n/e re-derived from PEM by preload).
+    preloadClientKeys(store, { 'client-assertion-rsa': { keyPem: readFileSync(path.join(out, 'client-assertion-rsa.key.pem'), 'utf8'), publicJwk: { kty: 'RSA', n: '', e: '' } } });
+    const rsa = loadConfiguredClientKey(store, 'client-assertion-rsa');
+    assert.ok(rsa);
+    const rsaSig = signWithKey(rsa!.privateKey, 'RS256', input.toString());
+    assert.equal(verify('sha256', input, createPublicKey({ key: rsa!.publicJwk, format: 'jwk' }), Buffer.from(rsaSig, 'base64url')), true, 'RS256 signature must verify against its public JWK');
+
+    // A missing AKP alg is diagnosed, not silently degraded to a blank alg.
+    assert.throws(() => defaultAlgForKey({ kty: 'AKP', pub: 'x' }), /missing its alg/);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

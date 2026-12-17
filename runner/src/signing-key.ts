@@ -131,7 +131,10 @@ export function defaultAlgForKey(publicJwk: Record<string, string>): string {
     if (publicJwk.crv === 'P-521') return 'ES512';
   }
   if (publicJwk.kty === 'RSA') return 'RS256';
-  if (publicJwk.kty === 'AKP') return publicJwk.alg ?? '';
+  if (publicJwk.kty === 'AKP') {
+    if (publicJwk.alg !== undefined && publicJwk.alg !== '') return publicJwk.alg;
+    throw new Error('defaultAlgForKey: AKP key is missing its alg');
+  }
   throw new Error(`defaultAlgForKey: unsupported key type ${publicJwk.kty ?? '<missing kty>'}`);
 }
 
