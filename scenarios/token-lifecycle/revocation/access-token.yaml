@@ -3,7 +3,7 @@ title: "Revoking an access token returns 200 and the token is immediately inacti
 requirements: ["RFC7009-2.2-success-200","RFC7009-2-access-revocation-supported","RFC7009-2.1-revocation-immediate","RFC7662-4-revoked-token-inactive"]
 profile: token-lifecycle
 status: stable
-note: "INV-REVOKED-TOKEN-DEAD."
+note: "INV-REVOKED-TOKEN-DEAD. UserInfo 401 challenge requires Bearer with error=\"invalid_token\" and at most one realm, allowing optional RFC 9728 resource_metadata."
 steps:
   - id: auth
     use: login-and-authorize
@@ -60,4 +60,4 @@ steps:
       headers: {"authorization":"Bearer {{at}}"}
     expect:
       status: 401
-      headers: {"www-authenticate":"Bearer error=\"invalid_token\""}
+      headers: { www-authenticate: { $headerCheck: { check: bearerChallenge, error: invalid_token } } }

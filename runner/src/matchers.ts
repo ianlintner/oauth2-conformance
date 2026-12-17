@@ -198,7 +198,8 @@ export function rsaModulusBits(n: unknown): number | undefined {
 export type HeaderCheck =
   | { check: 'oneOf'; values: string[] }
   | { check: 'frameAncestors'; values: string[] }
-  | { check: 'noThirdPartyFetch' };
+  | { check: 'noThirdPartyFetch' }
+  | { check: 'bearerChallenge'; forbidError?: boolean; allowBare?: boolean; error?: string };
 
 /** True when `value` is a semantic header-check matcher. */
 export function isHeaderCheck(value: unknown): boolean {
@@ -207,13 +208,33 @@ export function isHeaderCheck(value: unknown): boolean {
   return headerCheckValid(spec);
 }
 
-function headerCheckValid(spec: unknown): boolean {
+function hasOnlyAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  return Object.keys(obj).every((k) => allowed.has(k));
+}
+
+function headerCheckValid(spec: unknown, allowHeader = false): boolean {
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
   const s = spec as Record<string, unknown>;
+  const withHeader = (keys: string[]) => new Set(allowHeader ? ['header', ...keys] : keys);
   if (s.check === 'oneOf' || s.check === 'frameAncestors') {
-    return Array.isArray(s.values) && s.values.length > 0 && s.values.every((v) => typeof v === 'string' && v.length > 0);
+    return (
+      hasOnlyAllowedKeys(s, withHeader(['check', 'values'])) &&
+      Array.isArray(s.values) &&
+      s.values.length > 0 &&
+      s.values.every((v) => typeof v === 'string' && v.length > 0)
+    );
   }
-  return s.check === 'noThirdPartyFetch';
+  if (s.check === 'bearerChallenge') {
+    if (!hasOnlyAllowedKeys(s, withHeader(['check', 'forbidError', 'allowBare', 'error']))) return false;
+    const forbidOk = s.forbidError === undefined || typeof s.forbidError === 'boolean';
+    const allowBareOk = s.allowBare === undefined || typeof s.allowBare === 'boolean';
+    const errorOk = s.error === undefined || (typeof s.error === 'string' && s.error.length > 0);
+    return forbidOk && allowBareOk && errorOk && !(s.forbidError !== undefined && s.error !== undefined);
+  }
+  if (s.check === 'noThirdPartyFetch') {
+    return hasOnlyAllowedKeys(s, withHeader(['check']));
+  }
+  return false;
 }
 
 /** True when `value` is an `$anyHeader` spec: a nonempty list of header+check items. */
@@ -221,10 +242,11 @@ export function isAnyHeaderCheckSpec(value: unknown): boolean {
   const spec = value;
   if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return false;
   const s = spec as Record<string, unknown>;
+  if (!hasOnlyAllowedKeys(s, new Set(['checks']))) return false;
   return Array.isArray(s.checks) && s.checks.length > 0 && s.checks.every((c) => {
     if (c === null || typeof c !== 'object' || Array.isArray(c)) return false;
     const item = c as Record<string, unknown>;
-    return typeof item.header === 'string' && item.header.length > 0 && headerCheckValid(item);
+    return typeof item.header === 'string' && item.header.length > 0 && headerCheckValid(item, true);
   });
 }
 
@@ -257,6 +279,9 @@ export function headerCheckFailure(check: HeaderCheck, value: string | undefined
     const allowed = check.values.map((v) => `'${v.toLowerCase()}'`);
     return sources.every((s) => allowed.includes(s)) ? undefined : `frame-ancestors sources must be only ${allowed.join(', ')}`;
   }
+  if (check.check === 'bearerChallenge') {
+    return bearerChallengeFailure(value, check);
+  }
   // noThirdPartyFetch: every fetch-directive source must be 'self' (or the
   // non-network keywords 'none', 'unsafe-inline', 'unsafe-eval', 'data:' for
   // image/style contexts). Any URL or wildcard source is a third party.
@@ -272,6 +297,344 @@ export function headerCheckFailure(check: HeaderCheck, value: string | undefined
   }
   return offenders.length === 0 ? undefined : `third-party sources in CSP: ${offenders.join(', ')}`;
 }
+
+interface AuthParam {
+  name: string;
+  value: string;
+  quoted: boolean;
+}
+
+interface AuthChallenge {
+  scheme: string;
+  params: AuthParam[];
+}
+
+const TCHAR_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]$/;
+
+function parseAuthChallenges(raw: string): { challenges?: AuthChallenge[]; error?: string } {
+  let trimStart = 0;
+  while (trimStart < raw.length && (raw[trimStart] === ' ' || raw[trimStart] === '\t')) trimStart++;
+  let trimEnd = raw.length;
+  while (trimEnd > trimStart && (raw[trimEnd - 1] === ' ' || raw[trimEnd - 1] === '\t')) trimEnd--;
+  const input = raw.slice(trimStart, trimEnd);
+  if (input === '') return { error: 'WWW-Authenticate header is empty' };
+  const len = input.length;
+  let pos = 0;
+
+  const skipOws = (): number => {
+    const start = pos;
+    while (pos < len && (input[pos] === ' ' || input[pos] === '\t')) pos++;
+    return pos - start;
+  };
+
+  const skipSp = (): number => {
+    const start = pos;
+    while (pos < len && input[pos] === ' ') pos++;
+    return pos - start;
+  };
+
+  const readToken = (): string => {
+    const start = pos;
+    while (pos < len && TCHAR_RE.test(input[pos]!)) pos++;
+    return input.slice(start, pos);
+  };
+
+  const peekLooksLikeAuthParam = (): boolean => {
+    let p = pos;
+    while (p < len && TCHAR_RE.test(input[p]!)) p++;
+    if (p === pos) return false;
+    // Detect both conformant `name=value` and malformed `name = value` so the
+    // auth-param loop can explicitly reject BWS rather than misreading it as a scheme.
+    while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
+    if (p >= len || input[p] !== '=') return false;
+    p++;
+    while (p < len && (input[p] === ' ' || input[p] === '\t')) p++;
+    // Trailing `=` padding in token68 ends at EOF, `=`, or `,`; anything starting a value is auth-param.
+    if (p >= len) return false;
+    return input[p] !== '=' && input[p] !== ',';
+  };
+
+  const challenges: AuthChallenge[] = [];
+  while (pos < len) {
+    // RFC 9110 §5.6.1.1: senders MUST NOT generate empty list elements.
+    if (input[pos] === ',') {
+      return { error: 'empty list element in WWW-Authenticate' };
+    }
+
+    const scheme = readToken();
+    if (scheme === '') return { error: 'malformed auth-scheme in WWW-Authenticate' };
+    const spCount = skipSp();
+    if (pos === len) {
+      challenges.push({ scheme, params: [] });
+      break;
+    }
+    if (input[pos] === '\t') {
+      skipOws();
+      if (pos === len) {
+        challenges.push({ scheme, params: [] });
+        break;
+      }
+      if (input[pos] !== ',') {
+        return { error: 'invalid whitespace after auth-scheme in WWW-Authenticate (expected SP)' };
+      }
+    }
+    if (input[pos] === ',') {
+      // Bare challenge followed by OWS "," OWS next challenge.
+      challenges.push({ scheme, params: [] });
+      pos++;
+      skipOws();
+      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      if (input[pos] === ',') return { error: 'empty list element in WWW-Authenticate' };
+      continue;
+    }
+    if (spCount === 0) {
+      return { error: 'missing whitespace after auth-scheme in WWW-Authenticate' };
+    }
+
+    const params: AuthParam[] = [];
+    const seenNames = new Set<string>();
+    if (!peekLooksLikeAuthParam()) {
+      // Non-Bearer schemes may use RFC 9110 token68 credentials:
+      // token68 = 1*( ALPHA / DIGIT / "-" / "." / "_" / "~" / "+" / "/" ) *"="
+      if (scheme.toLowerCase() === 'bearer') {
+        return { error: 'Bearer challenge must use auth-param syntax' };
+      }
+      const baseStart = pos;
+      while (pos < len && /^[A-Za-z0-9\-._~+/]$/.test(input[pos]!)) pos++;
+      if (pos === baseStart) return { error: 'malformed challenge parameter in WWW-Authenticate' };
+      while (pos < len && input[pos] === '=') pos++;
+      skipOws();
+      challenges.push({ scheme, params });
+      if (pos < len) {
+        if (input[pos] !== ',') return { error: 'unexpected trailing characters in WWW-Authenticate' };
+        pos++;
+        skipOws();
+        if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+        if (input[pos] === ',') return { error: 'empty list element in WWW-Authenticate' };
+      }
+      continue;
+    }
+
+    while (pos < len) {
+      const name = readToken();
+      if (name === '') return { error: 'malformed auth-param name in WWW-Authenticate' };
+      // RFC 9110 §§5.6.3 / 11.2: senders MUST NOT generate BWS around '=' in auth-param.
+      if (pos < len && (input[pos] === ' ' || input[pos] === '\t')) {
+        return { error: 'unexpected whitespace (BWS) before = in auth-param' };
+      }
+      if (pos >= len || input[pos] !== '=') {
+        return { error: 'missing = after auth-param name in WWW-Authenticate' };
+      }
+      pos++;
+      if (pos < len && (input[pos] === ' ' || input[pos] === '\t')) {
+        return { error: 'unexpected whitespace (BWS) after = in auth-param' };
+      }
+      let val = '';
+      let quoted = false;
+      if (pos < len && input[pos] === '"') {
+        quoted = true;
+        pos++;
+        let closed = false;
+        while (pos < len) {
+          const ch = input[pos]!;
+          const code = ch.charCodeAt(0);
+          if ((code < 0x20 && ch !== '\t') || code === 0x7f) {
+            return { error: 'invalid control character in quoted-string' };
+          }
+          if (ch === '\\') {
+            pos++;
+            if (pos >= len) return { error: 'unterminated escape in quoted-string' };
+            const esc = input[pos]!;
+            const escCode = esc.charCodeAt(0);
+            if ((escCode < 0x20 && esc !== '\t') || escCode === 0x7f) {
+              return { error: 'invalid control character in quoted-string escape' };
+            }
+            val += esc;
+            pos++;
+            continue;
+          }
+          if (ch === '"') {
+            pos++;
+            closed = true;
+            break;
+          }
+          val += ch;
+          pos++;
+        }
+        if (!closed) return { error: 'unterminated quoted-string in WWW-Authenticate' };
+      } else {
+        val = readToken();
+        if (val === '') return { error: 'missing auth-param value in WWW-Authenticate' };
+      }
+      const lowerName = name.toLowerCase();
+      if (seenNames.has(lowerName)) {
+        return { error: `duplicate ${lowerName} auth-param in ${scheme} challenge` };
+      }
+      seenNames.add(lowerName);
+      if (lowerName === 'realm' && !quoted) {
+        return { error: `realm auth-param in ${scheme} challenge must be a quoted-string` };
+      }
+      params.push({ name: lowerName, value: val, quoted });
+      skipOws();
+      if (pos === len) break;
+      if (input[pos] !== ',') {
+        return { error: 'malformed separator in WWW-Authenticate' };
+      }
+      pos++;
+      skipOws();
+      if (pos === len) return { error: 'trailing comma in WWW-Authenticate' };
+      if (input[pos] === ',') return { error: 'empty list element in WWW-Authenticate' };
+      if (!peekLooksLikeAuthParam()) break;
+    }
+    challenges.push({ scheme, params });
+  }
+  if (challenges.length === 0) return { error: 'WWW-Authenticate header contains no challenges' };
+  return { challenges };
+}
+
+const RFC6750_NQSCHAR_RE = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
+const RFC6750_NQCHAR_RE = /^[\x21\x23-\x5b\x5d-\x7e]+$/;
+const RFC6749_SCOPE_RE = /^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/;
+const RFC3986_CHARS_RE = /^[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+$/;
+const RFC3986_SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+const BAD_PERCENT_RE = /%(?![0-9A-Fa-f]{2})/;
+
+function splitUriReferenceParts(value: string): { hierOrRel: string; hasFragment: boolean } | undefined {
+  if (!RFC6750_NQCHAR_RE.test(value) || !RFC3986_CHARS_RE.test(value) || BAD_PERCENT_RE.test(value)) {
+    return undefined;
+  }
+  const hashIdx = value.indexOf('#');
+  let beforeHash = value;
+  let hasFragment = false;
+  if (hashIdx !== -1) {
+    if (value.indexOf('#', hashIdx + 1) !== -1) return undefined;
+    hasFragment = true;
+    beforeHash = value.slice(0, hashIdx);
+    const fragment = value.slice(hashIdx + 1);
+    if (fragment.includes('[') || fragment.includes(']')) return undefined;
+  }
+  const queryIdx = beforeHash.indexOf('?');
+  let hierOrRel = beforeHash;
+  if (queryIdx !== -1) {
+    hierOrRel = beforeHash.slice(0, queryIdx);
+    const query = beforeHash.slice(queryIdx + 1);
+    if (query.includes('[') || query.includes(']')) return undefined;
+  }
+  return { hierOrRel, hasFragment };
+}
+
+function isValidHttpAuthorityAndPath(afterSlashes: string): boolean {
+  if (afterSlashes === '' || afterSlashes.startsWith('/')) return false;
+  const slashIdx = afterSlashes.indexOf('/');
+  const authority = slashIdx === -1 ? afterSlashes : afterSlashes.slice(0, slashIdx);
+  const pathPart = slashIdx === -1 ? '' : afterSlashes.slice(slashIdx);
+  if (authority === '' || authority.includes('@') || pathPart.includes('[') || pathPart.includes(']')) {
+    return false;
+  }
+  if (authority.startsWith('[')) {
+    const closeBracket = authority.indexOf(']');
+    if (closeBracket === -1) return false;
+    const afterBracket = authority.slice(closeBracket + 1);
+    if (afterBracket !== '' && !/^:[0-9]*$/.test(afterBracket)) return false;
+  } else {
+    if (authority.includes('[') || authority.includes(']')) return false;
+    const colonIdx = authority.indexOf(':');
+    if (colonIdx !== -1) {
+      if (authority.indexOf(':', colonIdx + 1) !== -1) return false;
+      const host = authority.slice(0, colonIdx);
+      const port = authority.slice(colonIdx + 1);
+      if (host === '' || !/^[0-9]*$/.test(port)) return false;
+    }
+  }
+  return true;
+}
+
+function isValidHttpUrl(value: string, allowFragment: boolean): boolean {
+  const parts = splitUriReferenceParts(value);
+  if (parts === undefined || (!allowFragment && parts.hasFragment)) return false;
+  const { hierOrRel } = parts;
+  const colonIdx = hierOrRel.indexOf(':');
+  if (colonIdx === -1) return false;
+  const scheme = hierOrRel.slice(0, colonIdx);
+  if (!RFC3986_SCHEME_RE.test(scheme)) return false;
+  const lowerScheme = scheme.toLowerCase();
+  const hierPart = hierOrRel.slice(colonIdx + 1);
+  if ((lowerScheme !== 'https' && lowerScheme !== 'http') || !hierPart.startsWith('//')) return false;
+  if (!isValidHttpAuthorityAndPath(hierPart.slice(2))) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.hostname !== '';
+  } catch {
+    return false;
+  }
+}
+
+function bearerChallengeFailure(
+  value: string,
+  check: Extract<HeaderCheck, { check: 'bearerChallenge' }>,
+): string | undefined {
+  const parsed = parseAuthChallenges(value);
+  if (parsed.error !== undefined) return parsed.error;
+  const bearers = (parsed.challenges ?? []).filter((c) => c.scheme.toLowerCase() === 'bearer');
+  if (bearers.length === 0) return 'missing Bearer challenge in WWW-Authenticate';
+
+  if (bearers.length > 1) {
+    // RFC 9110 §11.5 permits multiple challenges with the same scheme when each has a distinct realm.
+    const realms = new Set<string>();
+    for (const bearer of bearers) {
+      const realm = bearer.params.find((p) => p.name === 'realm');
+      if (realm === undefined) {
+        return 'multiple Bearer challenges require distinct realm auth-params';
+      }
+      if (realms.has(realm.value)) {
+        return 'duplicate realm across multiple Bearer challenges';
+      }
+      realms.add(realm.value);
+    }
+  }
+
+  for (const bearer of bearers) {
+    if (check.allowBare !== true && bearer.params.length === 0) {
+      return 'Bearer challenge must include at least one auth-param';
+    }
+    const seen = new Set<string>();
+    for (const param of bearer.params) {
+      if (seen.has(param.name)) {
+        return `duplicate ${param.name} auth-param in Bearer challenge`;
+      }
+      seen.add(param.name);
+      if (param.name === 'scope' && !RFC6749_SCOPE_RE.test(param.value)) {
+        return 'Bearer challenge scope contains invalid syntax';
+      }
+      if ((param.name === 'error' || param.name === 'error_description') && !RFC6750_NQSCHAR_RE.test(param.value)) {
+        return `Bearer challenge ${param.name} contains invalid characters`;
+      }
+      if (param.name === 'error_uri' && !isValidHttpUrl(param.value, true)) {
+        return 'Bearer challenge error_uri must be an absolute HTTP(S) web page URL';
+      }
+      if (param.name === 'resource_metadata' && !isValidHttpUrl(param.value, false)) {
+        return 'Bearer challenge resource_metadata must be a valid HTTP(S) URL';
+      }
+    }
+    if (
+      check.forbidError === true &&
+      (seen.has('error') || seen.has('error_description') || seen.has('error_uri'))
+    ) {
+      return 'Bearer challenge must not include error, error_description, or error_uri param';
+    }
+    if (check.error !== undefined) {
+      const errorParam = bearer.params.find((p) => p.name === 'error');
+      if (errorParam === undefined) {
+        return `Bearer challenge missing error="${check.error}"`;
+      }
+      if (errorParam.value !== check.error) {
+        return `Bearer challenge error must be "${check.error}"`;
+      }
+    }
+  }
+  return undefined;
+}
+
 
 /** True when `value` is a `{ "$schemeOfCapture": "<capture>" }` matcher with a non-empty capture name. */
 export function isSchemeOfCaptureMatcher(value: unknown): boolean {
