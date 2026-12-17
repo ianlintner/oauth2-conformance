@@ -40,6 +40,14 @@ export function loadSigningKey(store: Map<string, string>, kid: string): Signing
   const slot = `__signing_key:${kid}`;
   let stored = store.get(slot);
   if (stored === undefined) {
+    // Prefer a configured client key for this kid (an EC P-256 private half
+    // preloaded from --sut-config clientKeys) so client-assertion / JAR helpers
+    // sign with the registered key whose public half matches the seed jwks,
+    // instead of minting a fresh ephemeral key the SUT has never registered.
+    const configured = loadConfiguredClientKey(store, kid);
+    if (configured !== undefined && configured.publicJwk.kty === 'EC' && configured.publicJwk.crv === 'P-256') {
+      return { privateKey: configured.privateKey, publicJwk: configured.publicJwk };
+    }
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
     store.set(slot, stored);
@@ -71,6 +79,13 @@ export function loadRsaSigningKey(store: Map<string, string>, kid: string): Sign
   const slot = `__rsa_signing_key:${kid}`;
   let stored = store.get(slot);
   if (stored === undefined) {
+    // Prefer a configured RSA client key for this kid (preloaded from
+    // --sut-config clientKeys) so the negative-control RSA key is the one the
+    // SUT has (or has not) registered, not a fresh ephemeral one.
+    const configured = loadConfiguredClientKey(store, kid);
+    if (configured !== undefined && configured.publicJwk.kty === 'RSA') {
+      return { privateKey: configured.privateKey, publicJwk: configured.publicJwk };
+    }
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
     store.set(slot, stored);
