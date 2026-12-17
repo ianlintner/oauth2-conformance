@@ -3,6 +3,7 @@
  *
  * Subcommands (each exits non-zero on a real failure so CI can gate on them):
  *   run       execute scenarios against a base URL, write a JSON report
+ *   check-capabilities  preflight GET /conformance/capabilities (v2 schema + --sut-config cross-check)
  *   validate  load every data file, proving schemas and cross-references agree
  *   coverage  print the requirement/scenario coverage matrix
  *   status    generate (or --check) docs/STATUS.md from the checked-out contract
@@ -35,6 +36,7 @@ import { validateRepository } from './schema-validate.js';
 import { readReport, reportFilesUnder } from './report-input.js';
 import { refreshPorts } from './refresh-ports.js';
 import { parseContractRef } from './manifest.js';
+import { checkCapabilities, formatCapabilitiesReport } from './capabilities.js';
 import { computeContractStatus, computePortStatus, parsePortManifest, renderStatus, type PortManifest, type PortReport } from './status-report.js';
 
 interface ParsedArgs {
@@ -77,7 +79,8 @@ export function usage(): string {
     'oauth2-conformance <command> [options]',
     '',
     'Commands:',
-    '  run       --base-url URL --scenarios DIR [--requirements DIR] [--profile ID] [--only REQUIREMENT[,REQUIREMENT]] [--report FILE] [--sut-config FILE]',
+    '  run       --base-url URL --scenarios DIR [--requirements DIR] [--profile ID] [--only REQUIREMENT[,REQUIREMENT]] [--report FILE] [--sut-config FILE] [--check-capabilities]',
+    '  check-capabilities --base-url URL [--sut-config FILE] [--json]',
     '  validate  --scenarios DIR [--requirements DIR] [--profiles DIR]',
     '  validate-schemas  [--root DIR]   JSON Schema 2020-12 check of every data file',
     '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--min PERCENT] [--json]',
@@ -224,6 +227,20 @@ async function commandRefreshPorts(flags: Record<string, string | boolean>): Pro
   return 0;
 }
 
+/** Thin capability preflight command; all formatting lives in capabilities.ts. */
+async function commandCheckCapabilities(flags: Record<string, string | boolean>): Promise<number> {
+  const baseUrl = stringFlag(flags, 'base-url');
+  const file = flags['sut-config'] !== undefined ? path.resolve(stringFlag(flags, 'sut-config')) : undefined;
+  const sut = file !== undefined
+    ? await parseSutConfig(await readFile(file, 'utf8'), path.dirname(file))
+    : undefined;
+  const result = await checkCapabilities(baseUrl, sut);
+  const report = formatCapabilitiesReport(result, flags.json === true);
+  if (report.stream === 'stderr') console.error(report.text);
+  else console.log(report.text);
+  return result.ok ? 0 : 1;
+}
+
 export async function commandRun(flags: Record<string, string | boolean>): Promise<number> {
   const baseUrl = stringFlag(flags, 'base-url');
   const scenarios = await loadScenarios(rootFlag(flags, 'scenarios'));
@@ -235,6 +252,15 @@ export async function commandRun(flags: Record<string, string | boolean>): Promi
   const sut = sutConfigFile !== undefined
     ? await parseSutConfig(await readFile(sutConfigFile, 'utf8'), path.dirname(sutConfigFile))
     : undefined;
+  if (flags['check-capabilities'] !== undefined) {
+    const result = await checkCapabilities(baseUrl, sut);
+    if (!result.ok) {
+      const report = formatCapabilitiesReport(result, flags.json === true);
+      if (report.stream === 'stderr') console.error(report.text);
+      else console.log(report.text);
+      return 1;
+    }
+  }
   const receiver = sut?.logoutReceiver !== undefined
     ? await startLogoutReceiver({
       host: new URL(sut.logoutReceiver.origin).hostname,
@@ -319,6 +345,8 @@ export async function main(argv: string[]): Promise<number> {
   switch (command) {
     case 'run':
       return commandRun(flags);
+    case 'check-capabilities':
+      return commandCheckCapabilities(flags);
     case 'validate':
       return commandValidate(flags);
     case 'validate-schemas':

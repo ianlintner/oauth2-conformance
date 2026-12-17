@@ -138,6 +138,25 @@ export async function dpopNonceMode(context: HelperContext): Promise<import('./c
   if (response.status < 200 || response.status > 299) {
     throw new Error(`dpop-nonce-mode: SUT answered ${response.status} to ${path}`);
   }
+  const key = `dpop-nonce-mode:${path}`;
+  if (required) {
+    context.registerCleanup?.(key, async () => {
+      let reset: import('./compare.js').ActualResponse;
+      try {
+        reset = await context.send({
+          method: 'POST',
+          url: path,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ required: false }),
+        });
+      } catch {
+        throw new StepFailure('teardown');
+      }
+      if (reset.status < 200 || reset.status >= 300) throw new StepFailure('teardown', reset.status);
+    });
+  } else {
+    context.clearCleanup?.(key);
+  }
   return response;
 }
 
@@ -177,6 +196,25 @@ export async function storageFault(context: HelperContext): Promise<ActualRespon
   });
   if (response.status < 200 || response.status > 299) {
     throw new Error(`storage-fault: SUT answered ${response.status} to ${path}; the storage-fault capability is unavailable or conformance mode is off`);
+  }
+  const key = `storage-fault:${path}`;
+  if (enabled) {
+    context.registerCleanup?.(key, async () => {
+      let reset: ActualResponse;
+      try {
+        reset = await context.send({
+          method: 'POST',
+          url: path,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enabled: false }),
+        });
+      } catch {
+        throw new StepFailure('teardown');
+      }
+      if (reset.status < 200 || reset.status >= 300) throw new StepFailure('teardown', reset.status);
+    });
+  } else {
+    context.clearCleanup?.(key);
   }
   return response;
 }

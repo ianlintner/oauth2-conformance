@@ -101,6 +101,10 @@ export interface HelperContext {
   logoutReceiver?: import('./logout-receiver.js').LogoutReceiver;
   /** Live runner-owned mock IdP (contract section 7.10), when configured. */
   mockIdp?: import('./mock-idp.js').MockIdp;
+  /** Register a per-scenario cleanup (e.g. reset a stateful SUT toggle). Re-registering a key replaces the previous cleanup. */
+  registerCleanup?: (key: string, fn: () => Promise<void>) => void;
+  /** Drop a registered cleanup when the scenario explicitly reset the toggle itself. */
+  clearCleanup?: (key: string) => void;
 }
 
 export type ScenarioHelper = (context: HelperContext) => Promise<import('./compare.js').ActualResponse>;
@@ -179,7 +183,11 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
     const diffs: Diff[] = [];
     let steps = 0;
     let error: string | undefined;
+    // Stateful SUT toggles registered by helpers must be reset before the next
+    // scenario starts, even when a step throws and breaks the steps loop.
+    const cleanups = new Map<string, () => Promise<void>>();
 
+    try {
     stepsLoop: for (const step of scenario.steps) {
       const repetitions = step.repeat ?? 1;
       for (let iteration = 0; iteration < repetitions; iteration += 1) {
@@ -210,6 +218,8 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
             ...(options.sut !== undefined ? { sut: options.sut } : {}),
             ...(options.sut?.logoutReceiverInstance !== undefined ? { logoutReceiver: options.sut.logoutReceiverInstance } : {}),
             ...(options.sut?.mockIdpInstance !== undefined ? { mockIdp: options.sut.mockIdpInstance } : {}),
+            registerCleanup: (key, fn) => { cleanups.set(key, fn); },
+            clearCleanup: (key) => { cleanups.delete(key); },
           });
         } else if (step.assert !== undefined) {
           // Assert-only step: no HTTP request. Build a synthetic response so
@@ -332,6 +342,19 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
         diffs.push({ path: step.id, expected: '<step completes>', actual: undefined, reason: `step threw: ${error}` });
         break stepsLoop;
       }
+      }
+    }
+    } finally {
+      // LIFO: the most recently enabled toggle is reset first. Every registered
+      // cleanup runs even when an earlier one fails.
+      for (const [key, cleanup] of [...cleanups.entries()].reverse()) {
+        try {
+          await cleanup();
+        } catch (cause) {
+          const teardownError = StepFailure.diagnostic(cause instanceof StepFailure ? cause : new StepFailure('teardown'));
+          error ??= teardownError;
+          diffs.push({ path: `${scenario.id}.teardown.${key}`, expected: '2xx teardown', actual: undefined, reason: `teardown threw: ${teardownError}` });
+        }
       }
     }
 
