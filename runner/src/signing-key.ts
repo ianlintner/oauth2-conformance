@@ -196,6 +196,12 @@ export function loadConfiguredClientKey(store: Map<string, string>, kid: string)
   return { privateKey, publicJwk, ...(parsed.alg !== undefined ? { alg: parsed.alg } : {}) };
 }
 
+/** Shorten a compact JWS signature by 16 decoded bytes (RFC 9964 Table 1 negative control). */
+export function truncateSignature(signature: string): string {
+  const raw = Buffer.from(signature, 'base64url');
+  return raw.subarray(0, Math.max(1, raw.length - 16)).toString('base64url');
+}
+
 /** Sign a signing input with a client private key, selecting OpenSSL params by alg. */
 export function signWithKey(privateKey: KeyObject, alg: string, signingInput: string): string {
   const data = Buffer.from(signingInput);
