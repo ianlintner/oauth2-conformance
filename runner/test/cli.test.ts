@@ -261,10 +261,15 @@ test('CLI runs the pq-default harness command end-to-end: check-alg-jwks require
     // to the SUT under test in this run (not any issuer the harness happened to
     // capture). The document still travels as a {{var}} capture, only from a
     // foreign endpoint.
+    // PQ-DEFAULT-local-policy-server-created is SHOULD-level, so a stable
+    // scenario on a recommendation/optional policy that fails its checks is
+    // reported `deferred` (visible) rather than `fail` (build-breaking) — the
+    // "only MUST and MUST NOT entries gate a pass" rule. The provenance check
+    // still fails closed (it must not PASS), and the mismatch is still printed.
     await writeFile(scenarioPath, scenario('"{{metadata}}"', '/.well-known/foreign-configuration'));
     const foreign = await cli(runArgs);
-    assert.equal(foreign.code, 1);
-    assert.match(foreign.stdout, /FAIL pqc\.default\.pq-default-server-created/);
+    assert.equal(foreign.code, 0, foreign.stdout + foreign.stderr);
+    assert.match(foreign.stdout, /DEFER pqc\.default\.pq-default-server-created/);
     assert.match(foreign.stdout, /issuer does not exactly match the SUT base URL/);
   } finally {
     server.close();

@@ -1,8 +1,14 @@
 # hardening coverage (contract v0.9)
 
-Scenarios validated in this record live in `scenarios/hardening/{token-kind,holes,jwt-bcp,mixup,jwks,key-strength}/` (38 scenarios: 21 `stable`, 5 `reference-deviation`, 12 `draft`). The `hardening` profile additionally contains requirements covered by scenarios in other directories; profile-wide totals are reported separately below and come from `docs/STATUS.md`, not from this directory-only run. Requirements live in `requirements/rfc8725-jwt-bcp.yaml`, `mixup-defence.yaml`, `jwks-key-rotation.yaml`, `hardening-holes.yaml` and `hardening-key-strength.yaml`; invariants in `invariants/hardening.yaml`. This is the contract-side validation record; it does not claim that any port implements or claims the profile.
+Scenarios validated in this record live in `scenarios/hardening/{token-kind,holes,jwt-bcp,mixup,jwks,key-strength}/` (38 scenarios: 22 `stable`, 4 `reference-deviation`, 12 `draft`). The `hardening` profile additionally contains requirements covered by scenarios in other directories; profile-wide totals are reported separately below and come from `docs/STATUS.md`, not from this directory-only run. Requirements live in `requirements/rfc8725-jwt-bcp.yaml`, `mixup-defence.yaml`, `jwks-key-rotation.yaml`, `hardening-holes.yaml` and `hardening-key-strength.yaml`; invariants in `invariants/hardening.yaml`. This is the contract-side validation record; it does not claim that any port implements or claims the profile.
 
 ## Reference runs and results
+
+The C-V1-SEED/3 re-measurement of `holes/query-access-token-rejected` is in
+`docs/evidence/rust-oauth2-server/hardening.json` (rust `271099d`, `outcome:
+pass`, `status: stable`, 32 pass / 10 deferred overall). The table below is the
+older directory-only run at `ba50d26` and is retained as history; its Rust
+`pass` for this scenario was previously recorded under `reference-deviation`.
 
 | SUT | SHA | Command (from `runner/`) | Result |
 |---|---|---|---|
@@ -31,7 +37,7 @@ Observations are per scenario at the SHAs above. A scenario is `stable` only whe
 | `holes/referrer-policy-on-authorize-pages` | stable | pass | pass |
 | `holes/client-id-not-resource-identity` | draft | pass | pass |
 | `holes/no-third-party-content-on-auth-pages` | reference-deviation | deferred | pass |
-| `holes/query-access-token-rejected` | reference-deviation | pass | pass |
+| `holes/query-access-token-rejected` | stable | pass | pass (older run) |
 | `jwt-bcp/alg-allow-list` | reference-deviation | deferred | deferred |
 | `jwt-bcp/alg-none-assertion-rejected` | stable | pass | pass |
 | `jwt-bcp/audience-validated` | draft | pass | pass |
@@ -52,7 +58,7 @@ Observations are per scenario at the SHAs above. A scenario is `stable` only whe
 
 ## Coverage gate
 
-`pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile hardening` reports **17/36 requirements covered (47.2%)**; this `coveragePercent` is the *overall* requirement ratio, not a MUST-only ratio (`runner/src/cli.ts`, `commandCoverage`). CI gates it at `--min 45` next to the core 80 and operations/resource 55 lines in `.github/workflows/runner.yml`. The separate `docs/STATUS.md` profile row reports **22 stable / 5 `reference-deviation` / 15 draft** scenarios and **10/18 (56%) MUST/MUST NOT with a stable scenario**; those figures count profile members across all scenario directories (the extra stable/covered member is `RFC6749-4.1.3-invalid-client`, covered by a `core.*` scenario outside `scenarios/hardening`; the extra draft members are the Branch B cross-directory `pqc/default/pq-default-server-created` scenario plus the already-existing cross-directory drafts `core/token/wrong-redirect-uri.yaml` and `rfc9700/code-replay.yaml`, which cover `RFC6749-4.1.3-wrong-redirect-uri` and `RFC9700-4.5-code-replay` from elsewhere in `scenarios/`) and must not be attributed to the directory-only run above.
+`pnpm conformance coverage --scenarios ../scenarios --requirements ../requirements --profiles ../profiles --profile hardening` reports **18/36 requirements covered (50%)**, up from 17/36 (47.2%) solely because the MAY-level `holes/query-access-token-rejected` scenario is now `stable`; its assertions and its requirement level are unchanged, and the MUST/MUST NOT ratio in `docs/STATUS.md` stays 10/18 (56%). CI gates this overall ratio at `--min 45` next to the core 80 and operations/resource 55 lines in `.github/workflows/runner.yml`. The separate `docs/STATUS.md` profile row reports **23 stable / 4 `reference-deviation` / 15 draft** scenarios and **10/18 (56%) MUST/MUST NOT with a stable scenario**; those figures count profile members across all scenario directories (the extra stable/covered member is `RFC6749-4.1.3-invalid-client`, covered by a `core.*` scenario outside `scenarios/hardening`; the extra draft members are the Branch B cross-directory `pqc/default/pq-default-server-created` scenario plus the already-existing cross-directory drafts `core/token/wrong-redirect-uri.yaml` and `rfc9700/code-replay.yaml`, which cover `RFC6749-4.1.3-wrong-redirect-uri` and `RFC9700-4.5-code-replay` from elsewhere in `scenarios/`) and must not be attributed to the directory-only run above.
 
 The 90% MUST target is **not met**. Eight MUST/MUST NOT requirements have no stable scenario anywhere in the profile; each is listed below with its owning port epic. No level or assertion was weakened to inflate coverage; the local key-strength policies remain SHOULD and are not attributed to RFC 8725.
 
@@ -69,12 +75,18 @@ The 90% MUST target is **not met**. Eight MUST/MUST NOT requirements have no sta
 
 ## Reference deviations (RFC wins; port fixes tracked in R-10 / Python / T-10 / G-10)
 
-These scenarios are RFC-correct (or explicit local hardening policy) and do not qualify as `stable` on Rust — four fail their assertion and are reported as deferred, while the MAY-level `query-access-token-rejected` passes but cannot be promoted because rejection is optional. All stay `reference-deviation`, not `draft`.
+These scenarios are RFC-correct (or explicit local hardening policy) and do not
+qualify as `stable` on Rust — four fail their assertion and are reported as
+deferred. All stay `reference-deviation`, not `draft`. The MAY-level
+`holes/query-access-token-rejected` was promoted on C-V1-SEED/3 because the
+current Rust reference passes it (`outcome: pass` in
+`docs/evidence/rust-oauth2-server/hardening.json`) and no committed report
+records a contrary outcome; its requirement stays MAY, no assertion or level
+changed, and the MUST/MUST NOT ratio is unchanged at 10/18.
 
 | Requirement | Scenario | Rust behaviour | Owner |
 |---|---|---|---|
 | `HARD-HOLE-no-third-party-content-on-auth-pages` (SHOULD NOT, local hardening policy) | `holes/no-third-party-content-on-auth-pages` | Third-party CDN URLs present on the authorization page | R-10 |
-| `HARD-HOLE-query-access-token-rejected` (MAY, local hardening policy) | `holes/query-access-token-rejected` | Rejects the query-parameter token, but the MAY-level policy is not a stable MUST; the scenario stays `reference-deviation` by design | R-10 |
 | RFC 8725 §3.1/§2.6 (`alg-allow-list`) | `jwt-bcp/alg-allow-list` | Discovery advertises HS256 as a token/id-token/request-object signing alg | R-10 |
 | HARD-KEY local policy (SHOULD, NIST SP 800-57/800-131A, CNSA 2.0) | `key-strength/prefer-ec-eddsa` | JWKS has no EC/OKP signing key | R-10 |
 | HARD-KEY local policy (SHOULD; RSA-2048 → 3072 keygen deviation) | `key-strength/rsa-3072-default` | Generated RSA signing key is 2048 bits, below the local 3072-bit floor | R-10 |
@@ -92,7 +104,7 @@ The RFC 8725 §3.2 MUST NOT `< 2048` floor (`rsa-2048-floor`) passes on both SUT
 
 ## Cross-SUT note
 
-Within `scenarios/hardening/`, Rust passes all 21 stable hardening scenarios; Python passes those 21 as well as the reference-deviation `holes/no-third-party-content-on-auth-pages` (deferred on Rust) and `holes/query-access-token-rejected` (passing on both, but not promotable because rejection is MAY-level), while deferring two scenarios Rust passes (`key-confusion-hs-with-public-key`, `signature-before-claims`, both 429-limited). Neither port claims `hardening` in `conformance.yaml` at the recorded SHAs; the milestone closes when the capability gaps are implemented and all four ports claim and pass the profile in CI. T-10 and G-10 are inactive cut tickets; no consumer ticket or release is created by this record.
+Within `scenarios/hardening/`, Rust passes all 22 stable hardening scenarios at the current main `271099d` re-measurement (21 in the older recorded run). Python passes those 21 as well as the reference-deviation `holes/no-third-party-content-on-auth-pages` (deferred on Rust) and `holes/query-access-token-rejected` (now promoted; passing on both), while deferring two scenarios Rust passes (`key-confusion-hs-with-public-key`, `signature-before-claims`, both 429-limited). Neither port claims `hardening` in `conformance.yaml` at the recorded SHAs; the milestone closes when the capability gaps are implemented and all four ports claim and pass the profile in CI. T-10 and G-10 are inactive cut tickets; no consumer ticket or release is created by this record.
 
 ## Forward note
 

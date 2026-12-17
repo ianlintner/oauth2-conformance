@@ -438,6 +438,14 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
       reason: 'HTTP status differs',
     });
   }
+  if (expect.statusIn !== undefined && !expect.statusIn.includes(actual.status)) {
+    diffs.push({
+      path: 'status',
+      expected: `one of ${expect.statusIn.join(', ')}`,
+      actual: actual.status,
+      reason: 'HTTP status is not one of the permitted statuses',
+    });
+  }
   if (expect.statusNot !== undefined && expect.statusNot.includes(actual.status)) {
     diffs.push({
       path: 'status',

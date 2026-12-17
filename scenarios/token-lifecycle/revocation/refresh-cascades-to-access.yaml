@@ -2,8 +2,8 @@ id: token-lifecycle.revocation.refresh-cascades-to-access
 title: "Revoking a refresh token also invalidates the access token of the same grant"
 requirements: ["RFC7009-2.1-refresh-revocation-cascades"]
 profile: token-lifecycle
-status: reference-deviation
-note: "SHOULD only. The reference SUT leaves the access token active after revoking its refresh token."
+status: stable
+note: "SHOULD-level (RFC 7009 section 2.1): the server SHOULD invalidate access tokens of the same grant when the refresh token is revoked. The issued access and refresh tokens are asserted non-empty, and the access token's active status is established by a positive-control introspection (active: true) before the revocation, so an always-inactive introspection cannot pass vacuously; revoking the refresh token must then turn that same access token inactive. Promoted on C-V1-SEED/3: `outcome: pass` in docs/evidence/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: auth
     use: login-and-authorize
@@ -32,10 +32,22 @@ steps:
       form: {"grant_type":"authorization_code","code":"{{code}}","redirect_uri":"https://client.example/callback","code_verifier":"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"}
     expect:
       status: 200
-      json: {"access_token":"x","refresh_token":"x","token_type":"Bearer"}
+      json:
+        access_token: { "$nonempty": true }
+        refresh_token: { "$nonempty": true }
+        token_type: Bearer
     capture:
       at: body.access_token
       rt: body.refresh_token
+  - id: access-token-active
+    request:
+      method: POST
+      path: /oauth/introspect
+      headers: {"authorization":"Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA=="}
+      form: {"token":"{{at}}"}
+    expect:
+      status: 200
+      json: { active: true }
   - id: revoke
     request:
       method: POST

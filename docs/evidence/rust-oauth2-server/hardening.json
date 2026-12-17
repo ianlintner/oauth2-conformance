@@ -1,0 +1,655 @@
+{
+  "contract": "0.1.0",
+  "implementation": "rust-oauth2-server",
+  "profile": "hardening",
+  "startedAt": "2026-12-16T02:06:14.272Z",
+  "finishedAt": "2026-12-16T02:06:15.894Z",
+  "executed": 42,
+  "passed": 32,
+  "failed": 0,
+  "deferred": 10,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "core.token.code-wrong-client-auth",
+      "title": "A code exchange with wrong client authentication is rejected invalid_client",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.1.3-invalid-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-CODE-CLIENT-BINDING.\nRunner gaps (part 3/3): with.loginPath is not declared by the SUT contract.\nlogin-and-authorize now continues past the login redirect (PR 3), but this\nscenario has not been re-verified against a seeded SUT and stays draft.\n",
+      "steps": 2
+    },
+    {
+      "id": "core.token.wrong-redirect-uri",
+      "title": "Token exchange with a redirect_uri that differs from authorization is rejected",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC6749-4.1.3-wrong-redirect-uri"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Hardening MUST RFC6749-4.1.3-wrong-redirect-uri (restored; the earlier version\nwas deleted when core.token.code-redirect-uri-mismatch was added, leaving the\nrequirement uncovered). Unlike the original placeholder-code draft this obtains\na real authorization code bound to https://client.example/callback and then\npresents a different redirect_uri, expecting invalid_grant.\ncore.token.code-redirect-uri-mismatch is a distinct requirement\n(RFC6749-4.1.3-redirect-uri-mismatch, core profile); both are intentionally kept.\nStays draft: login-and-authorize now continues past the login redirect (PR 3),\nbut this scenario has not been re-verified against a seeded SUT, and\nwith.loginPath is not declared by the SUT contract (part 3/3).\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.holes.clickjacking-csp-also",
+      "title": "Login page also publishes a CSP frame-ancestors directive",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-HOLE-clickjacking-csp-also"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9700 section 4.16: \"In addition to those, authorization servers SHOULD also use Content Security Policy (CSP) level 2 [W3C.CSP-2] or greater.\"",
+      "steps": 1
+    },
+    {
+      "id": "hardening.holes.clickjacking-framing-protection",
+      "title": "Login page prevents framing with X-Frame-Options or CSP frame-ancestors",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-HOLE-clickjacking-framing-protection"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9700 section 4.16: \"Authorization servers MUST prevent clickjacking attacks.\" Either X-Frame-Options DENY/SAMEORIGIN or a CSP frame-ancestors directive is accepted, per the RFC; the $anyHeader pseudo-matcher implements that OR.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.holes.client-id-not-resource-identity",
+      "title": "A user identifier cannot be used as a client_id to borrow a resource owner identity",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "HARD-HOLE-client-id-not-resource-identity"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "DRAFT — does not yet exercise RFC 9700 section 4.15.1: alice is a seeded user, not a registered client, so rejection only proves unknown-client handling. A real check needs a conformance seed hook for a client_id that collides with a user identifier plus a token audience/type distinction (not available in the current SUT interface). RFC 9700 section 4.15.1: \"Authorization servers SHOULD NOT allow clients to influence their client_id or any other claim that could cause confusion with a genuine resource owner ... Where this cannot be avoided, authorization servers MUST provide other means for the resource server to distinguish between the two types of access tokens.\"",
+      "steps": 1
+    },
+    {
+      "id": "hardening.holes.no-third-party-content-on-auth-pages",
+      "title": "Authorization pages do not load third-party resources",
+      "profile": "hardening",
+      "status": "reference-deviation",
+      "requirements": [
+        "HARD-HOLE-no-third-party-content-on-auth-pages"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "login-page-csp.headers.content-security-policy",
+          "reason": "semantic header check failed",
+          "expected": "$headerCheck",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "RFC 9700 section 4.2.4: \"The page rendered as a result of the OAuth authorization response and the authorization endpoint SHOULD NOT include third-party resources or links to external sites.\" The `$headerCheck: noThirdPartyFetch` matcher now fails closed on any external CSP source (e.g. `script-src 'self' https://cdn.evil.example`). The Rust reference login page loads Tailwind/jsdelivr/fonts from a CDN, so this check reports a real reference deviation; the RFC/policy wins.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.holes.query-access-token-rejected",
+      "title": "A protected endpoint rejects an access token passed in the query string",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-HOLE-query-access-token-rejected"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Local server-side policy at MAY: RFC 9700 section 4.3.2 and OAuth 2.1 section 5.1.1 say \"Clients MUST NOT pass access tokens in a URI query parameter.\" There is no server-side MUST to reject, so rejection is an optional hardening choice; the policy itself is unchanged. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence.",
+      "steps": 3
+    },
+    {
+      "id": "hardening.holes.referrer-policy-on-authorize-pages",
+      "title": "Authorization pages suppress Referer leakage with no-referrer",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-HOLE-referrer-policy-on-auth-pages"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9700 section 4.2.4: \"Suppress the Referer header by applying an appropriate Referrer Policy [W3C.webappsec-referrer-policy] to the document (either as part of the \"referrer\" meta attribute or by setting a Referrer-Policy header).\" SHOULD-level local check on the login page that carries the authorization request.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.jwks.jwks-cache-headers",
+      "title": "JWKS response carries a bounded Cache-Control max-age",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-7517-5-jwks-cache-headers"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "LOCAL HARDENING POLICY (SHOULD), not an RFC 7517 requirement: section 5\ndefines the JWK Set format and says nothing about HTTP caching. A bounded\nfreshness directive prevents verifier caches from holding verification\nkeys past a rotation grace period. The Rust reference sends\n`Cache-Control: public, max-age=3600` from its JWKS handler. Status set\nafter a run against the pinned Rust reference.\n",
+      "steps": 1
+    },
+    {
+      "id": "hardening.jwks.kid-unique-across-rotation",
+      "title": "A rotation never reuses a kid for a different signing key",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC7517-4.5-kid-unique-across-rotation"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "rotate",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Draft: needs the `key-rotation` capability (C-09 ticket 4). The helper\n`rotate-signing-key` (body `{alg, grace_seconds}`, captures `new_kid` and\n`previous_kid`) is specified in contract section 7.14; ticket 5 flips the\nstatus. A strict kid inequality matcher is still deferred; the current\nassertion only rejects the previous kid as a substring. LOCAL\nHARDENING POLICY at SHOULD, not an RFC 7517 MUST.\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "hardening.jwks.new-tokens-use-new-kid",
+      "title": "Tokens issued after a rotation carry the new signing key's kid",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC7517-4.5-new-tokens-use-new-kid"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "rotate",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Draft: needs the `key-rotation` capability (C-09 ticket 4). Helper\n`rotate-signing-key` (body `{alg, grace_seconds}`, captures `new_kid` and\n`previous_kid`) is specified in contract section 7.14; ticket 5 flips the\nstatus. LOCAL\nHARDENING POLICY at SHOULD, not an RFC 7517 MUST.\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "hardening.jwks.no-private-material",
+      "title": "JWKS publishes only public key material",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-7517-5-jwks-no-private-material"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "LOCAL HARDENING POLICY stated as a MUST NOT for publication safety. RFC\n7517 section 5 defines the JWK Set `keys` array but does not prohibit\nprivate members in a JWK; separate application profiles decide what a\npublic verification endpoint may publish. Exposing private members on\na public JWKS is a critical key-disclosure failure, so this profile\nforbids it. This scenario uses a JSON Schema `not`/`required` guard on\neach JWK to reject the RSA private members d, p, q, dp, dq and qi and\nthe symmetric-key member k regardless of how many keys the server\npublishes. Status set after a run against the pinned Rust reference.\n",
+      "steps": 1
+    },
+    {
+      "id": "hardening.jwks.old-key-published-during-grace",
+      "title": "The previous public key remains published during the rotation grace period",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC7517-5-old-key-published-during-grace"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "rotate",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Draft: needs the `key-rotation` capability (C-09 ticket 4). Helper\n`rotate-signing-key` (body `{alg, grace_seconds}`, captures `new_kid` and\n`previous_kid`) is specified in contract section 7.14; ticket 5 flips the\nstatus. The scenario captures the raw JWKS body and checks both kid strings\nappear; a nested-JWKS matcher is still deferred. LOCAL HARDENING POLICY at\nSHOULD, not an RFC 7517 MUST.\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "hardening.jwks.old-key-retired-after-grace",
+      "title": "The retired public key is absent from the JWKS after the grace period",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC7517-5-old-key-retired-after-grace"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "rotate",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Draft: needs the `key-rotation` capability (C-09 ticket 4), including a\nway to advance the grace-period clock (the helper `rotate-signing-key`\ntakes `{alg, grace_seconds}` and captures `new_kid`/`previous_kid`,\nspecified in contract section 7.14).\nTicket 5 flips the status. LOCAL HARDENING POLICY at SHOULD, not an RFC\n7517 MUST; previously issued tokens are not asserted to be revoked.\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "hardening.jwks.token-header-kid-present",
+      "title": "Issued JWT access tokens carry a kid that names a key in the published JWKS",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC7517-4.5-token-header-kid-present"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "LOCAL HARDENING POLICY at SHOULD. RFC 7517 section 4.5: \"Use of this\nmember is OPTIONAL.\" The profile requires kid to make key selection\ndeterministic during rotation. The runner captures the decoded header\nand asserts kid is nonempty; `verify-jws` then checks that the token\nverifies against a key in the served JWKS. The Rust reference only adds\nkid to JWKs when oidc.id_token_kid is configured, so the seeded conformance\nconfiguration decides whether this scenario is stable or a documented\nreference-deviation.\n",
+      "steps": 3
+    },
+    {
+      "id": "hardening.jwt-bcp.alg-allow-list",
+      "title": "Discovery does not advertise none or HMAC for asymmetric signing",
+      "profile": "hardening",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC8725-3.1-alg-allow-list"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "discovery.id_token_signing_alg_values_supported",
+          "reason": "forbidden value present",
+          "expected": "$notContains",
+          "actual": "<redacted>"
+        },
+        {
+          "path": "discovery.request_object_signing_alg_values_supported",
+          "reason": "forbidden value present",
+          "expected": "$notContains",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "RFC 8725 section 3.1: \"To mitigate this, it is important to have an\nalgorithm allow-list and verify that the algorithm of the JWT matches\nthe expected value.\" An issuer that signs asymmetrically must not\nadvertise none or HMAC in its signing-alg metadata. Assertion fails\nagainst Rust origin/main ba50d265: discovery advertises HS256 in\nid_token_signing_alg_values_supported and\nrequest_object_signing_alg_values_supported; recorded as a\nconformance deviation for epic R-10, not weakened.\n",
+      "steps": 1
+    },
+    {
+      "id": "hardening.jwt-bcp.alg-none-assertion-rejected",
+      "title": "An alg:none client assertion is rejected at the token endpoint",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC8725-3.1-alg-none-rejected-everywhere"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.2: \"JWT libraries SHOULD NOT consume JWTs using 'none'\nunless explicitly requested by the caller.\" At an OAuth client-auth endpoint\nRFC 6749 requires authentication, so an unsigned assertion must fail. Verified\nagainst Rust origin/main ba50d265: 401 invalid_client, \"Malformed client_assertion JWT\".\nCaveat: the base assertion is signed by a throwaway key the SUT does not trust,\nso the rejection cannot be attributed solely to alg:none handling; it does\nstill prove that accepting alg:none with an untrusted base does not let the\nforged token through.\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.jwt-bcp.audience-validated",
+      "title": "Client assertion with a foreign audience is rejected",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.9-audience-validated"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.9 requires aud validation. Draft: forge-jwt changes\naud on an assertion signed by the runner's ephemeral EC key, while the\nRust reference verifies private_key_jwt against the client's seeded JWKS;\nthe 401 is therefore a key mismatch, not an isolated InvalidAudience\nresult. An earlier direct probe with the seeded RSA private key did\nproduce a 401 InvalidAudience error at ba50d265, but the portable\nscenario cannot reproduce that without a SUT key-registration hook\n(ticket 4).\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.jwt-bcp.cross-jwt-confusion",
+      "title": "A server-issued access token is rejected as a client assertion",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.12-cross-jwt-confusion"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "token-request.status",
+          "expected": 200,
+          "actual": 400,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "token-request.access_token",
+          "reason": "missing field",
+          "expected": "<redacted>",
+          "actual": "<redacted>"
+        },
+        {
+          "path": "token-request.capture.access_token",
+          "expected": "body.access_token",
+          "reason": "capture expression found no value"
+        },
+        {
+          "path": "access-token-as-assertion",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "RFC 8725 section 3.12 requires mutually exclusive validation rules for different JWT kinds. Draft: the Rust reference has no black-box way to capture a private_key_jwt assertion signed with a registered RSA key (the generic helper generates ephemeral EC keys), so a captured access token substituted as an assertion is rejected by key/type mismatch rather than isolating cross-JWT rules. Needs SUT key-injection capability from ticket 4.",
+      "steps": 1,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "hardening.jwt-bcp.explicit-typ",
+      "title": "Nonstandard typ header on a correctly signed client assertion",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.11-explicit-typ"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.11: 'Explicit typing is RECOMMENDED for new uses of JWTs' (SHOULD-level). Draft: the runner's client-assertion helper signs with an ephemeral EC key, but the Rust reference verifies private_key_jwt against the client's seeded JWKS, so a typ-header change cannot be isolated from key trust. A signed assertion with typ=IDENTITY therefore gets 401 for key mismatch, not typ policy. Needs a SUT capability to register the runner's ephemeral public key (ticket 4); DPoP's typ handling remains the only observable explicit-typ case.",
+      "steps": 4
+    },
+    {
+      "id": "hardening.jwt-bcp.header-key-injection",
+      "title": "An injected jwk header cannot authenticate a client assertion",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC8725-2.6-header-key-injection"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.10 (corrected clause): applications SHOULD protect against untrusted key material in jku/x5u/jwk headers. The attacker key is ephemeral and generated inside forge-jwt; DPoP proof jwk is the explicit exception and is covered by RFC9449-4-proof-signature-verified, not this scenario. Rust ba50d265: 401 invalid_client. Caveat: the base assertion is signed by a throwaway key the SUT does not trust, so the rejection cannot be pinned solely on header-key trust; a server that honours a header jwk/jku would still let this token through, so the scenario is falsifiable even though the Rust rejection has that ambiguity.",
+      "steps": 4
+    },
+    {
+      "id": "hardening.jwt-bcp.hs-secret-entropy",
+      "title": "HMAC secret entropy is not black-box observable on an asymmetric-only SUT",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.5-hs-secret-entropy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.5 requires HMAC secrets with entropy at least equal to the hash output size. Draft: neither reference issues HS-signed tokens to clients, so no request/response pair reveals secret length or entropy. Faking a 256-bit secret check from external observations would be false coverage; the requirement needs a white-box SUT hook from ticket 4.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.jwt-bcp.issuer-subject-validated",
+      "title": "Client assertion with a forged issuer is rejected",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.8-issuer-subject-validated"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.8 requires validating iss/sub. Draft: forge-jwt\noverrides iss on an assertion signed by the runner's ephemeral EC key;\nthe Rust reference verifies private_key_jwt against the client's seeded\nJWKS, so the observed 401 cannot be attributed solely to issuer\nvalidation. A direct probe with the seeded RSA private key produced\n401 'JWT iss/sub must equal client_id' at ba50d265, but the portable\nscenario needs a SUT key-registration hook (ticket 4) to isolate it.\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.jwt-bcp.key-confusion-hs-with-public-key",
+      "title": "HS256 assertion signed with the published RSA modulus is rejected",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.1-key-algorithm-confusion"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.1: each key MUST be used with exactly one algorithm.\nDraft: the base assertion from client-assertion is signed with a throwaway\nEC key that the SUT does not trust, so the server rejects it even before\nthe HS/RS confusion is applied. The HS secret in this helper is derived\nfrom the SUT's published JWKS, but a vulnerable server that performs the\nconfusion would use the *client's registered* key bytes; this token would\nstill be rejected. The observed 401 therefore cannot distinguish a safe\nserver from a vulnerable one. A control step showing the unmodified\nassertion is accepted requires the ticket-4 key-registration hook.\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.jwt-bcp.signature-before-claims",
+      "title": "Tampered assertion claims are rejected even with a structurally valid JWS",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC8725-3.3-signature-before-claims"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.3 requires signature verification before claims are\ntrusted. Draft: the base assertion from client-assertion is signed with a\nthrowaway EC key the SUT does not trust, so the unmodified token is already\nrejected for InvalidSignature. Changing sub cannot show that signature\nverification happens before claims are trusted when the signature was\nnever verifiable. A control step showing the unmodified assertion is\naccepted requires the ticket-4 key-registration hook.\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.key-strength.prefer-ec-eddsa",
+      "title": "The published signing-key set includes an EC or EdDSA key",
+      "profile": "hardening",
+      "status": "reference-deviation",
+      "requirements": [
+        "HARD-KEY-prefer-ec-eddsa"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "jwks.",
+          "expected": "<JWK with kty EC or OKP>",
+          "actual": [
+            "RSA"
+          ],
+          "reason": "no JWK with kty EC or OKP"
+        }
+      ],
+      "note": "Local hardening policy at SHOULD, not RFC 8725: \"Prefer EC or EdDSA signing algorithms over RSA-2048 for newly generated keys.\" NIST SP 800-57 Pt.1 / SP 800-131A and CNSA 2.0 motivate the preference. Rust currently advertises RSA-2048 only; the policy wins over the reference, so this stays reference-deviation until a new EC/EdDSA key is published.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.key-strength.rsa-2048-floor",
+      "title": "Published RSA signing keys meet the 2048-bit RFC floor",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC8725-3.2-no-weak-algorithms"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 7518 section 3.3: \"A key of size 2048 bits or larger MUST be used with these algorithms.\" RFC 8725 section 3.2: \"Use algorithms with strong cryptographic properties.\" The generic $rsaModulusBitsAtLeast matcher decodes each advertised RSA modulus and ignores EC/OKP keys.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.key-strength.rsa-3072-default",
+      "title": "Newly generated RSA signing keys use at least 3072-bit moduli",
+      "profile": "hardening",
+      "status": "reference-deviation",
+      "requirements": [
+        "HARD-KEY-rsa-3072-default"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "jwks.",
+          "expected": "<all RSA keys >= 3072 bits>",
+          "actual": "2048 bits",
+          "reason": "RSA modulus below required size"
+        }
+      ],
+      "note": "Local hardening policy at SHOULD, not RFC 8725: \"Newly generated RSA signing keys use at least 3072 bits.\" NIST SP 800-57 Pt.1 / SP 800-131A and CNSA 2.0 motivate the policy; RFC 8725 keeps only the 2048-bit floor. Rust (generate_signing_key) and Python (src/oauth2_server/keys.py) still generate RSA-2048 today; the policy wins over the reference, so this stays reference-deviation until R-10 / the Python port updates key generation.",
+      "steps": 1
+    },
+    {
+      "id": "hardening.mixup.iss-on-error-form-post",
+      "title": "Authorization error in form_post response mode carries the server's issuer identifier",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-every-response-mode"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2 explicitly includes error responses; in form_post mode\nthe error parameters are carried in an auto-submitted HTML form. The\nrunner asserts that both the error code and the iss input appear in the\nform body. Status set after a run against the pinned Rust reference.\n",
+      "steps": 3
+    },
+    {
+      "id": "hardening.mixup.iss-on-error-fragment",
+      "title": "Authorization error in fragment response mode carries the server's issuer identifier",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-every-response-mode"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2: \"In authorization responses to the client, including\nerror responses, an authorization server supporting this specification\nMUST indicate its identity by including the iss parameter in the\nresponse.\" The error is delivered in the fragment component here.\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.mixup.iss-on-error-query",
+      "title": "Authorization error in query response mode carries the server's issuer identifier",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-every-response-mode"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2 explicitly includes error responses. An\nunsupported_response_type error after redirect_uri validation is reported\nto the client by redirect and must carry iss. Pinned to Rust origin/main\nafter the run; this is a distinct path from the success redirect.\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.mixup.iss-on-success-form-post",
+      "title": "Authorization success in form_post response mode carries the server's issuer identifier",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-every-response-mode"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2 applies to every authorization response. In form_post\nmode the parameters are carried in an auto-submitted HTML form (OpenID\nConnect \"OAuth 2.0 Form Post Response Mode\", section 4). The runner\ncaptures the raw body and asserts that the form\ncontains an iss input whose value equals the metadata issuer. This path\nexercises the form_post success builder, not the redirect builder.\n",
+      "steps": 3
+    },
+    {
+      "id": "hardening.mixup.iss-on-success-fragment",
+      "title": "Authorization success in fragment response mode carries the server's issuer identifier",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-every-response-mode"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2 applies to every authorization response, regardless of\nresponse mode. The fragment case is asserted against the decoded fragment\ncomponent of the redirect Location. Status set after a run against the\npinned Rust reference.\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.mixup.iss-on-success-query",
+      "title": "Authorization success in query response mode carries the server's issuer identifier",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-iss-on-every-response-mode"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-MIXUP-ISS-ALL-MODES. RFC 9207 section 2: \"In authorization responses\nto the client, including error responses, an authorization server\nsupporting this specification MUST indicate its identity by including\nthe iss parameter in the response.\" Query-mode success is the baseline\ncase; the hardening requirement covers all response modes. Status set\nafter a run against the pinned Rust reference.\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.mixup.iss-request-parameter-ignored",
+      "title": "An iss request parameter is ignored; the response carries the server's own issuer",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2-no-iss-from-request"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2: \"The iss parameter value is the issuer identifier of\nthe authorization server that created the authorization response, as\ndefined in [RFC8414].\" The scenario sends a forged iss request parameter;\nit may not change the iss in the redirect.\nRFC 9700 section 4.4.2.1's \"client MUST NOT ... use the iss value in the\nauthorization request\" is a client duty, so it is not the basis here.\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.mixup.issuer-matches-metadata-and-id-token",
+      "title": "iss authorization parameter, metadata issuer and ID token iss are identical",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-2.3-issuer-matches-metadata-and-tokens"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2.3: \"The issuer identifier included in the server's\nmetadata value issuer MUST be identical to the iss parameter's value.\"\nSection 2.4 adds: \"In OpenID Connect flows where an ID Token is returned\nfrom the authorization endpoint, the value in the iss parameter MUST\nalways be identical to the iss claim in the ID Token.\" This scenario\nperforms an openid flow so both the authorization parameter and the ID\ntoken (from the token endpoint) can be compared with the metadata issuer.\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.mixup.metadata-endpoints-same-origin",
+      "title": "Authorization endpoint is hosted under the metadata issuer origin (local policy)",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "HARD-4.4-metadata-endpoints-same-origin-policy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "LOCAL HARDENING POLICY (SHOULD), not an RFC 9700 requirement: RFC 9700\nsection 4.4 contains no server-side same-origin SHOULD. The assertion is\nan anchored regular expression requiring the authorization endpoint to\nbegin with the seeded issuer origin followed by a path separator. There\nare no dot metacharacters in the seeded `http://localhost:8080` origin,\nso the pattern is literal; a different deployment origin containing dots\nwould need those escaped. It rejects a suffix-append attack such as\n`https://issuer.example.evil`, but it is\nstill a string-prefix check, not a parsed-URL origin comparison:\n`http://localhost:8080/@evil.example` has the same origin and would\npass. This limitation is why the requirement stays at SHOULD policy\nlevel; the scenario is stable for the anchored check it actually makes.\nThe pinned Rust reference publishes\n`http://localhost:8080/oauth/authorize`.\n",
+      "steps": 2
+    },
+    {
+      "id": "hardening.mixup.metadata-iss-parameter-supported",
+      "title": "Metadata announces RFC 9207 support with authorization_response_iss_parameter_supported true",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9207-3-metadata-iss-parameter-supported"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9207 section 2.3: \"The server MUST indicate its support for the iss\nparameter by setting the metadata parameter\nauthorization_response_iss_parameter_supported ... to true.\" Section 3\ndefines the metadata parameter and defaults to false when omitted. A\nserver that emits iss but omits this flag would leave clients unable to\nknow whether to require it.\n",
+      "steps": 1
+    },
+    {
+      "id": "hardening.mixup.per-client-redirect-exact",
+      "title": "Authorization rejects prefix, path, port and case variants of a registered redirect URI",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-4.1.3-per-client-redirect-exact"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9700 section 4.1.3: \"the authorization server MUST ensure that the\ntwo URIs are equal\" using simple string comparison, with the native\nloopback port exception from RFC 8252 section 7.3. The registered URI for\nclient-a is https://client.example/callback; each variant below must be\nrejected before any code is issued. Status set after a run against the\npinned Rust reference.\n",
+      "steps": 4
+    },
+    {
+      "id": "hardening.token-kind.refresh-and-id-token-not-bearer",
+      "title": "A refresh token and an ID token are refused as Bearer credentials at UserInfo",
+      "profile": "hardening",
+      "status": "stable",
+      "requirements": [
+        "RFC8725-3.12-cross-jwt-confusion"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8725 section 3.12: \"If more than one kind of JWT can be issued by the same issuer, the validation rules for those JWTs MUST be written such that they are mutually exclusive, rejecting JWTs of the wrong kind.\" A refresh token and an ID token presented as a Bearer credential at UserInfo are refused 401 invalid_token, and an ID token presented at introspection is inactive. Passes Rust and Python.",
+      "steps": 5
+    },
+    {
+      "id": "pqc.default.pq-default-server-created",
+      "title": "A server started with no ML-DSA signingKeys creates its default ML-DSA-65 AKP key and advertises ML-DSA-65",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "PQ-DEFAULT-local-policy-server-created"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "check-server-created-pq-default",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Local PQ policy (owner decision 2026-12-07), also a `hardening` SHOULD under\nthe owner's 2026-12-14 Branch B choice: a server creating its own keyset must\ndefault to ML-DSA-65 with an AKP public key even when its seed provisions no\nML-DSA-* signingKeys. Contract section 7.16 defines the additive, optional\n`pq-default` capability: this probe REQUIRES the SUT to be started with\nOAUTH2_CONFORMANCE_SEED=examples/seed-pqc-default.yaml (which has only ES384\nand RS256 signingKeys, zero ML-DSA-* entries) and with --sut-config carrying\nboth `algAgility: {}` and `pqDefault: {}`. Run it separately with\n`pnpm conformance run --base-url URL --scenarios ../scenarios/pqc/default\n--requirements ../requirements --only PQ-DEFAULT-local-policy-server-created\n--sut-config <config>`; the general pqc scenarios use seed-pqc.yaml instead\nand the runner never loads or swaps seeds. The check-alg-jwks helper fails\nclosed unless pqDefault is configured, both documents are captured from real\nSUT HTTP responses this run, and discovery's issuer exactly equals the SUT\nbase URL, so a literal or foreign-issuer document cannot satisfy it. It then\nasserts ML-DSA-65 in id_token_signing_alg_values_supported (and in\nintrospection_signing_alg_values_supported when that member is present) plus\na keyed AKP ML-DSA-65 JWK in /.well-known/jwks.json. Because the seed has no\nML-DSA key, a server that merely echoes seeded material cannot pass. Draft:\nno port advertises `pq-default` yet (R-PQ/T-PQ/G-PQ port work); never\nattributed to an RFC (RFC 9964 registers every ML-DSA alg as Optional).\n",
+      "steps": 2,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "rfc9700.code-replay",
+      "title": "Replaying an already-exchanged authorization code is rejected",
+      "profile": "hardening",
+      "status": "draft",
+      "requirements": [
+        "RFC9700-4.5-code-replay"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Obtains a real code, exchanges it successfully (200), then replays the same\ncode and expects invalid_grant. The single-use rule itself is stated in\nRFC 6749 section 4.1.2 and RFC 9700 section 4.2.4; requirement ID kept for\nstability. Stays draft: login-and-authorize now continues past\nthe login redirect (PR 3), but this scenario has not been re-verified against\na seeded SUT (part 3/3).\n",
+      "steps": 3
+    }
+  ]
+}

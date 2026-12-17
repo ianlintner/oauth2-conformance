@@ -1,0 +1,516 @@
+{
+  "contract": "0.1.0",
+  "implementation": "rust-oauth2-server",
+  "profile": "token-lifecycle",
+  "startedAt": "2026-12-16T02:06:06.082Z",
+  "finishedAt": "2026-12-16T02:06:07.660Z",
+  "executed": 37,
+  "passed": 37,
+  "failed": 0,
+  "deferred": 0,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "token-lifecycle.bearer.header-accepted",
+      "title": "A valid access token in the Authorization Bearer header is accepted by the protected resource",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6750-2.1-bearer-authorization-header"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "userinfo is the profile's protected resource; the token carries scope openid.",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.bearer.invalid-token",
+      "title": "An invalid access token gets 401 and a Bearer challenge with error=\"invalid_token\"",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6750-3.1-invalid-token-error-attribute",
+        "RFC6750-3.1-invalid-token-body-error",
+        "RFC6750-3-challenge-scheme-bearer",
+        "RFC6750-3-realm-at-most-once"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-BEARER-CHALLENGE.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.bearer.missing-token",
+      "title": "A protected-resource request without credentials gets 401 and a bare Bearer challenge",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6750-3-missing-token-challenge",
+        "RFC6750-3-challenge-scheme-bearer",
+        "RFC6750-3-realm-at-most-once"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-BEARER-CHALLENGE. The exact header value Bearer also shows the challenge has no realm param.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.client-auth.empty-secret-introspect-revoke",
+      "title": "An empty client_secret for a public client never authenticates at introspection or revocation",
+      "profile": "token-lifecycle",
+      "status": "draft",
+      "requirements": [
+        "RFC6749-2.3.1-empty-secret-not-authentication-policy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Local hardening policy (no RFC keyword applies; see the requirement notes).\nclient-public is seeded as a public client with no secret. A request that\nnames it with an empty client_secret (form field present but empty) or an\nHTTP Basic header with an empty password must not be treated as\nconfidential-client authentication, so introspection and revocation of a\ntoken are refused 401 invalid_client and the token stays active.\nDraft: passes Rust, fails Python (Python answers 200 at both endpoints), so\nper the architecture proposal it is reviewed before promotion. Only the HTTP\nBasic empty-password variant is expressed: the scenario schema requires form\nvalues to be at least one character, so the empty client_secret form-field\nvariant needs a schema/runner change and is a residual of this batch.\n",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.client-auth.empty-secret-token-endpoint",
+      "title": "An empty client_secret for a public client never authenticates at the token endpoint",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-2.3.1-empty-secret-not-authentication-policy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Local hardening policy (see the requirement notes). A client_credentials\nrequest with HTTP Basic client-public and an empty password must\nnot issue a token. The scenario expects 401 invalid_client; client-public has\nno client_credentials grant, so 400 unauthorized_client is also defensible but\nboth Rust and Python answer 401 invalid_client and the runner cannot express\nalternatives. The empty client_secret form-field variant is not expressible\n(the scenario schema requires form values of at least one character).\n",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.client-credentials.issues-token",
+      "title": "An authenticated client_credentials request yields an access token response",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.4.3-cc-issues-access-token"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-CC-NO-REFRESH-TOKEN is not asserted here: the runner can only assert presence, not absence (see docs/token-lifecycle-coverage.md).",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.client-credentials.no-client-auth",
+      "title": "A client_credentials request with no client authentication is rejected 401 invalid_client",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.4.2-cc-client-authenticates"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 6749 section 5.2 lists a request with no client authentication under invalid_client; the scenario asserts the RFC behavior. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.client-credentials.no-refresh-token",
+      "title": "A client_credentials token response carries no refresh token",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.4.3-cc-no-refresh-token"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-CC-NO-REFRESH-TOKEN: a client_credentials response carries no refresh token. The $absent matcher (added in part 3/3) asserts absence for the first time; previously this requirement could not be asserted.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.client-credentials.wrong-secret",
+      "title": "A client_credentials request with a wrong secret is rejected 401 invalid_client",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-4.4.2-cc-client-authenticates"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.introspection.active-token",
+      "title": "The owning client introspecting a live access token gets active true with its metadata",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7662-2.2-active-true",
+        "RFC7662-2.2-active-metadata-fields",
+        "RFC7662-2.2-owner-introspection-keeps-identity",
+        "RFC7662-2.1-basic-client-authentication"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.introspection.caller-authentication",
+      "title": "Introspection without caller authentication is rejected 401 invalid_client",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7662-2.1-caller-authentication",
+        "RFC7662-5-anonymous-introspection-strips-subject"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-INTROSPECT-CALLER-AUTH. The reference SUT refuses anonymous introspection, so no subject members can be disclosed (RFC7662-5).",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.introspection.cross-client-inactive",
+      "title": "A client introspecting another client's token gets active false",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7662-2.2-cross-client-inactive"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-INTROSPECT-CROSS-CLIENT-INACTIVE.",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.introspection.inactive-no-detail",
+      "title": "An inactive introspection result discloses no member other than active false",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7662-2.2-inactive-no-detail"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-INTROSPECT-NO-LEAK-INACTIVE: an inactive response carries no member other than active. The $absent matcher (added in part 3/3) asserts the absence of a scope member; previously only active:false could be asserted.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.introspection.unknown-token",
+      "title": "An unknown token introspects as active false",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7662-2.2-inactive-false"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-INTROSPECT-NO-LEAK-INACTIVE is not asserted: the runner cannot assert absence of members.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.introspection.wrong-secret",
+      "title": "Introspection with a wrong client secret is rejected 401 invalid_client and changes nothing",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7662-2.1-caller-authentication"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Extends the no-credentials scenario: the caller presents valid-looking credentials with the wrong secret (HTTP Basic and form). The token must stay active afterwards.",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.jwt.claims-match-metadata",
+      "title": "A JWT access token's iss claim equals the published server metadata issuer",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9068-2.2-required-claims",
+        "RFC9068-4-iss-matches-metadata"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Decodes the token's own JWT payload (jwt.at.payload.iss) rather than the server's introspection view, then asserts it equals the seed issuer (http://localhost:8080, pinned in contract/sut-interface.md).",
+      "steps": 2
+    },
+    {
+      "id": "token-lifecycle.jwt.header-typ-and-signature",
+      "title": "A JWT access token carries an at+jwt typ header and a non-none signing algorithm",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9068-2.1-typ-header",
+        "RFC9068-2.1-jwt-signed",
+        "RFC9068-2.1-jwt-alg-none",
+        "RFC9068-2.1-rs256-supported"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 9068 section 2.1: the token is signed, typ is at+jwt, alg is not none, and RS256 is included. The typ header and non-none algorithm are decoded from the token's own JWT header (jwt.at.header.typ / jwt.at.header.alg) and asserted against response-observable metadata where possible; full assertion of the self-referential header requires a decode-inline expectation the runner does not yet expose. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.jwt.metadata-response-types",
+      "title": "Server metadata advertises the supported response types, including code",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC8414-2-response-types-supported"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Asserts with the $contains matcher that response_types_supported is an array including code, proving a JWT access-token profile is paired with an authorization-code flow.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.jwt.verifiable-with-jwks",
+      "title": "The JWK Set served at jwks_uri is a non-empty keys array that verifies issued JWT access tokens",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9068-4-verifiable-with-jwks",
+        "RFC7517-5-jwks-keys-array"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-JWT-VERIFIABLE-WITH-JWKS. The JWKS must be a non-empty keys array (asserted with $nonempty) and an issued JWT access token must verify against it (runner verify-jws helper: signature, kid/alg selection, typ at+jwt per RFC 9068 section 2.1, matched case-insensitively with an optional application/ prefix per RFC 7515 section 4.1.9; alg none and HS* are rejected because a shared MAC key cannot be checked against a public JWKS). Promoted from reference-deviation once the runner could verify signatures: Rust e75b4cb in conformance mode publishes the RS256 key seed-rs256 and signs access tokens with it, so the scenario passes there. Python 21e7cff still serves an empty JWKS and signs HS256 in conformance mode, so it does not pass there (port gap for T-10, not a contract deviation).",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.metadata.required-members",
+      "title": "Server metadata returns 200 with the issuer and the authorization, token and userinfo endpoints",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC8414-3.2-metadata-200",
+        "RFC8414-3.3-issuer-identical",
+        "RFC8414-2-authorization-endpoint",
+        "RFC8414-2-token-endpoint",
+        "OIDCDISC-3-userinfo-endpoint",
+        "RFC9700-2.1.1-metadata-advertises-s256"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Endpoint URLs are pinned to the seed issuer http://localhost:8080 (contract/sut-interface.md). code_challenge_methods_supported is exactly [S256]: the core profile rejects plain.",
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.refresh.bound-to-client",
+      "title": "A refresh token presented by a different authenticated client is rejected 400",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-10.4-refresh-bound-to-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REFRESH-CLIENT-BINDING. client-cc is a valid client that does not own the token. Only the status is pinned: RFC 6749 section 5.2 names invalid_grant for a token issued to another client, but the reference SUT answers unauthorized_client, and the MUST under test is the rejection, not the code.",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.refresh.issues-and-rotates",
+      "title": "A refresh grant issues a new access and refresh token whose scope equals the original, twice in a chain",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-6-refresh-issues-access-token",
+        "RFC6749-6-refresh-omitted-scope-original",
+        "RFC6749-6-refresh-rotated-scope-identical"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "The second refresh uses the rotated token and omits scope, so a scope of read proves the rotated refresh token carries the original scope.",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.refresh.no-client-authentication",
+      "title": "A refresh request with no client authentication is rejected 401 invalid_client",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-6-refresh-client-authentication"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 6749 section 6 requires a confidential client to authenticate on refresh; the scenario asserts the RFC behavior. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence.",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.refresh.rotation-reuse-revokes-family",
+      "title": "Reusing a rotated refresh token is rejected and revokes the replacement too",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-4.14.2-rotated-refresh-invalidated",
+        "RFC9700-4.14.2-rotated-reuse-revokes-family",
+        "RFC6749-6-refresh-old-token-may-be-revoked"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REFRESH-ROTATION-REUSE.",
+      "steps": 5
+    },
+    {
+      "id": "token-lifecycle.refresh.scope-escalation",
+      "title": "A refresh request for a broader scope than originally granted is rejected invalid_scope",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-6-refresh-scope-escalation"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REFRESH-NO-SCOPE-ESCALATION.",
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.refresh.unknown-token",
+      "title": "An unknown refresh token is rejected invalid_grant",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-5.2-refresh-invalid-grant"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.refresh.wrong-client-secret",
+      "title": "A refresh request with a wrong client secret is rejected 401 invalid_client",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC6749-6-refresh-client-authentication"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 3
+    },
+    {
+      "id": "token-lifecycle.revocation.access-token",
+      "title": "Revoking an access token returns 200 and the token is immediately inactive and rejected at the resource",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2.2-success-200",
+        "RFC7009-2-access-revocation-supported",
+        "RFC7009-2.1-revocation-immediate",
+        "RFC7662-4-revoked-token-inactive"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REVOKED-TOKEN-DEAD.",
+      "steps": 5
+    },
+    {
+      "id": "token-lifecycle.revocation.client-authentication",
+      "title": "A revocation request without client authentication is rejected 401 and revokes nothing",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2.1-client-authentication"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.revocation.code-replay-revokes-access-token-no-refresh-grant",
+      "title": "Code replay makes the first access token unusable for a client without the refresh_token grant",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-2.1.1-code-replay-revokes-tokens"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "SHOULD-level (RFC 6749 section 4.1.2; RFC 9700 section 4.2.4). client-enc is\nthe seeded confidential client whose grant_types omit refresh_token, so only\nthe access token is checked. client-public (also without refresh_token) is not\nused here because introspection needs a confidential caller; client-enc\nintrospects its own token.\nRFC 6749 section 4.1.2: \"If an authorization code is used more than once, the\nauthorization server MUST deny the request and SHOULD revoke (when possible)\nall tokens previously issued based on that authorization code.\" Promoted to\nstable on re-measurement: passes the current Rust reference (271099d) and the\ncommitted Python port report, with no contrary port evidence.\n",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.revocation.code-replay-revokes-tokens",
+      "title": "Replaying an authorization code makes the first exchange's access and refresh tokens unusable",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-2.1.1-code-replay-revokes-tokens"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "SHOULD-level (RFC 6749 section 4.1.2: \"SHOULD revoke (when possible) all\ntokens previously issued based on that authorization code\"; repeated in RFC\n9700 section 4.2.4). Passes Rust and Python. Exchange a code, replay it (invalid_grant),\nthen the first exchange's access token must introspect inactive and its refresh\ntoken must be refused invalid_grant.\n",
+      "steps": 5
+    },
+    {
+      "id": "token-lifecycle.revocation.cross-client",
+      "title": "A client revoking another client's token is refused and the token stays active",
+      "profile": "token-lifecycle",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC7009-2.1-token-owned-by-client"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REVOCATION-OWNER-ONLY. RFC 7009 section 2.1 requires the refusal but names no status; 400 is the conventional error. The reference SUT answers 200 and revokes the token (reference-deviation, to be raised against the SUT).",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.revocation.hint-mismatch",
+      "title": "A refresh token revoked with a wrong access_token hint is still found and revoked",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2.1-hint-mismatch-searches-all"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.revocation.refresh-cascades-to-access",
+      "title": "Revoking a refresh token also invalidates the access token of the same grant",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2.1-refresh-revocation-cascades"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "SHOULD-level (RFC 7009 section 2.1): the server SHOULD invalidate access tokens of the same grant when the refresh token is revoked. Promoted to stable on re-measurement: passes the current Rust reference (271099d) and the committed Python port report, with no contrary port evidence.",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.revocation.refresh-token",
+      "title": "Revoking a refresh token returns 200 and it can no longer be redeemed",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2-refresh-revocation-supported",
+        "RFC7009-2.2-success-200",
+        "RFC7009-2.1-revocation-immediate"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REVOKED-TOKEN-DEAD.",
+      "steps": 4
+    },
+    {
+      "id": "token-lifecycle.revocation.unknown-token",
+      "title": "Revoking an unknown token still returns 200",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2.2-invalid-token-200"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "steps": 1
+    },
+    {
+      "id": "token-lifecycle.revocation.wrong-secret",
+      "title": "Revocation with a wrong client secret is rejected 401 invalid_client and changes nothing",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC7009-2.1-client-authentication"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Extends the no-credentials scenario: the caller presents valid-looking credentials with the wrong secret (HTTP Basic and form). The token must stay active afterwards.",
+      "steps": 4
+    }
+  ]
+}

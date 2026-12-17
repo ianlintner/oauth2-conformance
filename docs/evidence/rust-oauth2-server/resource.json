@@ -1,0 +1,602 @@
+{
+  "contract": "0.1.0",
+  "implementation": "rust-oauth2-server",
+  "profile": "resource",
+  "startedAt": "2026-12-16T02:06:08.182Z",
+  "finishedAt": "2026-12-16T02:06:13.735Z",
+  "executed": 35,
+  "passed": 22,
+  "failed": 0,
+  "deferred": 13,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "resource.indicators.authorization-code-resource-aud",
+      "title": "An authorization-code grant carrying a resource yields an access token whose aud reflects it",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC8707-2-resource-param-authz",
+        "RFC8707-2-resource-value-form",
+        "RFC8707-2.2-token-request-resource",
+        "RFC8707-3-aud-reflects-resource"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-RES-IND-VALUE-FORM, INV-RES-IND-AUD-REFLECTS-RESOURCE.\nThe resource https://api.example.com/ is an absolute URI without a fragment\n(RFC 8707 section 2), sent on both the authorization and the token request.\nThe aud claim of the JWT access token is asserted with $includes (exact array\nmembership, or substring for a string aud); a server may map the URI to a more\ngeneral identifier (RFC 8707 section 2), so only the exact-URI mapping is\ncontract-pinned here.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.indicators.client-credentials-invalid-target-fragment",
+      "title": "client_credentials with a resource carrying a fragment is rejected 400 invalid_target",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC8707-2-resource-invalid-target"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8707 section 2: the resource value \"MUST NOT include a fragment component\";\nand \"If the authorization server fails to parse the provided value(s) or does\nnot consider the resource(s) acceptable, it should reject the request with an\nerror response using the error code invalid_target\".\nInvariant INV-RES-IND-INVALID-TARGET. Promoted to stable on re-measurement:\npasses the current Rust reference (271099d), with no contrary port evidence.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.indicators.client-credentials-invalid-target-relative",
+      "title": "client_credentials with a non-absolute resource is rejected 400 invalid_target",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC8707-2-resource-invalid-target"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "RFC 8707 section 2: the resource value \"MUST be an absolute URI\"; and \"If the\nauthorization server fails to parse the provided value(s) or does not consider\nthe resource(s) acceptable, it should reject the request with an error\nresponse using the error code invalid_target\".\nInvariant INV-RES-IND-INVALID-TARGET. Promoted to stable on re-measurement:\npasses the current Rust reference (271099d), with no contrary port evidence.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.indicators.client-credentials-invalid-target-unregistered",
+      "title": "client_credentials with a resource the client is not registered for is rejected 400 invalid_target",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC8707-2-resource-invalid-target"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "cc-resource.status",
+          "expected": 400,
+          "actual": 200,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "cc-resource.error",
+          "reason": "missing field",
+          "expected": "<redacted>",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "Needs the `protected-resource-registry` capability on the SUT; spec in sut-interface §7.11.\nDraft: RFC 8707 section 2.2 leaves the acceptable resources to the authorization server's local policy, and the seed has no per-client resource registry, so there is no portable definition of an unregistered resource. Both Rust and Python accept the request (200). Missing capability protected-resource-registry: needs a seed-level resource registry (SUT contract change) before it can be promoted.\nInvariant INV-RES-IND-INVALID-TARGET.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.indicators.client-credentials-multiple-resources",
+      "title": "A token request with two resources yields an access token whose aud covers both",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC8707-3-multiple-resources-aud-array",
+        "RFC8707-2-resource-param-authz"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-IND-MULTIPLE-RESOURCES. RFC 8707 section 2 lets a client\nsend multiple resource parameters; section 3 says the server \"may be\nunwilling or unable to fulfill a token request with multiple resources\".\nThe scenario pins the contract's seed behaviour (issue the token): aud must\ninclude both requested resources, so a server that silently drops one fails.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.indicators.client-credentials-no-resource-default-policy",
+      "title": "A token request without a resource is processed under the seed's no-resource policy",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC8707-2.2-no-resource-default-policy"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-IND-NO-RESOURCE-POLICY. RFC 8707 section 2.1: the server\n\"MAY process the request with no specific resource or by using a predefined\ndefault resource value\" or \"MAY require clients to specify the resource(s)\".\nThe seed declares no required-resource policy, so the contract expects the\nfirst option: 200 with a token.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.indicators.client-credentials-resource-aud",
+      "title": "A client_credentials request with a resource yields an access token whose aud reflects it",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC8707-2.2-token-request-resource",
+        "RFC8707-2-resource-value-form",
+        "RFC8707-3-aud-reflects-resource"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariants INV-RES-IND-VALUE-FORM, INV-RES-IND-AUD-REFLECTS-RESOURCE,\nINV-RES-IND-TOKEN-REQUEST-RESOURCE. RFC 8707 section 2.2: the resource\nparameter on a token request applies \"for all grant types\". client-cc sends\nthe absolute, fragment-free resource https://api.example.com/ and the JWT\naccess token aud must include it.\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.indicators.refresh-resource-not-widened",
+      "title": "A refresh request cannot widen the resource set beyond the original authorization",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC8707-refresh-resource-not-widened",
+        "RFC8707-2.2-resource-subset-of-authorized"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "No capability was added for this scenario: it is a policy decision, not a SUT-interface gap. The residual is tracked for ticket 5 / epic R-10.\nAuthorize for resource A, exchange, then refresh asking for resource B:\nexpect 400 invalid_target. Draft: RFC 8707 section 2.2 says the acceptable\nresources are \"at its sole discretion based on local policy or configuration\"\nand that for refresh_token and authorization_code requests \"such policy may\nlimit the acceptable resources to those that were originally granted by the\nresource owner or a subset thereof\", so rejecting a widened set is an\noptional policy, not an RFC MUST. Python (supports resource indicators)\nrejects it; Rust accepts it (200). Left draft pending a decision on whether\nthe contract adopts this policy; the requirement levels were corrected to MAY.\nInvariant INV-RES-IND-REFRESH-NOT-WIDENED.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.introspection.accept-jwt-returns-jwt",
+      "title": "Introspection with Accept: application/token-introspection+jwt returns a JWT response",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9701-4-accept-jwt-returns-jwt"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-INTROSPECTION-JWT-ACTIVE. RFC 9701 section 4: a client\nrequests a JWT response with Accept: application/token-introspection+jwt and\nthe AS answers with that Content-Type. client-cc introspects its own live\naccess token; the raw body is captured as text.body and must be a compact JWT\nwhose typ header is token-introspection+jwt.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.introspection.inactive-minimal",
+      "title": "An unknown token yields a JWT whose token_introspection is exactly active=false",
+      "profile": "resource",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC9701-5-inactive-minimal"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "introspect.headers.content-type",
+          "reason": "header value does not match regex",
+          "expected": "$regex",
+          "actual": "<redacted>"
+        },
+        {
+          "path": "inactive.source",
+          "expected": "jwt.jws.payload",
+          "reason": "failed to decode JWT from jws"
+        },
+        {
+          "path": "inactive.token_introspection",
+          "reason": "missing field",
+          "expected": "<redacted>",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "Invariant INV-RES-INTROSPECTION-INACTIVE-MINIMAL. RFC 9701 section 5: for an\ninvalid token token_introspection contains active=false and no other member,\nand the response is still the JWT. PROVISIONAL deviation: the Rust reference\nwraps only the active result in a JWT; an unknown token is answered with bare\nJSON {\"active\":false} (application/json), so the Content-Type and JWT-decode\nchecks fail. The Python port wraps the inactive result in a JWT. RFC wins over\nthe reference (epic R-10).\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.introspection.iss-aud-iat",
+      "title": "The introspection JWT carries iss (the issuer), aud (the calling client) and a numeric iat",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9701-5-iss-aud-iat"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-INTROSPECTION-ISS-AUD-IAT. RFC 9701 section 5: the JWT\ncontains iss (issuer of the response), aud (the resource server that\ncalled) and iat. The issuer is compared for equality with the captured\nmetadata issuer (http://localhost:8080 in conformance mode); aud must\ninclude the caller client-cc.\n",
+      "steps": 4
+    },
+    {
+      "id": "resource.introspection.metadata-signing-alg-values",
+      "title": "Authorization server metadata advertises introspection_signing_alg_values_supported",
+      "profile": "resource",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC9701-6-metadata-signing-alg-values"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "discovery.introspection_signing_alg_values_supported",
+          "reason": "missing field",
+          "expected": "<redacted>",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "Invariant INV-RES-INTROSPECTION-METADATA-ALGS. RFC 9701 section 7 (SHOULD):\nthe AS publishes the signing algorithms of introspection responses in its\nRFC 8414 metadata (introspection_signing_alg_values_supported). The scenario\nreads /.well-known/oauth-authorization-server (RFC 8414 section 3), which is\nthe metadata document this requirement is about; both reference ports also\nmirror it at /.well-known/openid-configuration. PROVISIONAL deviation: the\nRust reference supports JWT introspection but does not publish this member in\ndiscovery; the Python port advertises [\"RS256\",\"HS256\"] when an RS256 key is\nconfigured. A SHOULD gap, recorded rather than failing.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.introspection.no-sub-exp-toplevel",
+      "title": "The introspection JWT has no top-level sub or exp",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9701-5-no-sub-exp-toplevel"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-INTROSPECTION-NO-TOPLEVEL-PII. RFC 9701 section 5 (SHOULD\nNOT): the response JWT does not carry top-level sub or exp, so it cannot be\nreplayed as an access token. The introspected exp is carried inside\ntoken_introspection.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.introspection.signed-verifiable",
+      "title": "The introspection JWT signature verifies against the issuer's published JWKS",
+      "profile": "resource",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC9701-5-signed-verifiable"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "verify",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Invariant INV-RES-INTROSPECTION-SIGNATURE. RFC 9701 section 5: the response\nJWT is signed by the AS and a recipient verifies it with the AS key. Uses the\nrunner's verify-jws helper (asymmetric algorithms only; alg none and HS* are\nrejected, since a shared MAC key cannot be checked against a public JWKS).\nDeviation (observed against Rust e75b4cb in conformance mode): the access\ntoken is RS256 with kid seed-rs256 and that key is published at\n/.well-known/jwks.json, but the introspection JWT header is\n{typ: token-introspection+jwt, alg: HS256} with no kid, signed with the\nserver's shared jwt_secret. A recipient therefore cannot verify it from the\npublished JWKS (RFC 9701 allows a shared key only by out-of-band agreement),\nand the runner helper fails by design on HS*. A port signing with the\npublished asymmetric key passes. The helper itself is covered by\nrunner/test/verify-jws.test.ts with generated RSA, EC and Ed25519 keys. JWE /\nNested JWT responses are not decrypted (residual).\n",
+      "steps": 2,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "resource.introspection.token-introspection-claim",
+      "title": "The RFC 7662 response members are nested in the token_introspection claim",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9701-5-token-introspection-claim"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-INTROSPECTION-NESTED-CLAIMS. RFC 9701 section 5: the\nintrospection response members are carried in the \"token_introspection\" JSON\nobject claim. For an active token it holds active=true plus client_id and\nscope, and those members are not duplicated at the top level of the JWT.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.introspection.typ-header",
+      "title": "The introspection response JWT carries typ token-introspection+jwt",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9701-5-typ-header"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-INTROSPECTION-TYP. RFC 9701 section 5: the JWT header\n\"typ\" is token-introspection+jwt so the response cannot be confused with\nanother JWT type. Compared as a media type per RFC 7515 section 4.1.9:\ncase-insensitive, with the optional \"application/\" prefix accepted.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.introspection.unauthenticated-caller-400",
+      "title": "A JWT introspection request without caller authentication is refused with HTTP 400",
+      "profile": "resource",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC9701-4-caller-authentication-required"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "anonymous.status",
+          "expected": 400,
+          "actual": 401,
+          "reason": "HTTP status differs"
+        }
+      ],
+      "note": "Invariant INV-RES-INTROSPECTION-AUTH-REQUIRED. RFC 9701 section 5: \"An AS\ncompliant with this specification MUST refuse to serve introspection requests\nthat don't authenticate the caller and return an HTTP status code 400.\"\nPROVISIONAL deviation: the Rust reference refuses anonymous introspection with\n401 invalid_client (see token-lifecycle.introspection.caller-authentication),\nnot 400. The refusal itself is correct; only the status differs from RFC 9701.\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.introspection.wrong-audience-rs-active-false",
+      "title": "A resource server that is not an audience of the token gets an active=false JWT",
+      "profile": "resource",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC9701-3-rs-audience-scoping",
+        "RFC9701-5-inactive-minimal"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "introspect-foreign.headers.content-type",
+          "reason": "header value does not match regex",
+          "expected": "$regex",
+          "actual": "<redacted>"
+        },
+        {
+          "path": "inactive.source",
+          "expected": "jwt.jws.payload",
+          "reason": "failed to decode JWT from jws"
+        },
+        {
+          "path": "inactive.token_introspection",
+          "reason": "missing field",
+          "expected": "<redacted>",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "Invariant INV-RES-INTROSPECTION-WRONG-AUDIENCE. RFC 9701 section 3: the AS\ndetermines whether the caller is an audience of the token and releases data\nonly to authorized resource servers; section 5: a wrong-audience token yields\ntoken_introspection with active=false and nothing else. client-a introspects\nclient-cc's token. PROVISIONAL deviation: the Rust reference returns bare JSON\n{\"active\":false} for another client's token (token-lifecycle.introspection.\ncross-client-inactive), not the JWT-wrapped form. No data is released, so the\nRFC 9701 section 3 non-disclosure is met; only the JWT wrapper is missing.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.metadata.authorization-servers-issuers",
+      "title": "authorization_servers lists the issuer of the seed authorization server",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-2-authorization-servers-issuers"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-AUTHORIZATION-SERVERS. RFC 9728 section 2:\n\"authorization_servers OPTIONAL. JSON array containing a list of OAuth\nauthorization server issuer identifiers, as defined in [RFC8414]\". The\nissuer is captured from RFC 8414 metadata and must be a member of the array.\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.metadata.bearer-methods-supported",
+      "title": "bearer_methods_supported lists only the RFC 6750 methods header, body and query",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-2-bearer-methods-supported"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-BEARER-METHODS. RFC 9728 section 2:\n\"bearer_methods_supported OPTIONAL. ... Defined values are [\"header\",\n\"body\", \"query\"]\". The member is optional; the scenario applies to a SUT\nthat publishes it (the Rust reference publishes [\"header\"]).\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.metadata.jwks-uri-scheme",
+      "title": "The metadata jwks_uri, when present, uses the issuer's URL scheme",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-2-jwks-uri-https"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-JWKS-URI-SCHEME. RFC 9728 section 2: jwks_uri\n\"This URL MUST use the https scheme.\" The seed issuer is http://localhost:8080,\nso the scenario asserts the jwks_uri scheme equals the issuer's scheme\n($schemeOfCapture); the literal https rule only bites against an https\nissuer. The Rust reference publishes jwks_uri, so the member is required\nhere (a SUT that omits it is outside this scenario).\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.metadata.no-secret-members",
+      "title": "The metadata document publishes no secret, credential or private-key members",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-7.5-no-secrets-in-metadata"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-NO-SECRETS. RFC 9728 section 7.5: \"the same\ndefenses against attacks that might be mounted that use this information\nshould be applied\" (lowercase should, so SHOULD). The document is public, so\nno member name may look like a secret: client_secret, private_key, JWK\nprivate parameters (d, p, q, dp, dq, qi, k) and any name containing secret,\nprivate, password or token_value are rejected. Member names are matched by\npattern, so unknown secret-looking members also fail. Test-only seed values\nare never embedded here.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.metadata.path-insertion",
+      "title": "A resource with a path publishes metadata with the well-known suffix inserted before the path",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9728-3.1-path-insertion"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "metadata.status",
+          "expected": 200,
+          "actual": 404,
+          "reason": "HTTP status differs"
+        },
+        {
+          "path": "metadata.resource",
+          "reason": "missing field",
+          "expected": "<redacted>",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "Needs the `protected-resource-registry` capability on the SUT; spec in sut-interface §7.11.\nDraft: missing capability protected-resource-registry. The seed declares no\nprotected resources with path components, and the Rust reference resolves\n/.well-known/oauth-protected-resource/{id} against a registered resource id,\nnot against an inserted resource path, so there is no portable resource\nidentifier to derive the URL from. RFC 9728 section 3: metadata is made\navailable \"at a URL formed by inserting a well-known URI string into the\nprotected resource's resource identifier between the host component and the\npath and/or query components\"; section 3.1: for https://resource.example.com/resource1\nthe request is GET /.well-known/oauth-protected-resource/resource1. Needs a\nseed-level protected-resource registry (SUT contract change) to promote.\nInvariant INV-RES-META-PATH-INSERTION.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.metadata.resource-identical-to-identifier",
+      "title": "The metadata resource value is identical to the identifier the metadata URL was derived from",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-3.3-resource-identical"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-RESOURCE-IDENTICAL. RFC 9728 section 3.3: \"The\nresource value returned MUST be identical to the protected resource's\nresource identifier value into which the well-known URI path suffix was\ninserted to create the URL used to retrieve the metadata.\" The seed\nresource is the server root, whose identifier is the issuer; the expected\nvalue is captured from authorization server metadata (not hard-coded) so the\nscenario is portable between loopback addresses and CI.\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.metadata.resource-member-no-fragment",
+      "title": "The metadata resource member is an absolute URL without a fragment",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-2-resource-member"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-RESOURCE-MEMBER. RFC 9728 section 2: \"resource\nREQUIRED. The protected resource's resource identifier, as defined in\nSection 1.2\", which is \"a URL that uses the https scheme and has no fragment\ncomponent\". The seed issuer is http://localhost:8080, so the https literal is\nnot asserted here: the scheme is asserted equal to the issuer's scheme with\n$schemeOfCapture (an https issuer therefore requires an https resource), and\nthe absence of a fragment is asserted with a pattern. Do not read a pass on\nan http loopback issuer as proof of the literal https rule.\n",
+      "steps": 2
+    },
+    {
+      "id": "resource.metadata.unknown-resource-not-found",
+      "title": "A well-known request for an unregistered resource is an error, not another resource's document",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9728-3.2-unknown-resource-404"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Needs the `protected-resource-registry` capability on the SUT; spec in sut-interface §7.11.\nDraft: missing capability protected-resource-registry. (Rust returns 404 for the probe path, but a 404 for a made-up id proves nothing without a seeded registry to distinguish unregistered from registered resources.) \"Unregistered\" has\nno portable definition without a seeded registry of protected resources.\nRFC 9728 section 3.2 says only \"An error response uses the applicable HTTP\nstatus code value\", so 404 is a contract convention (requirement level MAY)\nand the never-another-resource's-document rule follows from section 3.3.\nInvariant INV-RES-META-UNKNOWN-RESOURCE.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.metadata.well-known-200-json",
+      "title": "The protected resource metadata URL answers 200 application/json with a JSON object",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9728-3-well-known-200"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-META-WELL-KNOWN-200-JSON. RFC 9728 section 3.2: \"A\nsuccessful response MUST use the 200 OK HTTP status code and return a JSON\nobject using the application/json content type\". The seed resource is the\nserver root, whose metadata URL is /.well-known/oauth-protected-resource\n(section 3, no path component).\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.metadata.www-authenticate-resource-metadata",
+      "title": "A 401 challenge carries a resource_metadata parameter pointing at the metadata URL",
+      "profile": "resource",
+      "status": "reference-deviation",
+      "requirements": [
+        "RFC9728-5.1-www-authenticate-resource-metadata"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "userinfo.headers.www-authenticate",
+          "reason": "header value does not match regex",
+          "expected": "$regex",
+          "actual": "<redacted>"
+        }
+      ],
+      "note": "reference-deviation: fails Rust (userinfo 401 sends `WWW-Authenticate: Bearer` with no resource_metadata parameter). The clause is right (RFC 9728 section 5, a MAY) and the card keeps it as a reference deviation rather than weakening the assertion; no other port has been run.\nInvariant INV-RES-META-CHALLENGE-RESOURCE-METADATA. RFC 9728 section 5: \"A\nprotected resource MAY use the WWW-Authenticate HTTP response header field\n... to return a URL to its protected resource metadata\", with the section\n5.1 parameter \"resource_metadata: The URL of the protected resource\nmetadata.\" The seed protected resource is the userinfo endpoint; the\nchallenge is expected to name a URL ending in\n/.well-known/oauth-protected-resource.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.step-up.acr-values-supported-metadata",
+      "title": "Authorization server metadata advertises acr_values_supported",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9470-5-acr-values-supported-metadata"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-STEPUP-ACR-VALUES-METADATA. RFC 9470 section 7: \"Authorization\nservers can advertise their support for step-up authentication by including\nacr_values_supported in their metadata\". This is a MAY-level advertisement and\ndoes not gate the resource profile; the scenario records which values the SUT\nclaims to understand so ticket 4 can drive acr_values login selection against\na documented set rather than an invented one.\nVerified PASS against the Rust reference origin/main e75b4cb2 (local debug\nbinary built 2026-11-29 09:57 CST) with `pnpm conformance run --base-url\nhttp://localhost:18085 --scenarios ../scenarios/resource/step-up` from runner/.\n",
+      "steps": 1
+    },
+    {
+      "id": "resource.step-up.insufficient-user-authentication-challenge",
+      "title": "A protected resource challenges with insufficient_user_authentication",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9470-3-insufficient-user-authentication-challenge"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "obtain-token",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Needs `step-up-protected-resource` on the SUT; spec in sut-interface §7.13.\nInvariant INV-RES-STEPUP-RS-CHALLENGE. RFC 9470 section 3 defines the\n`insufficient_user_authentication` error for a resource server to return in a\nWWW-Authenticate challenge when the token's authentication context is too weak;\nsection 8 notes the challenge MAY be returned without first verifying the token.\nNo RFC 2119 MUST attaches, so the corrected level is SHOULD. Draft: the seeded\nSUT has no protected resource that issues a step-up challenge (userinfo 401\nsends a plain Bearer challenge). Ticket 4 must add the\n`step-up-protected-resource` capability: a conformance-mode endpoint that\nreturns 401 with a Bearer challenge carrying\nerror=\"insufficient_user_authentication\" and auth-params (acr_values/max_age).\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "resource.step-up.introspection-acr-auth-time",
+      "title": "Introspection of a stepped-up token returns acr and auth_time",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9470-6.2-introspection-acr-auth-time"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Needs `step-up-acr-login` on the SUT; spec in sut-interface §7.12.\nInvariant INV-RES-STEPUP-INTROSPECTION-ACR-AUTH-TIME. RFC 9470 section 6.2\ndefines the two top-level introspection members acr and auth_time; no RFC 2119\nMUST attaches to their presence, so the requirement level is SHOULD. Draft:\nno seeded user has a selectable acr, so the step-up context cannot be chosen\non the existing SUT interface. Ticket 4 must add the `step-up-acr-login`\ncapability (select an acr value at the test login and bind it to the session)\nbefore this can become stable. The Rust reference also omits both members\nfrom its introspection response (epic R-10).\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "resource.step-up.jwt-at-auth-time",
+      "title": "A stepped-up JWT access token carries acr and auth_time",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9470-6.1-jwt-at-acr-auth-time"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Needs `step-up-acr-login` on the SUT; spec in sut-interface §7.12.\nInvariant INV-RES-STEPUP-JWT-AT-CLAIMS. RFC 9470 section 6.1: \"the auth_time and\nacr claims (per Section 2.2.1 of [RFC9068]) are used to convey the time and\ncontext of the authentication\"; no RFC 2119 MUST attaches, so this is SHOULD\nrather than the old MUST. Draft: needs two capabilities ticket 4 must specify —\n`step-up-acr-login` to select an authentication context at the test login, and\nJWT access tokens that expose `acr`/`auth_time` in their payload. The Rust\nreference issues a JWT access token but omits both claims (epic R-10).\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "resource.step-up.max-age-reauthenticates",
+      "title": "max_age forces re-authentication when the session's authentication is older",
+      "profile": "resource",
+      "status": "stable",
+      "requirements": [
+        "RFC9470-4-authz-max-age"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "Invariant INV-RES-STEPUP-MAX-AGE. RFC 9470 section 4 says the max_age request\nparameter \"does not introduce any changes in the authorization server behavior\ndefined in [OIDC]\"; the MUST is inherited from OIDC Core 3.1.2.1: \"If the\nElapsed Time since the last End-User authentication exceeds the max_age\nparameter value, the Authorization Server MUST reauthenticate the End-User\".\nStep 1 establishes a real session through the SUT login form; a runner-local\n`sleep` ages that authentication without any SUT capability; step 2 reuses\nthe same cookie with max_age=1 and requires the SUT to redirect back to its\nlogin endpoint rather than issue a code. A SUT that ignores max_age reuses\nthe session and fails this scenario.\nVerified PASS against the Rust reference origin/main e75b4cb2 (local debug\nbinary built 2026-11-29 09:57 CST) with `pnpm conformance run --base-url\nhttp://localhost:18085 --scenarios ../scenarios/resource/step-up` from runner/.\n",
+      "steps": 3
+    },
+    {
+      "id": "resource.step-up.new-token-old-auth-time-unchanged",
+      "title": "Step-up issues a new token while the old token keeps its original auth_time",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9470-4-stepup-new-token-not-reused"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize-step-up",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Needs `step-up-acr-login` on the SUT; spec in sut-interface §7.12.\nInvariant INV-RES-STEPUP-NEW-TOKEN-OLD-AUTH-TIME. RFC 9470 section 1: \"This\ndocument does not recommend any specific token-caching strategy\"; the old\nneed not be invalidated, so the corrected level is MAY. This scenario checks\nthe positive property a step-up SUT should still offer: the newly issued token\nreflects the newer authentication event while introspection of the already\nissued token keeps its original auth_time. Draft: needs `step-up-acr-login`\nto choose the stronger authentication context, plus introspection that exposes\nauth_time (missing in the Rust reference, epic R-10).\n",
+      "steps": 3,
+      "error": "<redacted: step error>"
+    },
+    {
+      "id": "resource.step-up.unmet-acr-values-error",
+      "title": "Unmet acr_values is reported with the authorization-endpoint step-up error",
+      "profile": "resource",
+      "status": "draft",
+      "requirements": [
+        "RFC9470-5-authz-acr-values"
+      ],
+      "outcome": "deferred",
+      "diffs": [
+        {
+          "path": "authorize-unmet",
+          "expected": "<step completes>",
+          "reason": "step threw: <redacted: step error>"
+        }
+      ],
+      "note": "Needs `step-up-acr-login` on the SUT; spec in sut-interface §7.12.\nInvariant INV-RES-STEPUP-UNMET-ACR-ERROR. RFC 9470 section 5: \"the authorization\nserver SHOULD consider the requested acr value as necessary for successfully\nfulfilling the request\"; when it cannot be met the authorization request fails\nwith `unmet_authentication_requirements` (section 3 defines that error). Draft:\nneeds the `step-up-acr-login` capability so the SUT has a seeded user whose acr\nis known and can be made to differ from the requested value. The Rust reference\ncurrently returns error=insufficient_user_authentication at the client redirect\n— that error belongs to the resource-server challenge in section 3, not the\nauthorization endpoint — which is a reference deviation for epic R-10.\n",
+      "steps": 0,
+      "error": "<redacted: step error>"
+    }
+  ]
+}

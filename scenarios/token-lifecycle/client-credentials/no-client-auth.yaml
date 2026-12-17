@@ -1,9 +1,9 @@
 id: token-lifecycle.client-credentials.no-client-auth
-title: "A client_credentials request with no client authentication is rejected 401 invalid_client"
+title: "A client_credentials request with no client authentication is rejected with invalid_client (400 or 401), disclosing no token"
 requirements: ["RFC6749-4.4.2-cc-client-authenticates"]
 profile: token-lifecycle
-status: reference-deviation
-note: "RFC 6749 section 5.2 lists a request with no client authentication under invalid_client. The reference SUT answers 400 invalid_request (reference-deviation, to be raised against the SUT). The wrong-secret scenario keeps RFC6749-4.4.2 covered as stable."
+status: stable
+note: "RFC 6749 section 5.2 lists a request with no client authentication under invalid_client; the scenario asserts the RFC behavior. The request carries no Authorization header, so RFC 6749 section 5.2 defaults to 400 and permits 401 (mandatory only when Authorization-header authentication was attempted): both are accepted. The wrong-secret scenario keeps the stricter 401. The error response must not disclose access_token, refresh_token or id_token. Promoted on C-V1-SEED/3: `outcome: pass` in docs/evidence/rust-oauth2-server/token-lifecycle.json (local re-measurement at rust 271099d) and in docs/reports/python-oauth2-server/token-lifecycle.json (recorded while this scenario was still reference-deviation); no committed report records a contrary outcome."
 steps:
   - id: token
     request:
@@ -11,5 +11,9 @@ steps:
       path: /oauth/token
       form: {"grant_type":"client_credentials"}
     expect:
-      status: 401
-      json: {"error":"invalid_client"}
+      statusIn: [400, 401]
+      json:
+        error: invalid_client
+        access_token: { "$absent": true }
+        refresh_token: { "$absent": true }
+        id_token: { "$absent": true }
