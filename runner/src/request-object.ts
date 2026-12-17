@@ -24,7 +24,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { interpolate } from './scenario.js';
-import { b64url, defaultAlgForKey, loadSigningKey, signWithKey } from './signing-key.js';
+import { b64url, loadJarSigningKey, signWithKey } from './signing-key.js';
 import type { HelperContext } from './runner.js';
 
 const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'client_id'] as const;
@@ -54,7 +54,9 @@ export async function requestObject(context: HelperContext): Promise<import('./c
   const kid = str(context, 'kid') ?? 'request-object';
   const store = context.signingKeys;
   if (store === undefined) throw new Error('request-object: no runner signing-key store (HelperContext.signingKeys) is configured');
-  const { privateKey, publicJwk } = loadSigningKey(store, kid);
+  // Honors a configured client key of ANY family for this kid (EC/RSA/AKP); an
+  // unconfigured kid falls back to the historical ephemeral EC P-256 key.
+  const { privateKey, publicJwk, alg: effectiveAlg } = loadJarSigningKey(store, kid);
 
   const claims: Record<string, unknown> = {
     iss: clientId,
@@ -85,15 +87,15 @@ export async function requestObject(context: HelperContext): Promise<import('./c
 
   for (const name of omit as string[]) delete claims[name];
 
-  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'oauth-authz-req+jwt', alg: str(context, 'alg') ?? 'ES256', jwk: publicJwk };
+  // Header alg = explicit with.alg when supplied (a deliberate override),
+  // otherwise the key's effective alg; the signature always uses the effective
+  // alg so the positive path is internally consistent.
+  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'oauth-authz-req+jwt', alg: str(context, 'alg') ?? effectiveAlg, jwk: publicJwk };
 
   let headerSegment = b64url(JSON.stringify(header));
   const payloadSegment = b64url(JSON.stringify(claims));
   const signingInput = `${headerSegment}.${payloadSegment}`;
-  // Sign with the algorithm the actual key supports (defaultAlgForKey), so a
-  // registered ES384/ES512 key signs ES384/ES512 instead of a hard-coded ES256
-  // over the wrong curve; the header keeps the caller's requested `alg`.
-  let signature = signWithKey(privateKey, defaultAlgForKey(publicJwk), signingInput);
+  let signature = signWithKey(privateKey, effectiveAlg, signingInput);
 
   if (tamper === 'alg_none') {
     header.alg = 'none';

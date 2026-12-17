@@ -2,54 +2,44 @@
  * Shared ephemeral signing-key material for runner-side JWT signing helpers
  * (ES256, RS256, and RFC 9964 ML-DSA-* / `kty: AKP`).
  *
- * Both `client-assertion` (RFC 7523 / private_key_jwt) and `request-object`
- * (RFC 9101 JAR) sign a compact JWT whose public key must be made available to
- * the SUT for verification: the helper embeds the public JWK in the JWT header
- * (an explicit `jwk` header parameter), and also returns it in the helper body
- * so a scenario can publish it (or a test-only `kid`) to the SUT out of band.
+ * `client-assertion` (RFC 7523 private_key_jwt) and `request-object` (RFC 9101
+ * JAR) sign a compact JWT and embed the public JWK in the `jwk` header param,
+ * also returning it in the helper body so a scenario can publish it to the SUT.
  *
- * Keys are generated per-run and keyed by a `kid` slot in a dedicated,
- * run-wide signing-key store that is passed to helpers as `HelperContext.signingKeys`.
- *
- * That store is deliberately SEPARATE from the scenario capture `scope`: the
- * scope is scenario-addressable and its values are serialized into report
- * diffs, so private key material must never live there. The signing-key store
- * is runner-owning only, is never exposed to scenario interpolation, capture,
- * or assertion, and its contents never reach a report. A scenario can reuse the
- * same key across multiple signing steps (a stable `kid` names one slot) while
- * still getting a fresh `jti` each time.
+ * Keys are generated per-run and keyed by `kid` in a run-wide store passed as
+ * `HelperContext.signingKeys`. That store is SEPARATE from scenario `scope`:
+ * private key material must never enter scope/diffs/reports. A stable `kid`
+ * names one slot so a scenario reuses the same key with a fresh `jti` each step.
  */
 
 import { constants, createPrivateKey, generateKeyPairSync, sign, type KeyObject, webcrypto } from 'node:crypto';
 import type { ClientSigningKeyConfig } from './sut-runtime.js';
 
 export interface SigningKey {
-  /**
-   * Signing private key (member name varies per key family: ES256 / RSA /
-   * ML-DSA). Never returned in helper output.
-   */
+  /** Signing private key; never returned in helper output. */
   privateKey: KeyObject;
-  /**
-   * Public JWK subset safe to publish. For EC: kty/crv/x/y only. For RSA:
-   * kty/n/e only. For AKP (ML-DSA): kty/alg/pub only, never priv/d.
-   */
+  /** Public JWK subset safe to publish (EC: kty/crv/x/y; RSA: kty/n/e; AKP: kty/alg/pub, never priv/d). */
   publicJwk: Record<string, string>;
+  /** Effective JWS alg for this key: declared --sut-config alg if present, else defaultAlgForKey(publicJwk). */
+  alg: string;
+}
+
+/** Effective signing algorithm for a loaded key: declared config alg wins, else the kty/crv default. */
+function effectiveAlg(publicJwk: Record<string, string>, declared?: string): string {
+  return declared ?? defaultAlgForKey(publicJwk);
 }
 
 export function loadSigningKey(store: Map<string, string>, kid: string): SigningKey {
   const slot = `__signing_key:${kid}`;
   let stored = store.get(slot);
   if (stored === undefined) {
-    // Prefer a configured client key for this kid (an EC private half preloaded
-    // from --sut-config clientKeys) so client-assertion / JAR helpers sign with
-    // the registered key whose public half matches the seed jwks, instead of
-    // minting a fresh ephemeral key the SUT has never registered. Any validated
-    // EC curve (P-256/P-384/P-521) is accepted; the caller selects the signing
-    // algorithm from the returned public key via defaultAlgForKey, so an
-    // `alg: ES384` registered key is signed ES384, never hard-coded ES256.
+    // Prefer a configured client key for this kid (EC private half from
+    // --sut-config clientKeys) so helpers sign with the registered key; any
+    // validated EC curve is accepted and the effective alg is the declared
+    // `alg` (when present) else the curve default (e.g. `alg: ES384` -> ES384).
     const configured = loadConfiguredClientKey(store, kid);
     if (configured !== undefined && configured.publicJwk.kty === 'EC') {
-      return { privateKey: configured.privateKey, publicJwk: configured.publicJwk };
+      return { privateKey: configured.privateKey, publicJwk: configured.publicJwk, alg: effectiveAlg(configured.publicJwk, configured.alg) };
     }
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
@@ -57,9 +47,11 @@ export function loadSigningKey(store: Map<string, string>, kid: string): Signing
   }
   const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey;
   const { kty, crv, x, y } = privateJwk;
+  const publicJwk: Record<string, string> = { kty: kty ?? '', crv: crv ?? '', x: x ?? '', y: y ?? '' };
   return {
     privateKey: createPrivateKey({ key: privateJwk, format: 'jwk' }),
-    publicJwk: { kty: kty ?? '', crv: crv ?? '', x: x ?? '', y: y ?? '' },
+    publicJwk,
+    alg: defaultAlgForKey(publicJwk),
   };
 }
 
@@ -72,12 +64,16 @@ export function signEs256(privateKey: KeyObject, signingInput: string): string {
   return b64url(sign('sha256', Buffer.from(signingInput), { key: privateKey, dsaEncoding: 'ieee-p1363' }));
 }
 
-/**
- * Load (or create) an RSA test key for a named slot. Key material is ephemeral
- * and runner-side only; the public JWK subset is returned for the helper body.
- * 2048 bits is sufficient for a runner-side fixture — the SUT's own signing
- * keys' 3072-bit policy (contract section 2d) does not apply to client keys.
- */
+/** Load a configured client key of ANY family (EC/RSA/AKP) for `kid`, else fall back to a fresh ephemeral EC P-256/ES256 key (request-object has no `key_kty` selector). */
+export function loadJarSigningKey(store: Map<string, string>, kid: string): SigningKey {
+  const configured = loadConfiguredClientKey(store, kid);
+  if (configured !== undefined) {
+    return { privateKey: configured.privateKey, publicJwk: configured.publicJwk, alg: effectiveAlg(configured.publicJwk, configured.alg) };
+  }
+  return loadSigningKey(store, kid);
+}
+
+/** Load (or create) an ephemeral RSA-2048 test key for a named slot; runner-side only (SUT key policy §2d does not apply to client keys). */
 export function loadRsaSigningKey(store: Map<string, string>, kid: string): SigningKey {
   const slot = `__rsa_signing_key:${kid}`;
   let stored = store.get(slot);
@@ -87,7 +83,7 @@ export function loadRsaSigningKey(store: Map<string, string>, kid: string): Sign
     // SUT has (or has not) registered, not a fresh ephemeral one.
     const configured = loadConfiguredClientKey(store, kid);
     if (configured !== undefined && configured.publicJwk.kty === 'RSA') {
-      return { privateKey: configured.privateKey, publicJwk: configured.publicJwk };
+      return { privateKey: configured.privateKey, publicJwk: configured.publicJwk, alg: effectiveAlg(configured.publicJwk, configured.alg) };
     }
     const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     stored = JSON.stringify(privateKey.export({ format: 'jwk' }));
@@ -95,9 +91,11 @@ export function loadRsaSigningKey(store: Map<string, string>, kid: string): Sign
   }
   const privateJwk = JSON.parse(stored) as webcrypto.JsonWebKey;
   const { kty, n, e } = privateJwk;
+  const publicJwk: Record<string, string> = { kty: kty ?? '', n: n ?? '', e: e ?? '' };
   return {
     privateKey: createPrivateKey({ key: privateJwk, format: 'jwk' }),
-    publicJwk: { kty: kty ?? '', n: n ?? '', e: e ?? '' },
+    publicJwk,
+    alg: defaultAlgForKey(publicJwk),
   };
 }
 
@@ -106,17 +104,8 @@ export function signRs256(privateKey: KeyObject, signingInput: string): string {
   return b64url(sign('sha256', Buffer.from(signingInput), { key: privateKey }));
 }
 
-/**
- * Load (or create) an ML-DSA test key for a named slot. Key material is
- * ephemeral and runner-side only; the public JWK subset is returned for the
- * helper body, strictly as `{ kty: 'AKP', alg, pub }` (RFC 9964: the `priv`
- * seed MUST NOT appear in a public key).
- */
-export function loadMlDsaSigningKey(
-  store: Map<string, string>,
-  kid: string,
-  alg: 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87' = 'ML-DSA-65',
-): SigningKey {
+/** Load (or create) an ephemeral ML-DSA test key for a named slot; the public JWK is strictly `{ kty: 'AKP', alg, pub }` (RFC 9964: the `priv` seed MUST NOT appear in a public key). */
+export function loadMlDsaSigningKey(store: Map<string, string>, kid: string, alg: 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87' = 'ML-DSA-65'): SigningKey {
   const slot = `__mldsa_signing_key:${alg}:${kid}`;
   let stored = store.get(slot);
   if (stored === undefined) {
@@ -131,6 +120,7 @@ export function loadMlDsaSigningKey(
     // The public JWK is a strict {kty, alg, pub} subset: `priv` (the FIPS 204
     // seed) is private key material and must never be published.
     publicJwk: { kty: 'AKP', alg, pub: privateJwk.pub ?? '' },
+    alg,
   };
 }
 
@@ -176,8 +166,15 @@ export function preloadClientKeys(store: Map<string, string>, clientKeys?: Recor
   }
 }
 
-/** Reconstruct a configured client key for `kid`, returning the private KeyObject plus a public-only JWK (never d/p/q/dp/dq/qi/priv); undefined when not preloaded. */
-export function loadConfiguredClientKey(store: Map<string, string>, kid: string): (SigningKey & { alg?: string }) | undefined {
+export interface ConfiguredClientKey {
+  privateKey: KeyObject;
+  publicJwk: Record<string, string>;
+  /** Declared --sut-config alg for this key, if the YAML supplied one (absent means derive from kty/crv). */
+  alg?: string;
+}
+
+/** Reconstruct a configured client key for `kid` (public-only JWK, never d/p/q/dp/dq/qi/priv); undefined when not preloaded. */
+export function loadConfiguredClientKey(store: Map<string, string>, kid: string): ConfiguredClientKey | undefined {
   const stored = store.get(`${CLIENT_KEY_PREFIX}${kid}`);
   if (stored === undefined) return undefined;
   const parsed = JSON.parse(stored) as { jwk: Record<string, string>; alg?: string };

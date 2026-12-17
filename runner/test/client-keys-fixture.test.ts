@@ -13,7 +13,7 @@ import path from 'node:path';
 import { parseSutConfig } from '../src/sut-runtime.js';
 import { clientAssertion } from '../src/client-assertion.js';
 import { requestObject } from '../src/request-object.js';
-import { defaultAlgForKey, isAlgCompatibleWithKey, loadConfiguredClientKey, preloadClientKeys, signWithKey } from '../src/signing-key.js';
+import { defaultAlgForKey, isAlgCompatibleWithKey, loadConfiguredClientKey, loadRsaSigningKey, preloadClientKeys, signWithKey } from '../src/signing-key.js';
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 
@@ -116,14 +116,11 @@ test('production clientAssertion/requestObject sign with the configured key and 
   const out = tmpDir('ck-sign-');
   try {
     generateFixtures(out);
-    // Model the SUT's registered-jwks registry: kid -> public JWK, built from the
-    // same examples/seed.yaml coordinates --seed cross-checks; verification
-    // resolves the published `kid` here, never trusting the header `jwk`.
+    // Model the SUT registry (kid -> public JWK) from the seed coordinates; verification resolves kid here, never trusting header jwk.
     const seedJwk = { kty: 'EC', crv: 'P-256', x: '235TEyO39f-aig8_I2QIY51b_vwt7lDkh7ixt0gARYk', y: 'WuXdBidtpk-nPjvyzDqQabe7t70DxNBMqdwuAkMLDes' };
     const registry = new Map<string, Record<string, string>>([['client-assertion', seedJwk]]);
     const seedPublicKey = createPublicKey({ key: seedJwk, format: 'jwk' });
 
-    // Preload exactly the way runner.ts does, then exercise the REAL helpers.
     const store = new Map<string, string>();
     preloadClientKeys(store, {
       'client-assertion': { keyPem: readFileSync(path.join(out, 'client-assertion.key.pem'), 'utf8'), publicJwk: seedJwk },
@@ -131,7 +128,6 @@ test('production clientAssertion/requestObject sign with the configured key and 
     });
     const ctx = { send: async () => ({ status: 200, headers: {}, body: {} }), scope: new Map<string, string>(), with: {} as Record<string, unknown>, signingKeys: store };
 
-    // client-assertion must sign with the configured (registered) key, not a fresh ephemeral one.
     const assertion = await clientAssertion({ ...ctx, with: { kid: 'client-assertion' } });
     const aBody = assertion.body as Record<string, unknown>;
     assert.equal(aBody.kid, 'client-assertion', 'client-assertion must publish the configured kid');
@@ -139,13 +135,12 @@ test('production clientAssertion/requestObject sign with the configured key and 
     assert.deepEqual(aBody.jwk, seedJwk, 'client-assertion must publish the configured registered JWK');
     verifyCompact(aBody.assertion as string, seedPublicKey, true, 'client-assertion signature must verify against the seed-registered JWK');
 
-    // request-object likewise signs with the registered key for the matching kid.
     const req = await requestObject({ ...ctx, with: { kid: 'client-assertion', client_id: 'client-jwt' } });
     const rBody = req.body as Record<string, unknown>;
     assert.deepEqual(rBody.jwk, seedJwk, 'request-object must publish the configured registered JWK');
     verifyCompact(rBody.request as string, seedPublicKey, true, 'request-object signature must verify against the seed-registered JWK');
 
-    // An unconfigured kid falls back to a fresh ephemeral key (backwards compatible).
+    // An unconfigured kid falls back to a fresh ephemeral key.
     const unregistered = await clientAssertion({ ...ctx, with: { kid: 'some-other-kid' } });
     const uBody = unregistered.body as Record<string, unknown>;
     assert.notDeepEqual(uBody.jwk, seedJwk, 'an unconfigured kid must fall back to a fresh ephemeral key');
@@ -156,8 +151,7 @@ test('production clientAssertion/requestObject sign with the configured key and 
     assert.ok(rsa);
     assert.equal(verify('sha256', Buffer.from('hello'), createPublicKey({ key: rsa!.publicJwk, format: 'jwk' }), Buffer.from(signWithKey(rsa!.privateKey, 'RS256', 'hello'), 'base64url')), true, 'RS256 signature must verify against its public JWK');
 
-    // A missing AKP alg is diagnosed, not silently degraded to a blank alg.
-    assert.throws(() => defaultAlgForKey({ kty: 'AKP', pub: 'x' }), /missing its alg/);
+    assert.throws(() => defaultAlgForKey({ kty: 'AKP', pub: 'x' }), /missing its alg/, 'a missing AKP alg is diagnosed');
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
@@ -181,11 +175,39 @@ test('AKP (ML-DSA) private JWK loads, preserves alg, preloads with no secret lea
     const loaded = loadConfiguredClientKey(store, 'ml');
     assert.ok(loaded);
     const sig = signWithKey(loaded!.privateKey, 'ML-DSA-65', 'signing-input');
-    assert.ok(sig.length > 0, 'ML-DSA-65 signature is produced via signWithKey');
     assert.equal(verify(null, Buffer.from('signing-input'), loaded!.privateKey, Buffer.from(sig, 'base64url')), true, 'ML-DSA signature verifies against its own key');
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
+});
+
+test('a configured non-default-alg key signs consistently (header.alg == signature alg)', async () => {
+  // P-384 EC key declared ES384: header alg, embedded crv and signature must agree.
+  const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  const p384pub = p384.publicKey.export({ format: 'jwk' }) as Record<string, string | undefined>;
+  const ecJwk = { kty: 'EC', crv: 'P-384', x: String(p384pub.x), y: String(p384pub.y) };
+  const store = new Map<string, string>();
+  preloadClientKeys(store, { es384: { keyPem: p384.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(), publicJwk: ecJwk, alg: 'ES384' } });
+  const ctx = { send: async () => ({ status: 200, headers: {}, body: {} }), scope: new Map<string, string>(), with: {} as Record<string, unknown>, signingKeys: store };
+  const pubKey = createPublicKey({ key: ecJwk, format: 'jwk' });
+  const check = (token: string) => {
+    const [h, p, s] = token.split('.');
+    const header = JSON.parse(Buffer.from(h!, 'base64url').toString()) as { alg: string; jwk: { crv: string } };
+    assert.equal(header.alg, 'ES384', 'header alg matches the configured ES384');
+    assert.equal(header.jwk.crv, 'P-384', 'embedded jwk carries P-384');
+    assert.equal(verify('sha384', Buffer.from(`${h}.${p!}`), { key: pubKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(s!, 'base64url')), true, 'ES384 sha384 signature verifies');
+  };
+  const ca = await clientAssertion({ ...ctx, with: { kid: 'es384', iss: 'c', sub: 'c', aud: 'u' } });
+  check((ca.body as Record<string, unknown>).assertion as string);
+  const ro = await requestObject({ ...ctx, with: { kid: 'es384', client_id: 'c' } });
+  check((ro.body as Record<string, unknown>).request as string);
+
+  // RSA key declared PS256: the declared alg is honored, not defaulted to RS256.
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const rsapub = rsa.publicKey.export({ format: 'jwk' }) as Record<string, string | undefined>;
+  const store2 = new Map<string, string>();
+  preloadClientKeys(store2, { ps256: { keyPem: rsa.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(), publicJwk: { kty: 'RSA', n: String(rsapub.n), e: String(rsapub.e) }, alg: 'PS256' } });
+  assert.equal(loadRsaSigningKey(store2, 'ps256').alg, 'PS256', 'declared RSA alg is honored, not defaulted to RS256');
 });
 
 test('fail-closed negatives: empty map, public-only PEM/JWK, malformed PEM, unknown key, weak RSA, secp256k1, alg/kty mismatch, duplicate kid', async () => {
@@ -193,40 +215,22 @@ test('fail-closed negatives: empty map, public-only PEM/JWK, malformed PEM, unkn
   try {
     generateFixtures(out);
     const ecdsa = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-
-    // 0. Empty clientKeys map is rejected (nothing to sign with).
     await assert.rejects(() => parseClients('clientKeys: {}\n', out), /at least one key/, 'empty clientKeys map is rejected');
-
-    // 1. Public-only PEM.
     const pubPem = ecdsa.publicKey.export({ format: 'pem', type: 'spki' }).toString();
     writeFileSync(path.join(out, 'pub.pem'), pubPem, 'utf8');
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: pub.pem\n', out), /not a valid private key/, 'public-only PEM is rejected');
-
-    // 2. Public-only JWK (strip d).
     const privJwk = ecdsa.privateKey.export({ format: 'jwk' }) as Record<string, unknown>;
     delete privJwk.d;
     writeFileSync(path.join(out, 'pub.json'), JSON.stringify(privJwk), 'utf8');
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: pub.json\n', out), /not a valid private key/, 'public-only JWK is rejected');
-
-    // 3. Malformed PEM.
     writeFileSync(path.join(out, 'malformed.pem'), 'this is not a key', 'utf8');
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: malformed.pem\n', out), /not a valid private key/, 'malformed PEM is rejected');
-
-    // 4. Unknown entry key (only keyFile + alg allowed).
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n    bogus: 1\n', out), /unknown key "bogus"/, 'unknown clientKeys entry key is rejected');
-
-    // 5. Duplicate kid (two clientKeys entries resolving to the same kid).
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n  k:\n    keyFile: client-assertion-unregistered.key.pem\n', out), /Map keys must be unique/, 'duplicate clientKeys kid is rejected');
-
-    // 6. Weak RSA-1024.
     execFileSync('openssl', ['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:1024', '-out', path.join(out, 'weak-rsa.pem')], { stdio: 'pipe' });
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: weak-rsa.pem\n    alg: RS256\n', out), /modulus must be at least 2048/, 'weak RSA-1024 is rejected');
-
-    // 7. secp256k1 (unsupported EC curve).
     execFileSync('openssl', ['ecparam', '-name', 'secp256k1', '-genkey', '-noout', '-out', path.join(out, 'secp256k1.pem')], { stdio: 'pipe' });
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: secp256k1.pem\n    alg: ES256\n', out), /unsupported EC curve/, 'secp256k1 is rejected');
-
-    // 8. alg/kty mismatch: ES256 over an RSA key (and vice versa, and ES384 over P-256).
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion-rsa.key.pem\n    alg: ES256\n', out), /alg ES256 is incompatible with key type RSA/, 'ES256 over RSA is rejected');
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n    alg: RS256\n', out), /alg RS256 is incompatible with key type EC/, 'RS256 over EC is rejected');
     await assert.rejects(() => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n    alg: ES384\n', out), /alg ES384 is incompatible with key type EC/, 'ES384 over P-256 is rejected');
