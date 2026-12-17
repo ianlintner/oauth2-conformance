@@ -348,6 +348,7 @@
             "mtls-request",
             "x5t-s256",
             "sut-restart",
+            "advance-clock",
             "request-on-instance",
             "read-logout-token",
             "frontchannel-capture",

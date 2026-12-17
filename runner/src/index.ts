@@ -17,3 +17,4 @@ export * from './sut-helpers.js';
 export * from './schema-validate.js';
 export * from './status-report.js';
 export * from './alg-agility.js';
+export * from './capabilities.js';

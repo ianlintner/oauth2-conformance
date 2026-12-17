@@ -11,6 +11,7 @@ const messages = {
   pqDefaultNotAdvertised: 'check-alg-jwks: pq-default requires ML-DSA-65 to be advertised in id_token_signing_alg_values_supported (and introspection_signing_alg_values_supported when present)',
   verifyJwsNotCanonical: 'verify-jws: token is not canonical compact serialization (whitespace, padding or non-base64url characters are not accepted)',
   verifyJwsBadMlDsaLength: 'verify-jws: signature verification failed (bad ML-DSA signature length)',
+  teardown: 'teardown: toggle reset failed',
 } as const;
 
 export class StepFailure extends Error {
