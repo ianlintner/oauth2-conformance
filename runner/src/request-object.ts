@@ -24,7 +24,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { interpolate } from './scenario.js';
-import { b64url, loadSigningKey, signEs256 } from './signing-key.js';
+import { b64url, defaultAlgForKey, loadSigningKey, signWithKey } from './signing-key.js';
 import type { HelperContext } from './runner.js';
 
 const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'client_id'] as const;
@@ -90,7 +90,10 @@ export async function requestObject(context: HelperContext): Promise<import('./c
   let headerSegment = b64url(JSON.stringify(header));
   const payloadSegment = b64url(JSON.stringify(claims));
   const signingInput = `${headerSegment}.${payloadSegment}`;
-  let signature = signEs256(privateKey, signingInput);
+  // Sign with the algorithm the actual key supports (defaultAlgForKey), so a
+  // registered ES384/ES512 key signs ES384/ES512 instead of a hard-coded ES256
+  // over the wrong curve; the header keeps the caller's requested `alg`.
+  let signature = signWithKey(privateKey, defaultAlgForKey(publicJwk), signingInput);
 
   if (tamper === 'alg_none') {
     header.alg = 'none';

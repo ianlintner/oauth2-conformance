@@ -30,7 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { interpolate } from './scenario.js';
-import { b64url, loadMlDsaSigningKey, loadRsaSigningKey, loadSigningKey, signEs256, signMlDsa, signRs256 } from './signing-key.js';
+import { b64url, defaultAlgForKey, loadMlDsaSigningKey, loadRsaSigningKey, loadSigningKey, signWithKey } from './signing-key.js';
 import type { HelperContext } from './runner.js';
 
 const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'jti', 'iat'] as const;
@@ -95,11 +95,14 @@ export async function clientAssertion(context: HelperContext): Promise<import('.
   for (const name of omit as string[]) delete claims[name];
 
   const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(claims))}`;
-  let signature = keyKty === 'RSA'
-    ? signRs256(privateKey, signingInput)
-    : keyKty === 'AKP'
-      ? signMlDsa(privateKey, signingInput)
-      : signEs256(privateKey, signingInput);
+  // The JWS header carries the caller's requested `alg` while the signature is
+  // computed with the algorithm the actual signing key supports: a `with.alg`
+  // that disagrees with the key's kty/crv deliberately emits a mismatched
+  // header (the ALG-VERIFY-alg-kty-mismatch-rejected negative), while a
+  // registered `alg: ES384` key is genuinely signed ES384 rather than a
+  // hard-coded ES256 over a P-256 key no verifier could accept.
+  const signingAlg = defaultAlgForKey(publicJwk);
+  let signature = signWithKey(privateKey, signingAlg, signingInput);
   if (tamper === 'alg_none') {
     header.alg = 'none';
     delete header.jwk;

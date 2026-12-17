@@ -17,6 +17,7 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import addFormatsModule from 'ajv-formats';
 import { parse as parseYaml } from 'yaml';
 import { parseSutConfig } from '../src/sut-runtime.js';
+import { loadConfiguredClientKey, preloadClientKeys } from '../src/signing-key.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -64,6 +65,18 @@ test('every canonical sut-config example parses with parseSutConfig', async () =
     const runtime = await parseSutConfig(await readFile(path.join(dir, name), 'utf8'), dir);
     assert.ok(typeof runtime === 'object' && runtime !== null, `${name} parsed`);
   }
+  // client-keys.yaml must actually preload the registered client-jwt private
+  // half: the loaded public JWK matches examples/seed.yaml's client-jwt entry
+  // (same (x, y)), and the run-wide store round-trips it without secret fields.
+  const clientKeysRuntime = await parseSutConfig(await readFile(path.join(dir, 'client-keys.yaml'), 'utf8'), dir);
+  const jwt = clientKeysRuntime.clientKeys?.['client-assertion'];
+  assert.ok(jwt, 'client-keys.yaml preloads the client-assertion key');
+  assert.equal(jwt.publicJwk.x, '235TEyO39f-aig8_I2QIY51b_vwt7lDkh7ixt0gARYk');
+  assert.equal(jwt.publicJwk.y, 'WuXdBidtpk-nPjvyzDqQabe7t70DxNBMqdwuAkMLDes');
+  assert.ok(clientKeysRuntime.clientKeys?.['client-assertion-rsa']?.publicJwk.kty === 'RSA', 'client-assertion-rsa loads as RSA');
+  const store = new Map<string, string>();
+  preloadClientKeys(store, clientKeysRuntime.clientKeys);
+  assert.deepEqual(loadConfiguredClientKey(store, 'client-assertion')?.publicJwk, jwt.publicJwk);
   const canonical = await parseSutConfig(await readFile(path.join(dir, 'canonical.yaml'), 'utf8'), dir);
   assert.ok(canonical.metrics, 'canonical.yaml includes metrics');
   assert.ok(canonical.mockIdp, 'canonical.yaml includes mockIdp');

@@ -40,12 +40,15 @@ export function loadSigningKey(store: Map<string, string>, kid: string): Signing
   const slot = `__signing_key:${kid}`;
   let stored = store.get(slot);
   if (stored === undefined) {
-    // Prefer a configured client key for this kid (an EC P-256 private half
-    // preloaded from --sut-config clientKeys) so client-assertion / JAR helpers
-    // sign with the registered key whose public half matches the seed jwks,
-    // instead of minting a fresh ephemeral key the SUT has never registered.
+    // Prefer a configured client key for this kid (an EC private half preloaded
+    // from --sut-config clientKeys) so client-assertion / JAR helpers sign with
+    // the registered key whose public half matches the seed jwks, instead of
+    // minting a fresh ephemeral key the SUT has never registered. Any validated
+    // EC curve (P-256/P-384/P-521) is accepted; the caller selects the signing
+    // algorithm from the returned public key via defaultAlgForKey, so an
+    // `alg: ES384` registered key is signed ES384, never hard-coded ES256.
     const configured = loadConfiguredClientKey(store, kid);
-    if (configured !== undefined && configured.publicJwk.kty === 'EC' && configured.publicJwk.crv === 'P-256') {
+    if (configured !== undefined && configured.publicJwk.kty === 'EC') {
       return { privateKey: configured.privateKey, publicJwk: configured.publicJwk };
     }
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
