@@ -35,11 +35,20 @@ async function mtlsFixtures(dir: string): Promise<void> {
   ], { stdio: 'pipe' });
 }
 
+/** Generate the documented throwaway client-keys fixtures in the test's temp dir. */
+async function clientKeysFixtures(dir: string): Promise<void> {
+  execFileSync('python3', [
+    path.join(repoRoot, 'examples', 'client-keys', 'generate.py'),
+    '--out', dir,
+    '--seed', path.join(repoRoot, 'examples', 'seed.yaml'),
+  ], { stdio: 'pipe' });
+}
+
 test('every canonical sut-config example parses with parseSutConfig', async () => {
   const examples = path.join(repoRoot, 'examples', 'sut-config');
   const files = await readdir(examples);
   const yamlFiles = files.filter((name) => name.endsWith('.yaml')).sort();
-  assert.deepEqual(yamlFiles, ['canonical.yaml', 'metrics.yaml', 'mock-idp.yaml', 'mtls.yaml']);
+  assert.deepEqual(yamlFiles, ['canonical.yaml', 'client-keys.yaml', 'metrics.yaml', 'mock-idp.yaml', 'mtls.yaml']);
 
   // Relative PEM paths in the examples resolve against the config's directory;
   // stage the YAML alongside throwaway fixtures so no private key is committed.
@@ -47,6 +56,7 @@ test('every canonical sut-config example parses with parseSutConfig', async () =
   const scratch = process.env.TMPDIR ?? tmpdir();
   const dir = await mkdtemp(path.join(scratch, 'sut-config-'));
   await mtlsFixtures(dir);
+  await clientKeysFixtures(dir);
   for (const name of yamlFiles) {
     await writeFile(path.join(dir, name), await readFile(path.join(examples, name), 'utf8'));
   }

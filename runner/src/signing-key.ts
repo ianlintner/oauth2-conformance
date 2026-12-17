@@ -20,7 +20,8 @@
  * still getting a fresh `jti` each time.
  */
 
-import { createPrivateKey, generateKeyPairSync, sign, type KeyObject, webcrypto } from 'node:crypto';
+import { constants, createPrivateKey, generateKeyPairSync, sign, type KeyObject, webcrypto } from 'node:crypto';
+import type { ClientSigningKeyConfig } from './sut-runtime.js';
 
 export interface SigningKey {
   /**
@@ -118,4 +119,81 @@ export function loadMlDsaSigningKey(
 /** Sign a signing input with the given ML-DSA private key (`sign(null, ...)`). */
 export function signMlDsa(privateKey: KeyObject, signingInput: string): string {
   return b64url(sign(null, Buffer.from(signingInput), privateKey));
+}
+
+const CLIENT_KEY_PREFIX = '__client_key:';
+
+/** Default JWS alg for a public JWK (used when no alg is declared in --sut-config). */
+export function defaultAlgForKey(publicJwk: Record<string, string>): string {
+  if (publicJwk.kty === 'EC') {
+    if (publicJwk.crv === 'P-256') return 'ES256';
+    if (publicJwk.crv === 'P-384') return 'ES384';
+    if (publicJwk.crv === 'P-521') return 'ES512';
+  }
+  if (publicJwk.kty === 'RSA') return 'RS256';
+  if (publicJwk.kty === 'AKP') return publicJwk.alg ?? '';
+  throw new Error(`defaultAlgForKey: unsupported key type ${publicJwk.kty ?? '<missing kty>'}`);
+}
+
+/** Whether `alg` can sign with the given public key type/curve. */
+export function isAlgCompatibleWithKey(alg: string, publicJwk: Record<string, string>): boolean {
+  if (publicJwk.kty === 'EC') {
+    return (alg === 'ES256' && publicJwk.crv === 'P-256') || (alg === 'ES384' && publicJwk.crv === 'P-384') || (alg === 'ES512' && publicJwk.crv === 'P-521');
+  }
+  if (publicJwk.kty === 'RSA') return ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'].includes(alg);
+  return publicJwk.kty === 'AKP' && alg === publicJwk.alg;
+}
+
+/** Preload every configured client key into the run-wide store under `__client_key:${kid}` (private JWK + optional alg, never exposed). */
+export function preloadClientKeys(store: Map<string, string>, clientKeys?: Record<string, ClientSigningKeyConfig>): void {
+  if (clientKeys === undefined) return;
+  for (const [kid, cfg] of Object.entries(clientKeys)) {
+    const privateKey = createPrivateKey(cfg.keyPem);
+    const privateJwk = privateKey.export({ format: 'jwk' }) as Record<string, string>;
+    if (privateJwk.kty === 'AKP') privateJwk.alg = cfg.publicJwk.alg ?? '';
+    store.set(`${CLIENT_KEY_PREFIX}${kid}`, JSON.stringify({ jwk: privateJwk, ...(cfg.alg !== undefined ? { alg: cfg.alg } : {}) }));
+  }
+}
+
+/** Reconstruct a configured client key for `kid`, returning the private KeyObject plus a public-only JWK (never d/p/q/dp/dq/qi/priv); undefined when not preloaded. */
+export function loadConfiguredClientKey(store: Map<string, string>, kid: string): (SigningKey & { alg?: string }) | undefined {
+  const stored = store.get(`${CLIENT_KEY_PREFIX}${kid}`);
+  if (stored === undefined) return undefined;
+  const parsed = JSON.parse(stored) as { jwk: Record<string, string>; alg?: string };
+  const { kty } = parsed.jwk;
+  const privateKey = createPrivateKey({ key: parsed.jwk, format: 'jwk' });
+  let publicJwk: Record<string, string>;
+  if (kty === 'EC') {
+    const { crv, x, y } = parsed.jwk;
+    publicJwk = { kty: 'EC', crv: crv ?? '', x: x ?? '', y: y ?? '' };
+  } else if (kty === 'RSA') {
+    const { n, e } = parsed.jwk;
+    publicJwk = { kty: 'RSA', n: n ?? '', e: e ?? '' };
+  } else if (kty === 'AKP') {
+    const { alg, pub } = parsed.jwk;
+    publicJwk = { kty: 'AKP', alg: alg ?? '', pub: pub ?? '' };
+  } else {
+    throw new Error(`loadConfiguredClientKey: unsupported key type ${kty ?? '<missing kty>'}`);
+  }
+  return { privateKey, publicJwk, ...(parsed.alg !== undefined ? { alg: parsed.alg } : {}) };
+}
+
+/** Sign a signing input with a client private key, selecting OpenSSL params by alg. */
+export function signWithKey(privateKey: KeyObject, alg: string, signingInput: string): string {
+  const data = Buffer.from(signingInput);
+  if (alg === 'ES256' || alg === 'ES384' || alg === 'ES512') {
+    const hash = alg === 'ES256' ? 'sha256' : alg === 'ES384' ? 'sha384' : 'sha512';
+    return b64url(sign(hash, data, { key: privateKey, dsaEncoding: 'ieee-p1363' }));
+  }
+  if (alg === 'RS256' || alg === 'RS384' || alg === 'RS512') {
+    const hash = alg === 'RS256' ? 'sha256' : alg === 'RS384' ? 'sha384' : 'sha512';
+    return b64url(sign(hash, data, { key: privateKey }));
+  }
+  if (alg === 'PS256' || alg === 'PS384' || alg === 'PS512') {
+    const hash = alg === 'PS256' ? 'sha256' : alg === 'PS384' ? 'sha384' : 'sha512';
+    const hashBits = alg === 'PS256' ? 256 : alg === 'PS384' ? 384 : 512;
+    return b64url(sign(hash, data, { key: privateKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: hashBits / 8 }));
+  }
+  if (alg === 'ML-DSA-44' || alg === 'ML-DSA-65' || alg === 'ML-DSA-87') return b64url(sign(null, data, privateKey));
+  throw new Error(`signWithKey: unsupported signing algorithm ${alg}`);
 }

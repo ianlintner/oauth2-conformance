@@ -1,0 +1,17 @@
+# Canonical --sut-config for registered client signing keys (contract section
+# 7.7). Relative keyFile paths resolve against this file's directory. Generate
+# the private-key fixtures with
+#   python3 examples/client-keys/generate.py --out <this-dir> --seed ../seed.yaml
+# which writes the three *.key.pem files and verifies client-assertion's public
+# (x, y) against examples/seed.yaml's client-jwt entry. No private key material
+# is committed here. See examples/client-keys/README.md.
+clientKeys:
+  client-assertion:
+    keyFile: client-assertion.key.pem
+    alg: ES256
+  client-assertion-unregistered:
+    keyFile: client-assertion-unregistered.key.pem
+    alg: ES256
+  client-assertion-rsa:
+    keyFile: client-assertion-rsa.key.pem
+    alg: RS256

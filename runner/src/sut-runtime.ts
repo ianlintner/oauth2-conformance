@@ -8,7 +8,7 @@
  * instead of passing vacuously.
  */
 
-import { createHash, X509Certificate } from 'node:crypto';
+import { createHash, createPrivateKey, X509Certificate } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
@@ -50,6 +50,18 @@ export interface MtlsConfig {
   /** PEM trust anchor(s) for the SUT's server certificate. Default: system trust. */
   ca?: string;
   clients: Record<string, MtlsClientCert>;
+}
+
+/** Supported client private-key signing algorithms (runner-side assertion/JAR). */
+export type ClientSigningAlg = 'ES256' | 'ES384' | 'ES512' | 'RS256' | 'RS384' | 'RS512' | 'PS256' | 'PS384' | 'PS512' | 'ML-DSA-44' | 'ML-DSA-65' | 'ML-DSA-87';
+
+export interface ClientSigningKeyConfig {
+  /** PKCS#8 PEM of the validated private KeyObject; never exposed in scope/reports. */
+  keyPem: string;
+  /** Public-only JWK subset (EC: kty/crv/x/y; RSA: kty/n/e; AKP: kty/alg/pub). */
+  publicJwk: Record<string, string>;
+  /** Optional declared algorithm, validated against key kty/crv/alg. */
+  alg?: ClientSigningAlg;
 }
 
 /**
@@ -96,6 +108,8 @@ export interface SutRuntime {
   algAgility?: Record<string, never>;
   /** Presence enables the `check-alg-jwks` with.require_pq_default assertion (contract section 7.16); no companion fields. */
   pqDefault?: Record<string, never>;
+  /** Preloaded registered client signing keys (contract 7.7); private material stays in the runner process. */
+  clientKeys?: Record<string, ClientSigningKeyConfig>;
 }
 
 /** RFC 8705 `x5t#S256`: base64url SHA-256 of the DER certificate, no padding. */
@@ -109,7 +123,7 @@ export function x5tS256(pem: string): string {
   return createHash('sha256').update(der).digest('base64url');
 }
 
-const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility', 'pqDefault'];
+const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility', 'pqDefault', 'clientKeys'];
 
 /** Prometheus exposition identifier grammars (metric family vs label name). */
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -160,6 +174,82 @@ function nonEmpty(value: unknown, label: string): string {
 function positiveInt(value: unknown, label: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) throw new TypeError(`${label} must be a positive integer`);
   return value;
+}
+
+const CLIENT_SIGNING_ALGS = ['ES256', 'ES384', 'ES512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'] as const;
+
+const EC_CRVS = ['P-256', 'P-384', 'P-521'] as const;
+const PEM_PRIVATE_KEY = /-----BEGIN (?:ENCRYPTED )?(?:RSA |EC )?PRIVATE KEY-----/;
+const badKey = (kid: string): TypeError => new TypeError(`sut-config: clientKeys.${kid} keyFile is not a valid private key`);
+
+/** Load and validate one `clientKeys.<kid>` entry, returning PKCS#8 PEM + public-only JWK (+ optional alg). */
+async function parseClientKey(keyPem: string, declaredAlg: string | undefined, kid: string): Promise<{ keyPem: string; publicJwk: Record<string, string>; alg?: ClientSigningAlg }> {
+  const trimmed = keyPem.trim();
+  let keyObject: ReturnType<typeof createPrivateKey>;
+  try {
+    if (trimmed.startsWith('{')) {
+      const jwk = JSON.parse(trimmed) as Record<string, unknown>;
+      if (typeof jwk !== 'object' || jwk === null || Array.isArray(jwk) || !('d' in jwk) && !('priv' in jwk)) throw badKey(kid);
+      keyObject = createPrivateKey({ key: jwk, format: 'jwk' });
+    } else {
+      if (!PEM_PRIVATE_KEY.test(trimmed)) throw badKey(kid);
+      keyObject = createPrivateKey(trimmed);
+    }
+  } catch (cause) {
+    if (cause instanceof TypeError && cause.message.startsWith('sut-config: clientKeys.')) throw cause;
+    throw badKey(kid);
+  }
+  if (keyObject.type !== 'private') throw badKey(kid);
+
+  const jwk = keyObject.export({ format: 'jwk' }) as Record<string, unknown>;
+  const kty = jwk.kty;
+  const err = (what: string): TypeError => new TypeError(`sut-config: clientKeys.${kid} keyFile ${what}`);
+  let publicJwk: Record<string, string>;
+  let akpAlg: string | undefined;
+
+  if (kty === 'EC') {
+    const crv = jwk.crv;
+    if (typeof crv !== 'string' || !(EC_CRVS as readonly string[]).includes(crv)) throw err('uses an unsupported EC curve');
+    publicJwk = { kty: 'EC', crv, x: String(jwk.x ?? ''), y: String(jwk.y ?? '') };
+  } else if (kty === 'RSA') {
+    const bits = (keyObject.asymmetricKeyDetails as { modulusLength?: number } | undefined)?.modulusLength;
+    if (bits === undefined || bits < 2048) throw err('RSA modulus must be at least 2048 bits');
+    publicJwk = { kty: 'RSA', n: String(jwk.n ?? ''), e: String(jwk.e ?? '') };
+  } else if (kty === 'AKP') {
+    akpAlg = typeof jwk.alg === 'string' && jwk.alg !== '' ? jwk.alg : keyObject.asymmetricKeyType?.toUpperCase();
+    if (akpAlg !== 'ML-DSA-44' && akpAlg !== 'ML-DSA-65' && akpAlg !== 'ML-DSA-87') throw err('uses an unsupported ML-DSA algorithm');
+    publicJwk = { kty: 'AKP', alg: akpAlg, pub: String(jwk.pub ?? '') };
+  } else {
+    throw err('uses an unsupported key type');
+  }
+
+  // A declared alg (or the AKP implicit alg) must exactly match the key matrix.
+  const e = declaredAlg ?? (kty === 'AKP' ? akpAlg : undefined);
+  if (e !== undefined) {
+    if (!(CLIENT_SIGNING_ALGS as readonly string[]).includes(e)) throw err('alg is not a supported client signing algorithm');
+    const ecCurve = kty === 'EC' ? jwk.crv : undefined;
+    const rsa = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512'].includes(e);
+    const mldsa = ['ML-DSA-44', 'ML-DSA-65', 'ML-DSA-87'].includes(e);
+    const matches = (e === 'ES256' && ecCurve === 'P-256') || (e === 'ES384' && ecCurve === 'P-384') || (e === 'ES512' && ecCurve === 'P-521') || (rsa && kty === 'RSA') || (mldsa && kty === 'AKP' && akpAlg === e);
+    if (!matches) throw err(`alg ${e} is incompatible with key type ${kty}`);
+  }
+
+  return { keyPem: keyObject.export({ format: 'pem', type: 'pkcs8' }).toString(), publicJwk, ...(declaredAlg !== undefined ? { alg: declaredAlg as ClientSigningAlg } : {}) };
+}
+
+/** Parse the additive `clientKeys` map (contract 7.7); only public material or the PEM reaches the runtime object. */
+async function parseClientKeys(value: unknown, baseDir: string): Promise<Record<string, ClientSigningKeyConfig>> {
+  const entries = Object.entries(obj(value, 'clientKeys'));
+  if (entries.length === 0) throw new TypeError('clientKeys must name at least one key');
+  const out: Record<string, ClientSigningKeyConfig> = {};
+  for (const [kid, entryValue] of entries) {
+    if (kid === '') throw new TypeError('clientKeys: kid must be a nonempty string');
+    const entry = obj(entryValue, `clientKeys.${kid}`);
+    exactKeys(entry, ['keyFile', 'alg'], `clientKeys.${kid}`);
+    const keyFile = await readFile(path.resolve(baseDir, nonEmpty(entry.keyFile, `clientKeys.${kid}.keyFile`)), 'utf8');
+    out[kid] = await parseClientKey(keyFile, entry.alg === undefined ? undefined : nonEmpty(entry.alg, `clientKeys.${kid}.alg`), kid);
+  }
+  return out;
 }
 
 function origin(value: unknown, label: string, protocols: string[], what: string): string {
@@ -295,6 +385,10 @@ export async function parseSutConfig(text: string, baseDir: string): Promise<Sut
   if (root.pqDefault !== undefined) {
     exactKeys(obj(root.pqDefault, 'pqDefault'), [], 'pqDefault');
     out.pqDefault = {};
+  }
+
+  if (root.clientKeys !== undefined) {
+    out.clientKeys = await parseClientKeys(root.clientKeys, baseDir);
   }
   return out;
 }

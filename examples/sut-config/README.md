@@ -45,3 +45,40 @@ output. See [`../mtls/README.md`](../mtls/README.md) for the fixture design.
 The `mtls.baseUrl` port in these examples (`https://127.0.0.1:8443`) is the
 convention; set the SUT's mTLS listener to the same origin, or edit your CI
 copy of the config to match the port the SUT actually binds.
+
+## Registered client signing keys (`clientKeys`)
+
+`client-keys.yaml` supplies the runner the private halves of the registered
+`private_key_jwt` / JAR clients in `examples/seed.yaml` (contract §7.7). Each
+entry maps a `kid` to its private key and an optional `alg`:
+
+```yaml
+clientKeys:
+  client-assertion:            # must match client-jwt.jwks.keys[0].kid
+    keyFile: client-assertion.key.pem
+    alg: ES256                 # optional; validated against the key's kty/crv
+```
+
+Only `keyFile` and the optional `alg` are allowed; an empty map, an empty `kid`,
+an unknown entry key, an unreadable `keyFile`, a public-only key, a weak RSA key
+or an `alg`/`kty` mismatch is rejected fail-closed. Relative `keyFile` paths
+resolve against the config file's directory. Private key material never leaves
+the runner process.
+
+## Generating the client-keys fixtures
+
+```
+python3 examples/client-keys/generate.py --out <directory-of-copied-config> --seed examples/seed.yaml
+```
+
+writes `client-assertion.key.pem` (deterministic P-256), the two unregistered
+negative-control keys, and a ready `sut-config.yaml`, all private keys mode
+`0600` (Python 3 stdlib + `openssl` only). See
+[`../client-keys/README.md`](../client-keys/README.md).
+
+## Verifying against the seed
+
+Passing `--seed examples/seed.yaml` makes the generator compare the derived
+`client-assertion` public `(x, y)` against `examples/seed.yaml`'s `client-jwt`
+entry and exit non-zero on any mismatch, so a port cannot silently trust a
+different registration than the seed advertises.

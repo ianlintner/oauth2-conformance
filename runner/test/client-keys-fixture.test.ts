@@ -1,0 +1,210 @@
+/**
+ * C-V1-RUNNER/2: registered client signing-key fixtures and the `clientKeys`
+ * `--sut-config` loader.
+ *
+ * Covers: deterministic generation + `--seed` `(x, y)` parity + atomic mode-0600
+ * writes; valid PEM and JWK key loading into `parseSutConfig` + `preloadClientKeys`;
+ * zero secret-field leakage in `publicJwk`; and the fail-closed negatives
+ * (public-only PEM/JWK, malformed PEM, unknown entry key, weak RSA-1024,
+ * secp256k1, and `alg`/`kty` mismatch).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createPrivateKey, generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseSutConfig } from '../src/sut-runtime.js';
+import {
+  defaultAlgForKey,
+  isAlgCompatibleWithKey,
+  loadConfiguredClientKey,
+  preloadClientKeys,
+} from '../src/signing-key.js';
+
+const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+
+const SECRET_FIELDS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'priv', 'oth'];
+
+function tmpDir(prefix: string): string {
+  return mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function generateFixtures(out: string): void {
+  execFileSync('python3', [
+    path.join(repoRoot, 'examples', 'client-keys', 'generate.py'),
+    '--out', out,
+    '--seed', path.join(repoRoot, 'examples', 'seed.yaml'),
+  ], { stdio: 'pipe' });
+}
+
+async function parseClients(configText: string, dir: string) {
+  const runtime = await parseSutConfig(configText, dir);
+  assert.ok(runtime.clientKeys);
+  return runtime.clientKeys!;
+}
+
+test('generator is deterministic and verifies (x, y) parity with the seed', () => {
+  const a = tmpDir('ck-det-a-');
+  const b = tmpDir('ck-det-b-');
+  try {
+    generateFixtures(a);
+    generateFixtures(b);
+    for (const name of ['client-assertion.key.pem', 'client-assertion-unregistered.key.pem']) {
+      assert.equal(
+        readFileSync(path.join(a, name), 'utf8'),
+        readFileSync(path.join(b, name), 'utf8'),
+        `${name} must be byte-identical across runs`,
+      );
+    }
+    for (const name of ['client-assertion.key.pem', 'client-assertion-unregistered.key.pem', 'client-assertion-rsa.key.pem']) {
+      const mode = statSync(path.join(a, name)).mode & 0o777;
+      assert.equal(mode, 0o600, `${name} must be mode 0600, got ${mode.toString(8)}`);
+    }
+    // sut-config.yaml references all three generated keys with the right algs.
+    const config = readFileSync(path.join(a, 'sut-config.yaml'), 'utf8');
+    assert.match(config, /client-assertion:\n\s+keyFile: client-assertion\.key\.pem\n\s+alg: ES256/);
+    assert.match(config, /client-assertion-rsa:\n\s+keyFile: client-assertion-rsa\.key\.pem\n\s+alg: RS256/);
+    assert.doesNotMatch(config, /PRIVATE KEY/);
+  } finally {
+    rmSync(a, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true });
+  }
+});
+
+test('--seed rejects a seed whose client-jwt (x, y) does not match the derived key', () => {
+  const out = tmpDir('ck-seed-bad-');
+  try {
+    const seed = path.join(out, 'seed.yaml');
+    const original = readFileSync(path.join(repoRoot, 'examples', 'seed.yaml'), 'utf8');
+    writeFileSync(seed, original.replace('x: 235TEyO39f-aig8_I2QIY51b_vwt7lDkh7ixt0gARYk', 'x: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'), 'utf8');
+    assert.throws(() => {
+      execFileSync('python3', [
+        path.join(repoRoot, 'examples', 'client-keys', 'generate.py'),
+        '--out', out,
+        '--seed', seed,
+      ], { stdio: 'pipe' });
+    });
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('valid PEM and JWK private keys preload and rebuild a public-only publicJwk', async () => {
+  const out = tmpDir('ck-load-');
+  try {
+    generateFixtures(out);
+    const pem = readFileSync(path.join(out, 'client-assertion.key.pem'), 'utf8');
+    writeFileSync(path.join(out, 'k.pem'), pem, 'utf8');
+    const pemRun = await parseClients('clientKeys:\n  client-assertion:\n    keyFile: k.pem\n    alg: ES256\n', out);
+
+    // JWK form: the same private key, exported as a private JWK.
+    const keyObject = createPrivateKey(pem);
+    const privateJwk = keyObject.export({ format: 'jwk' }) as Record<string, unknown>;
+    writeFileSync(path.join(out, 'key.json'), JSON.stringify(privateJwk), 'utf8');
+    const jwkRun = await parseClients('clientKeys:\n  client-assertion:\n    keyFile: key.json\n    alg: ES256\n', out);
+
+    for (const cfg of [pemRun['client-assertion']!, jwkRun['client-assertion']!]) {
+      assert.equal(cfg.publicJwk.kty, 'EC');
+      assert.equal(cfg.publicJwk.crv, 'P-256');
+      assert.equal(cfg.publicJwk.x, '235TEyO39f-aig8_I2QIY51b_vwt7lDkh7ixt0gARYk');
+      assert.equal(cfg.publicJwk.y, 'WuXdBidtpk-nPjvyzDqQabe7t70DxNBMqdwuAkMLDes');
+      for (const field of SECRET_FIELDS) {
+        assert.ok(!(field in cfg.publicJwk), `publicJwk must never expose ${field}`);
+      }
+      assert.equal(defaultAlgForKey(cfg.publicJwk), 'ES256');
+      assert.ok(isAlgCompatibleWithKey('ES256', cfg.publicJwk));
+    }
+
+    // preload + load round-trip rebuilds the same public JWK and no secret.
+    const store = new Map<string, string>();
+    preloadClientKeys(store, jwkRun);
+    const loaded = loadConfiguredClientKey(store, 'client-assertion');
+    assert.ok(loaded);
+    assert.equal(loaded!.alg, 'ES256');
+    assert.deepEqual(loaded!.publicJwk, jwkRun['client-assertion']!.publicJwk);
+    for (const field of SECRET_FIELDS) assert.ok(!(field in loaded!.publicJwk));
+    assert.equal(loadConfiguredClientKey(store, 'not-a-kid'), undefined);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('fail-closed negatives: public-only PEM, public-only JWK, malformed PEM, unknown key, weak RSA, secp256k1, alg/kty mismatch', async () => {
+  const out = tmpDir('ck-neg-');
+  try {
+    generateFixtures(out);
+    const ecdsa = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+    // 1. Public-only PEM.
+    const pubPem = ecdsa.publicKey.export({ format: 'pem', type: 'spki' }).toString();
+    writeFileSync(path.join(out, 'pub.pem'), pubPem, 'utf8');
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: pub.pem\n', out),
+      /not a valid private key/,
+      'public-only PEM is rejected',
+    );
+
+    // 2. Public-only JWK (strip d).
+    const privJwk = ecdsa.privateKey.export({ format: 'jwk' }) as Record<string, unknown>;
+    delete privJwk.d;
+    writeFileSync(path.join(out, 'pub.json'), JSON.stringify(privJwk), 'utf8');
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: pub.json\n', out),
+      /not a valid private key/,
+      'public-only JWK is rejected',
+    );
+
+    // 3. Malformed PEM.
+    writeFileSync(path.join(out, 'malformed.pem'), 'this is not a key', 'utf8');
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: malformed.pem\n', out),
+      /not a valid private key/,
+      'malformed PEM is rejected',
+    );
+
+    // 4. Unknown entry key (only keyFile + alg allowed).
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n    bogus: 1\n', out),
+      /unknown key "bogus"/,
+      'unknown clientKeys entry key is rejected',
+    );
+
+    // 5. Weak RSA-1024.
+    execFileSync('openssl', ['genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:1024', '-out', path.join(out, 'weak-rsa.pem')], { stdio: 'pipe' });
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: weak-rsa.pem\n    alg: RS256\n', out),
+      /modulus must be at least 2048/,
+      'weak RSA-1024 is rejected',
+    );
+
+    // 6. secp256k1 (unsupported EC curve).
+    execFileSync('openssl', ['ecparam', '-name', 'secp256k1', '-genkey', '-noout', '-out', path.join(out, 'secp256k1.pem')], { stdio: 'pipe' });
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: secp256k1.pem\n    alg: ES256\n', out),
+      /unsupported EC curve/,
+      'secp256k1 is rejected',
+    );
+
+    // 7. alg/kty mismatch: ES256 over an RSA key (and vice versa).
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion-rsa.key.pem\n    alg: ES256\n', out),
+      /alg ES256 is incompatible with key type RSA/,
+      'ES256 over RSA is rejected',
+    );
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n    alg: RS256\n', out),
+      /alg RS256 is incompatible with key type EC/,
+      'RS256 over EC is rejected',
+    );
+    // ES384 over P-256.
+    await assert.rejects(
+      () => parseClients('clientKeys:\n  k:\n    keyFile: client-assertion.key.pem\n    alg: ES384\n', out),
+      /alg ES384 is incompatible with key type EC/,
+      'ES384 over P-256 is rejected',
+    );
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+});

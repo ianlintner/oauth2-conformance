@@ -21,6 +21,7 @@ import { StepFailure } from './step-failure.js';
 import { decodeJwtSegments } from './jwt.js';
 import { scenarioInProfile } from './profile.js';
 import { REQUIREMENT_LEVELS, type RequirementLevel } from './requirement.js';
+import { preloadClientKeys } from './signing-key.js';
 
 export interface ScenarioResult {
   id: string;
@@ -168,6 +169,7 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
   // Runner-owned signing-key store: separate from every scenario capture scope
   // so private key material can never leak into a report diff (see #3).
   const signingKeys = new Map<string, string>();
+  preloadClientKeys(signingKeys, options.sut?.clientKeys);
 
   for (const scenario of selected) {
     const scope = new Map<string, string>();
