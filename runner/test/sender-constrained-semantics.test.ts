@@ -131,6 +131,35 @@ test('non-promoted nonce and dpop_jkt scenarios stay draft with an honest note',
   }
 });
 
+test('authorization-code redemption uses the client that authorized the code (client-a, not client-cc)', () => {
+  // The code belongs to client-a (grant_types: authorization_code, refresh_token).
+  // client-cc only has client_credentials, so redeeming with its Basic credential
+  // would make a negative control fail for invalid_client instead of the binding
+  // under test, and the positive control could never pass on a correct SUT.
+  const clientABasic = 'Basic ' + Buffer.from('client-a:test-only-secret').toString('base64');
+  const clientCcBasic = 'Basic ' + Buffer.from('client-cc:test-only-cc-secret').toString('base64');
+  for (const s of all) {
+    for (const st of s.steps) {
+      const form = st.request?.form;
+      if (typeof form !== 'object' || form === null || Array.isArray(form) || form.grant_type !== 'authorization_code') continue;
+      assert.ok(!Object.hasOwn(form, 'client_id'), `${s.id}.${st.id}: do not restate client_id beside Basic auth`);
+      const auth = st.request?.headers?.authorization ?? (st.use === 'mtls-request' ? undefined : undefined);
+      assert.notEqual(auth, clientCcBasic, `${s.id}.${st.id}: client-cc cannot redeem an authorization_code`);
+      if (auth !== undefined) assert.equal(auth, clientABasic, `${s.id}.${st.id}: redeem as the authorizing client`);
+    }
+  }
+  const jkt = get('dpop.authorize-dpop-jkt');
+  assert.ok(jkt.steps.some((st) => st.use === 'login-and-authorize' && JSON.stringify(st.with).includes('"client_id":"client-a"')));
+  for (const st of jkt.steps.filter((st) => st.request !== undefined)) {
+    assert.equal(st.request?.headers?.authorization, clientABasic, `dpop.authorize-dpop-jkt.${st.id}`);
+  }
+});
+
+test('the stale-nonce draft note cites the committed MUST-only coverage figure', () => {
+  assert.match(get('dpop.stale-nonce').note ?? '', /12\/22 \(54\.5%\)/);
+  assert.doesNotMatch(get('dpop.stale-nonce').note ?? '', /14\/22/);
+});
+
 test('mtls.endpoint-aliases-metadata is a discovery metadata check, not a certificate-presenting mtls-request', () => {
   const s = get('mtls.endpoint-aliases-metadata');
   assert.equal(s.status, 'stable');

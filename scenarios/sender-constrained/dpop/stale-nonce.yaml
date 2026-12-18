@@ -3,7 +3,7 @@ title: "A nonce outside the accepted window yields use_dpop_nonce"
 requirements: ["RFC9449-9-stale-nonce-use-dpop-nonce"]
 profile: sender-constrained
 status: draft
-note: "Invariant INV-SC-STALE-NONCE. Requires `test-clock` (advance-clock helper); Rust origin/main has no /conformance/clock, and on Python origin/main the post-advance rejection is not a use_dpop_nonce with a fresh header, so this stays draft until Rust and a second port ship a compatible test-clock. Live Python run defers; no MUST coverage is claimed from it. Note: with forged-nonce deferred, sender-constrained measured MUST coverage is 14/22 (63.6%), not the 21/22 target in the card."
+note: "Invariant INV-SC-STALE-NONCE. Requires `test-clock` (advance-clock helper); Rust origin/main has no /conformance/clock, and on Python origin/main the post-advance rejection is not a use_dpop_nonce with a fresh header, so this stays draft until Rust and a second port ship a compatible test-clock. Live Python run defers; no MUST coverage is claimed from it. Note: with forged-nonce deferred, sender-constrained measured MUST-only coverage is 12/22 (54.5%), not the 21/22 target in the card."
 steps:
   - {"id": "nonce-required", "use": "dpop-nonce-mode", "with": {"required": true}, "expect": {"status": 200}}
   - {"id": "proof-no-nonce", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token"}, "expect": {"status": 200}, "capture": {"proof_token_ok": "body.proof"}}
