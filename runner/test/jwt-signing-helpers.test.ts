@@ -54,7 +54,17 @@ test('a client assertion carries iss/sub/aud/exp/jti and no private key', async 
   assert.equal((a.jwk as Record<string, unknown>).d, undefined, 'private key must never be embedded');
 });
 
-test('an assertion signature verifies against its embedded public jwk', async () => {
+test('an assertion carries kid in the protected header and embeds jwk only on opt-in', async () => {
+  const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u' });
+  assert.equal(a.header.kid, 'client-assertion');
+  assert.equal(a.header.jwk, undefined, 'RFC 8725 §3.10: no embedded jwk by default');
+  assert.equal((a.jwk as Record<string, unknown>).d, undefined, 'private key must never be embedded in the body');
+  const withJwk = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', embed_jwk: true });
+  assert.deepEqual(withJwk.header.jwk, withJwk.jwk);
+  assert.equal((withJwk.header.jwk as Record<string, unknown>).d, undefined);
+});
+
+test('an assertion signature verifies against its public jwk', async () => {
   const a = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u' });
   const [h, pl, sig] = a.assertion.split('.');
   const key = createPublicKey({ key: a.jwk as never, format: 'jwk' });
@@ -87,6 +97,10 @@ test('tamper: alg_none drops the signature and sets alg to none', async () => {
   assert.equal(a.header.alg, 'none');
   assert.equal(a.assertion.split('.').length, 3, 'still compact (empty signature segment)');
   assert.equal(a.assertion.endsWith('.'), true);
+  const explicit = await assertionOf({ iss: 'client-a', sub: 'client-a', aud: 'u', alg: 'none', embed_jwk: true });
+  assert.equal(explicit.header.alg, 'none');
+  assert.equal(explicit.header.jwk, undefined, 'alg:none never embeds a jwk');
+  assert.equal(explicit.assertion.endsWith('.'), true);
 });
 
 test('omit drops a named claim', async () => {
@@ -188,4 +202,52 @@ test('request object supports alg_none tampering and bad signatures', async () =
 
 test('request object requires a client_id', async () => {
   await assert.rejects(requestObject(ctx({ aud: 'u' })), /client_id/);
+});
+
+test('a request object carries kid but no header jwk by default', async () => {
+  const r = await requestOf({ client_id: 'client-a', aud: 'u' });
+  assert.equal(r.header.kid, 'request-object');
+  assert.equal(r.header.jwk, undefined);
+  const embedded = await requestOf({ client_id: 'client-a', aud: 'u', embed_jwk: true });
+  assert.deepEqual(embedded.header.jwk, embedded.jwk);
+});
+
+test('request object exp is a relative offset: default +300, zero === iat, negative is expired', async () => {
+  const base = await requestOf({ client_id: 'client-a', aud: 'u' });
+  assert.ok(Math.abs((base.payload.exp as number) - ((base.payload.iat as number) + 300)) <= 1);
+  const zero = await requestOf({ client_id: 'client-a', aud: 'u', exp: 0 });
+  assert.equal(zero.payload.exp, zero.payload.iat, 'with.exp: 0 means exp === iat');
+  const expired = await requestOf({ client_id: 'client-a', aud: 'u', exp: -60 });
+  assert.equal((expired.payload.exp as number) - (expired.payload.iat as number), -60);
+  for (const exp of ['300', null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await assert.rejects(requestObject(ctx({ client_id: 'client-a', exp })), /with\.exp must be a finite number/);
+  }
+});
+
+test('request object honors sub, nonce, aud and context.baseUrl', async () => {
+  const r = await requestOf({ client_id: 'client-a', sub: 'other', nonce: 'n-1', aud: 'https://as.example/authorize' });
+  assert.equal(r.payload.sub, 'other');
+  assert.equal(r.payload.nonce, 'n-1');
+  assert.equal(r.payload.aud, 'https://as.example/authorize');
+  const baseCtx = { ...ctx({ client_id: 'client-a' }), baseUrl: 'https://sut.example' };
+  const fallback = await requestObject(baseCtx);
+  const payload = JSON.parse(Buffer.from(String((fallback.body as { request: string }).request).split('.')[1] ?? '', 'base64url').toString()) as Record<string, unknown>;
+  assert.equal(payload.aud, 'https://sut.example');
+});
+
+test('require_configured fails closed for missing or mismatched configured keys', async () => {
+  await assert.rejects(clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', require_configured: true })), /configured client key/);
+  await assert.rejects(requestObject(ctx({ client_id: 'c', require_configured: true })), /configured client key/);
+  await assert.rejects(clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', ephemeral: true, require_configured: true })), /cannot both be true/);
+  await assert.rejects(clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', embed_jwk: 'yes' })), /with\.embed_jwk must be a boolean/);
+});
+
+test('an explicit key_kty mismatch signs with the real key alg and keeps the header alg', async () => {
+  const a = await assertionOf({ iss: 'c', sub: 'c', aud: 'u', alg: 'ES256', key_kty: 'RSA' });
+  assert.equal(a.header.alg, 'ES256');
+  assert.equal(a.header.jwk, undefined);
+  assert.equal(a.jwk.kty, 'RSA');
+  const raw = Buffer.from(a.assertion.split('.')[2] ?? '', 'base64url');
+  assert.equal(raw.length, 256, 'signature was made with the RSA key (RS256), not ES256');
+  await assert.rejects(clientAssertion(ctx({ iss: 'c', sub: 'c', aud: 'u', key_kty: 'AKP', alg: 'ES256', tamper: 'alg_none' })), /with\.alg for key_kty AKP must be one of/);
 });

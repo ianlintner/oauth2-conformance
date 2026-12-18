@@ -1,109 +1,87 @@
 /**
  * RFC 9101 JAR request-object signing helper (`use: request-object`).
  *
- * Builds a signed (or tampered) JAR request object as a compact JWT and returns
- * it as a synthetic response `{ request, kid, jwk }`. A scenario captures
- * `body.request` and sends it as the `request` authorization-endpoint parameter,
- * and can read `body.jwk`/`body.kid` to publish the key via a seeded client
- * `jwks` entry.
+ * Returns `{ request, kid, jwk }`. Header `kid` is emitted by default (RFC 8725
+ * §3.10); `jwk` is opt-in via `with.embed_jwk: true`. The same key-lookup and
+ * alg-selection contract as `client-assertion` applies (shared in that module).
  *
- * `with` arguments (values may use `{{var}}`):
- * - `client_id` (required): becomes `iss`, `sub` and the `client_id` claim.
- * - `aud` (default issuer from scratch): the request-object audience.
- * - `redirect_uri`, `response_type`, `scope`, `state`, `code_challenge`,
- *   `code_challenge_method`: authorization parameters carried verbatim into the
- *   request object.
- * - `authorization_details`: a JSON string (array of RAR authorization-details
- *   objects) parsed and carried verbatim as the `authorization_details` claim.
- * - `kid` (default `request-object`): named ephemeral key.
- * - `tamper`: `bad_sig` or `alg_none`, as in `client-assertion`.
- * - `exp`: seconds-from-now; request objects carry an `exp` by default (300s)
- *   unless `omit` drops it.
- * - `omit`: claims to drop, from `iss`, `aud`, `exp`, `iat`, `jti`, `client_id`.
+ * `with` arguments (string values may use `{{var}}`):
+ * - `client_id` (required): default `iss`, `sub`, `client_id`; `iss`/`sub` overridable.
+ * - `aud`: defaults to `context.baseUrl` or `http://localhost:8080`.
+ * - `nonce`, `redirect_uri`, `response_type`, `scope`, `state`, `code_challenge`,
+ *   `code_challenge_method`, `authorization_details`: claims carried verbatim.
+ * - `exp`: RELATIVE seconds offset (default 300; `0` means exp === iat;
+ *   negative values create expired-JAR negative controls).
+ * - `kid`, `alg`, `key_kty`, `ephemeral`, `require_configured`, `embed_jwk`,
+ *   `tamper` (`bad_sig` | `alg_none` | `wrong_sig_length`), `omit`.
  */
-
 import { randomUUID } from 'node:crypto';
-import { interpolate } from './scenario.js';
-import { b64url, loadJarSigningKey, signWithKey } from './signing-key.js';
+import { b64url, signWithKey, truncateSignature } from './signing-key.js';
+import { boolEmbed, OMITTABLE, selectSigningKey, signingHeader, str } from './client-assertion.js';
 import type { HelperContext } from './runner.js';
 
-const OMITTABLE = ['iss', 'sub', 'aud', 'exp', 'iat', 'jti', 'client_id'] as const;
-const TAMPER = ['bad_sig', 'alg_none'] as const;
-
-function str(context: HelperContext, name: string): string | undefined {
-  const value = context.with[name];
-  if (value === undefined) return undefined;
-  if (typeof value !== 'string' || value === '') throw new Error(`request-object: with.${name} must be a nonempty string`);
-  return interpolate(value, context.scope);
-}
+const TAMPER = ['bad_sig', 'alg_none', 'wrong_sig_length'] as const;
 
 export async function requestObject(context: HelperContext): Promise<import('./compare.js').ActualResponse> {
+  const helper = 'request-object';
   const with_ = context.with;
   const clientId = str(context, 'client_id');
-  if (clientId === undefined) throw new Error('request-object: with.client_id is required');
+  if (clientId === undefined) throw new Error(`${helper}: with.client_id is required`);
 
   const omit = with_.omit ?? [];
   if (!Array.isArray(omit) || omit.some((entry) => !(OMITTABLE as readonly unknown[]).includes(entry))) {
-    throw new Error(`request-object: with.omit entries must be among ${OMITTABLE.join(', ')}`);
+    throw new Error(`${helper}: with.omit entries must be among ${OMITTABLE.join(', ')}`);
   }
   const tamper = with_.tamper;
   if (tamper !== undefined && !(TAMPER as readonly unknown[]).includes(tamper)) {
-    throw new Error(`request-object: with.tamper must be one of ${TAMPER.join(', ')}`);
+    throw new Error(`${helper}: with.tamper must be one of ${TAMPER.join(', ')}`);
+  }
+  const expOffset = with_.exp === undefined ? 300 : with_.exp;
+  if (typeof expOffset !== 'number' || !Number.isFinite(expOffset)) {
+    throw new Error(`${helper}: with.exp must be a finite number (relative seconds)`);
   }
 
   const kid = str(context, 'kid') ?? 'request-object';
   const store = context.signingKeys;
-  if (store === undefined) throw new Error('request-object: no runner signing-key store (HelperContext.signingKeys) is configured');
-  // Honors a configured client key of ANY family for this kid (EC/RSA/AKP); an
-  // unconfigured kid falls back to the historical ephemeral EC P-256 key.
-  const { privateKey, publicJwk, alg: effectiveAlg } = loadJarSigningKey(store, kid);
+  if (store === undefined) throw new Error(`${helper}: no runner signing-key store (HelperContext.signingKeys) is configured`);
+  const { key, headerAlg, signingAlg } = selectSigningKey(store, helper, kid, context, tamper as string | undefined);
 
+  const now = Math.floor(Date.now() / 1000);
   const claims: Record<string, unknown> = {
-    iss: clientId,
-    sub: clientId,
-    aud: str(context, 'aud') ?? 'http://localhost:8080',
+    iss: str(context, 'iss') ?? clientId,
+    sub: str(context, 'sub') ?? clientId,
+    aud: str(context, 'aud') ?? context.baseUrl ?? 'http://localhost:8080',
     client_id: clientId,
-    iat: Math.floor(Date.now() / 1000),
+    iat: now,
+    exp: Math.floor(now + expOffset),
     jti: str(context, 'jti') ?? randomUUID(),
-    exp: Math.floor(Date.now() / 1000 + 300),
   };
+  const nonce = str(context, 'nonce');
+  if (nonce !== undefined) claims.nonce = nonce;
 
   for (const name of ['redirect_uri', 'response_type', 'scope', 'state', 'code_challenge', 'code_challenge_method'] as const) {
     const value = str(context, name);
     if (value !== undefined) claims[name] = value;
   }
-
   const rawDetails = str(context, 'authorization_details');
   if (rawDetails !== undefined) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawDetails);
     } catch {
-      throw new Error('request-object: with.authorization_details must be a JSON array string');
+      throw new Error(`${helper}: with.authorization_details must be a JSON array string`);
     }
-    if (!Array.isArray(parsed)) throw new Error('request-object: with.authorization_details must be a JSON array string');
+    if (!Array.isArray(parsed)) throw new Error(`${helper}: with.authorization_details must be a JSON array string`);
     claims.authorization_details = parsed;
   }
-
   for (const name of omit as string[]) delete claims[name];
 
-  // Header alg = explicit with.alg when supplied (a deliberate override),
-  // otherwise the key's effective alg; the signature always uses the effective
-  // alg so the positive path is internally consistent.
-  const header: Record<string, unknown> = { typ: str(context, 'typ') ?? 'oauth-authz-req+jwt', alg: str(context, 'alg') ?? effectiveAlg, jwk: publicJwk };
-
-  let headerSegment = b64url(JSON.stringify(header));
-  const payloadSegment = b64url(JSON.stringify(claims));
-  const signingInput = `${headerSegment}.${payloadSegment}`;
-  let signature = signWithKey(privateKey, effectiveAlg, signingInput);
-
-  if (tamper === 'alg_none') {
-    header.alg = 'none';
-    delete header.jwk;
-    headerSegment = b64url(JSON.stringify(header));
-    return { status: 200, headers: {}, body: { request: `${headerSegment}.${payloadSegment}.`, kid, jwk: publicJwk } };
-  }
+  const typ = str(context, 'typ') ?? 'oauth-authz-req+jwt';
+  const header = signingHeader(headerAlg, key.publicJwk, kid, boolEmbed(context, helper), typ, omit as string[]);
+  const signingInput = `${b64url(JSON.stringify(header))}.${b64url(JSON.stringify(claims))}`;
+  let signature = signWithKey(key.privateKey, signingAlg, signingInput);
+  if (tamper === 'alg_none' || headerAlg === 'none') return { status: 200, headers: {}, body: { request: `${signingInput}.`, kid, jwk: key.publicJwk } };
   if (tamper === 'bad_sig') signature = signature.startsWith('A') ? `B${signature.slice(1)}` : `A${signature.slice(1)}`;
-
-  return { status: 200, headers: {}, body: { request: `${signingInput}.${signature}`, kid, jwk: publicJwk } };
+  if (tamper === 'wrong_sig_length') signature = truncateSignature(signature);
+  return { status: 200, headers: {}, body: { request: `${signingInput}.${signature}`, kid, jwk: key.publicJwk } };
 }

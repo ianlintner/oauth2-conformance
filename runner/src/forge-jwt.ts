@@ -25,6 +25,7 @@
  */
 import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { interpolate } from './scenario.js';
+import { loadConfiguredClientKey } from './signing-key.js';
 import type { ActualResponse } from './compare.js';
 import type { HelperContext } from './runner.js';
 
@@ -72,6 +73,23 @@ function publicKeyBytes(key: Record<string, unknown>): Buffer | undefined {
   return undefined;
 }
 
+/** Resolve a runner-held client public JWK for `hs_with_public_key` confusion (never private fields). */
+function resolveClientPublicJwk(context: HelperContext, clientKid: string): Record<string, string> {
+  const store = context.signingKeys;
+  if (store === undefined) throw new Error(`forge-jwt: client key '${clientKid}' is not configured (no runner signing-key store)`);
+  const configured = loadConfiguredClientKey(store, clientKid);
+  if (configured !== undefined) return configured.publicJwk;
+  for (const prefix of ['__signing_key:', '__rsa_signing_key:']) {
+    const stored = store.get(`${prefix}${clientKid}`);
+    if (stored === undefined) continue;
+    const jwk = JSON.parse(stored) as Record<string, unknown>;
+    const kty = jwk.kty;
+    if (kty === 'EC') return { kty: 'EC', crv: String(jwk.crv ?? ''), x: String(jwk.x ?? ''), y: String(jwk.y ?? '') };
+    if (kty === 'RSA') return { kty: 'RSA', n: String(jwk.n ?? ''), e: String(jwk.e ?? '') };
+  }
+  throw new Error(`forge-jwt: client key '${clientKid}' is not configured`);
+}
+
 async function resolveJwks(context: HelperContext): Promise<{ keys: Record<string, unknown>[] }> {
   const direct = context.with.jwks;
   if (direct !== undefined && typeof direct === 'object' && direct !== null) {
@@ -111,16 +129,30 @@ export async function forgeJwt(context: HelperContext): Promise<ActualResponse> 
   }
 
   if (mode === 'hs_with_public_key') {
-    const jwks = await resolveJwks(context);
-    const kid = typeof header.kid === 'string' ? header.kid : undefined;
-    const key = (kid !== undefined ? jwks.keys.find((k) => k.kid === kid) : undefined) ?? jwks.keys[0];
-    if (key === undefined) throw new Error('forge-jwt: no JWKS key available for HS confusion');
+    let key: Record<string, unknown>;
+    let kid: string | undefined;
+    const clientKidRaw = context.with.client_kid;
+    if (clientKidRaw !== undefined) {
+      // client_kid takes strict precedence: never call resolveJwks, never fall
+      // back to with.jwks / with.jwks_uri on a miss.
+      const clientKid = interpolate(requireString(clientKidRaw, 'client_kid'), context.scope);
+      if (clientKid.trim() === '') throw new Error('forge-jwt: with.client_kid must be a nonempty string');
+      key = resolveClientPublicJwk(context, clientKid);
+      kid = typeof header.kid === 'string' ? header.kid : clientKid;
+    } else {
+      const jwks = await resolveJwks(context);
+      kid = typeof header.kid === 'string' ? header.kid : undefined;
+      const found = (kid !== undefined ? jwks.keys.find((k) => k.kid === kid) : undefined) ?? jwks.keys[0];
+      if (found === undefined) throw new Error('forge-jwt: no JWKS key available for HS confusion');
+      key = found;
+    }
     const secret = publicKeyBytes(key);
     if (secret === undefined) throw new Error('forge-jwt: JWKS key has no usable public key bytes');
     header.alg = 'HS256';
+    if (kid !== undefined) header.kid = kid;
     const signingInput = `${encode(header)}.${encode(claims)}`;
     const signature = createHmac('sha256', secret).update(signingInput).digest('base64url');
-    return { status: 200, headers: {}, body: { jwt: `${signingInput}.${signature}`, kid: key.kid } };
+    return { status: 200, headers: {}, body: { jwt: `${signingInput}.${signature}`, kid } };
   }
 
   if (mode === 'inject_jwk' || mode === 'inject_jku' || mode === 'inject_x5u') {

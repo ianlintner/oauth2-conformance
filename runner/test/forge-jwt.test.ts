@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
 import { forgeJwt } from '../src/forge-jwt.js';
 import type { HelperContext } from '../src/runner.js';
@@ -84,4 +84,58 @@ test('forge-jwt preserves the original signature segment in typ and claims modes
 test('forge-jwt fails closed on malformed token or unknown mode', async () => {
   await assert.rejects(() => forgeJwt(ctx({ token: 'bogus', mode: 'alg_none' })), /malformed/i);
   await assert.rejects(() => forgeJwt(ctx({ token: TOKEN, mode: 'unknown' })), /mode/);
+});
+
+function ctxWithKeys(with_: Record<string, unknown>, signingKeys: Map<string, string>): HelperContext {
+  return { ...ctx(with_), signingKeys } as HelperContext;
+}
+
+const EC_PRIV = (() => {
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = privateKey.export({ format: 'jwk' }) as Record<string, string>;
+  return { jwk, secret: Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x ?? '', 'base64url'), Buffer.from(jwk.y ?? '', 'base64url')]) };
+})();
+
+test('hs_with_public_key with client_kid bypasses resolveJwks even when jwks is present', async () => {
+  const store = new Map<string, string>([[`__signing_key:client-jwt`, JSON.stringify(EC_PRIV.jwk)]]);
+  const attackerN = Buffer.from('attacker-modulus').toString('base64url');
+  const result = await forgeJwt(ctxWithKeys({
+    token: TOKEN, mode: 'hs_with_public_key', client_kid: 'client-jwt',
+    jwks: { keys: [{ kty: 'RSA', kid: 'k1', n: attackerN, e: 'AQAB' }] },
+  }, store));
+  const [h, p, s] = segments(jwtOf(result));
+  assert.equal(json(h).kid, 'k1', 'original header kid is preserved');
+  assert.equal(s, createHmac('sha256', EC_PRIV.secret).update(`${h}.${p}`).digest('base64url'), 'client key bytes used, not with.jwks');
+  assert.equal((result.body as { kid: string }).kid, 'k1');
+});
+
+test('hs_with_public_key with a missing client_kid fails closed despite with.jwks', async () => {
+  const n = Buffer.from('public-key-modulus').toString('base64url');
+  await assert.rejects(
+    forgeJwt(ctxWithKeys({ token: TOKEN, mode: 'hs_with_public_key', client_kid: 'missing', jwks: { keys: [{ kty: 'RSA', kid: 'k1', n, e: 'AQAB' }] } }, new Map())),
+    /client key 'missing' is not configured/,
+  );
+});
+
+test('hs_with_public_key without client_kid preserves jwks-only and jwks_uri-only behavior', async () => {
+  const n = Buffer.from('public-key-modulus').toString('base64url');
+  const direct = await forgeJwt(ctx({ token: TOKEN, mode: 'hs_with_public_key', jwks: { keys: [{ kty: 'RSA', kid: 'k1', n, e: 'AQAB' }] } }));
+  const [h, p, s] = segments(jwtOf(direct));
+  assert.equal(s, createHmac('sha256', Buffer.from(n, 'base64url')).update(`${h}.${p}`).digest('base64url'));
+
+  const fetched: HelperContext = {
+    ...ctx({ token: TOKEN, mode: 'hs_with_public_key', jwks_uri: '/.well-known/jwks.json' }),
+    send: async () => ({ status: 200, headers: {}, body: { keys: [{ kty: 'RSA', kid: 'k1', n, e: 'AQAB' }] } }),
+  } as unknown as HelperContext;
+  const viaUri = await forgeJwt(fetched);
+  const [h2, p2, s2] = segments(jwtOf(viaUri));
+  assert.equal(s2, createHmac('sha256', Buffer.from(n, 'base64url')).update(`${h2}.${p2}`).digest('base64url'));
+});
+
+test('client_kid with an AKP key fails closed (no HS confusion bytes)', async () => {
+  const { privateKey } = generateKeyPairSync('ml-dsa-65');
+  const jwk = privateKey.export({ format: 'jwk' }) as Record<string, string>;
+  jwk.alg = 'ML-DSA-65';
+  const store = new Map<string, string>([['__client_key:akp', JSON.stringify({ jwk })]]);
+  await assert.rejects(forgeJwt(ctxWithKeys({ token: TOKEN, mode: 'hs_with_public_key', client_kid: 'akp' }, store)), /no usable public key bytes/);
 });

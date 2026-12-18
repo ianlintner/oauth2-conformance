@@ -197,9 +197,11 @@ test('a configured non-default-alg key signs consistently (header.alg == signatu
     assert.equal(header.jwk.crv, 'P-384', 'embedded jwk carries P-384');
     assert.equal(verify('sha384', Buffer.from(`${h}.${p!}`), { key: pubKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(s!, 'base64url')), true, 'ES384 sha384 signature verifies');
   };
-  const ca = await clientAssertion({ ...ctx, with: { kid: 'es384', iss: 'c', sub: 'c', aud: 'u' } });
+  // Explicit embed_jwk:true preserves this Slice-2 assertion's focus on alg/crv
+  // consistency; the Slice-3 default is kid-only (RFC 8725 §3.10).
+  const ca = await clientAssertion({ ...ctx, with: { kid: 'es384', iss: 'c', sub: 'c', aud: 'u', embed_jwk: true } });
   check((ca.body as Record<string, unknown>).assertion as string);
-  const ro = await requestObject({ ...ctx, with: { kid: 'es384', client_id: 'c' } });
+  const ro = await requestObject({ ...ctx, with: { kid: 'es384', client_id: 'c', embed_jwk: true } });
   check((ro.body as Record<string, unknown>).request as string);
 
   // RSA key declared PS256: the declared alg is honored, not defaulted to RS256.
