@@ -162,17 +162,25 @@ test('alg_none emits an empty third segment; missing_jwk omits the header claim'
   assert.ok(verifyProof(missing, 'ES256', known.header.jwk as Record<string, string>), 'missing_jwk keeps a valid signature');
 });
 
+test('alg_none with tamper_signature emits a corrupted nonempty signature, not a silently ignored flag', async () => {
+  const plain = await proofOf({ htm: 'GET', htu: 'u', tamper: 'alg_none' });
+  assert.equal(plain.proof.split('.')[2], '');
+  const tampered = await proofOf({ htm: 'GET', htu: 'u', tamper: 'alg_none', tamper_signature: true });
+  assert.equal(tampered.header.alg, 'none');
+  assert.notEqual(tampered.proof.split('.')[2], '', 'the tamper must be observable');
+});
+
 test('hs256_with_pub uses a real HMAC over the exact public-key bytes', async () => {
-  for (const alg of ['ES256', 'ES384', 'RS256'] as const) {
-    const p = await proofOf({ htm: 'GET', htu: 'u', alg, tamper: 'hs256_with_pub' });
-    assert.equal(p.header.alg, 'HS256');
-    const jwk = p.header.jwk as Record<string, string>;
-    const secret = jwk.n !== undefined && jwk.n !== ''
-      ? Buffer.from(jwk.n, 'base64url')
-      : Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x ?? '', 'base64url'), Buffer.from(jwk.y ?? '', 'base64url')]);
-    const [h, pl, sig] = p.proof.split('.');
-    assert.equal(sig, createHmac('sha256', secret).update(`${h}.${pl}`).digest('base64url'));
-    assert.equal(verifyProof(p, alg), false, 'the ES/RS public key cannot verify an HMAC');
+  const p = await proofOf({ htm: 'GET', htu: 'u', tamper: 'hs256_with_pub' });
+  assert.equal(p.header.alg, 'HS256');
+  const jwk = p.header.jwk as Record<string, string>;
+  const secret = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x ?? '', 'base64url'), Buffer.from(jwk.y ?? '', 'base64url')]);
+  const [h, pl, sig] = p.proof.split('.');
+  assert.equal(sig, createHmac('sha256', secret).update(`${h}.${pl}`).digest('base64url'));
+  assert.equal(verifyProof(p, 'ES256'), false, 'the EC public key cannot verify an HMAC');
+  // A second, recognized signing family would fabricate a two-mutation proof.
+  for (const alg of ['ES384', 'RS256'] as const) {
+    await assert.rejects(dpopProof(ctx({ htm: 'GET', htu: 'u', alg, tamper: 'hs256_with_pub' })), /cannot be combined/);
   }
 });
 

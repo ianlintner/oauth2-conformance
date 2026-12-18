@@ -19,6 +19,10 @@
  *   `alg` is emitted (legacy `HS256` header-confusion negative control).
  * - `tamper` (additive): `bad_sig`, `alg_none`, `hs256_with_pub`,
  *   `missing_jwk`. Takes precedence over `tamper_signature` / `alg` overrides.
+ *   A tamper that changes the signing family must not also carry a different
+ *   recognized `alg` family: that would fabricate a two-mutation algorithm
+ *   mismatch and make a "single-mutation" negative claim dishonest. Legacy
+ *   header-only overrides (`alg: HS256`) remain valid controls.
  * - `iat_offset`: seconds added to now (negative = stale/backdated proof).
  * - `omit`: claims to drop, from `htm`, `htu`, `iat`, `jti`.
  *
@@ -105,6 +109,14 @@ export async function dpopProof(context: HelperContext): Promise<import('./compa
     throw new Error(`dpop-proof: with.tamper must be one of ${TAMPERS.join(', ')}`);
   }
   const tamper = tamperRaw as Tamper | undefined;
+  // `hs256_with_pub` deliberately signs HMAC-SHA256, so allowing a caller to
+  // also select RS256/ES384 would fabricate a two-mutation algorithm mismatch
+  // (RSA jwk beside a 32-byte HMAC) and make a "single-mutation" claim
+  // dishonest. The default ES256 family and legacy header-only overrides
+  // (e.g. `alg: HS256`) remain valid confusion controls.
+  if (tamper === 'hs256_with_pub' && (SIGNING_ALGS as readonly string[]).includes(algRaw) && alg !== 'ES256') {
+    throw new Error(`dpop-proof: with.tamper hs256_with_pub cannot be combined with alg ${algRaw}; omit alg or use a header-only override`);
+  }
   const { privateKey, privateJwk, publicJwk } = loadKey(context, str(context, 'key') ?? 'default', alg);
   const includePrivate = context.with.private_jwk === true;
   if (context.with.private_jwk !== undefined && typeof context.with.private_jwk !== 'boolean') {
@@ -142,9 +154,13 @@ export async function dpopProof(context: HelperContext): Promise<import('./compa
       ? { key: privateKey }
       : { key: privateKey, dsaEncoding: 'ieee-p1363' });
   }
-  if (tamper === 'bad_sig' || (tamper === undefined && context.with.tamper_signature === true)) {
+  if (tamper === 'bad_sig' || ((tamper === undefined || tamper === 'alg_none') && context.with.tamper_signature === true)) {
     signature = Buffer.from(signature);
     if (signature.length > 0) signature[0] = signature[0]! ^ 0x01;
+    // `alg_none` normally emits an empty third segment. A caller that also
+    // asks for a signature tamper must get a visibly corrupted signature,
+    // not a silently ignored flag.
+    else signature = Buffer.from([0xff]);
   } else if (tamper === undefined && context.with.tamper_signature !== undefined && context.with.tamper_signature !== false) {
     throw new Error('dpop-proof: with.tamper_signature must be a boolean');
   }
