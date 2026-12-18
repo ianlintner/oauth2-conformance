@@ -13,6 +13,7 @@
 
 import { headerValue } from './compare.js';
 import type { HelperContext } from './runner.js';
+import { interpolate } from './scenario.js';
 import { StepFailure } from './step-failure.js';
 
 function requireString(value: unknown, name: string): string {
@@ -206,21 +207,72 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
 }
 
 /**
- * RP-initiated logout helper.
+ * RP-initiated logout helper (OIDC RP-Initiated Logout 1.0; contract §7.8).
  *
- * `with.id_token_hint` (optional) is sent as the `id_token_hint` query parameter.
- * Returns the logout redirect response so the scenario can assert on the redirect.
+ * `with.logoutPath` (default `/oauth/logout`) is the same-origin relative path,
+ * validated as a single-slash path. `with.method` is `GET` (default) or `POST`.
+ * `with.session: 'reuse'` forwards the OP session cookie cached by
+ * `login-and-authorize` (the same `sessionKey` formula) and evicts the cache on
+ * a `2xx`/`3xx` logout response unless `with.keep_session: true`.
+ *
+ * Optional params (`id_token_hint`, `post_logout_redirect_uri`, `state`,
+ * `client_id`) are sent only when present and nonempty after interpolation;
+ * never a hardcoded redirect. All string inputs fail closed via `interpolate`.
  */
 export async function logout(context: HelperContext): Promise<import('./compare.js').ActualResponse> {
+  const logoutPath = context.with.logoutPath === undefined ? '/oauth/logout' : context.with.logoutPath;
+  if (typeof logoutPath !== 'string') throw new Error('logout: with.logoutPath must be a string');
+  const path = interpolate(logoutPath, context.scope);
+  if (!path.startsWith('/') || path.startsWith('//')) throw new Error('logout: with.logoutPath must be a single-slash same-origin relative path');
+
+  const method = context.with.method === undefined ? 'GET' : context.with.method;
+  if (method !== 'GET' && method !== 'POST') throw new Error('logout: with.method must be GET or POST');
+
+  const keepSession = context.with.keep_session === undefined ? false : context.with.keep_session;
+  if (typeof keepSession !== 'boolean') throw new Error('logout: with.keep_session must be a boolean');
+
   const params = new URLSearchParams();
-  const idTokenHint = typeof context.with.id_token_hint === 'string' ? context.with.id_token_hint : undefined;
-  if (idTokenHint !== undefined) params.set('id_token_hint', idTokenHint);
-  params.set('post_logout_redirect_uri', 'http://localhost:8080/logout-done');
-  return context.send({
-    method: 'GET',
-    url: `/logout?${params.toString()}`,
-    headers: {},
-  });
+  for (const key of ['id_token_hint', 'post_logout_redirect_uri', 'state', 'client_id']) {
+    if (context.with[key] === undefined) continue;
+    if (typeof context.with[key] !== 'string') throw new Error(`logout: with.${key} must be a string`);
+    const resolved = interpolate(context.with[key] as string, context.scope);
+    if (resolved === '') throw new Error(`logout: with.${key} must be a nonempty string`);
+    params.set(key, resolved);
+  }
+
+  let headers: Record<string, string> = {};
+  let sessionKey: string | undefined;
+  const sessionMode = context.with.session === undefined ? 'none' : context.with.session;
+  if (sessionMode !== 'none' && sessionMode !== 'reuse') throw new Error("logout: with.session must be 'none' or 'reuse'");
+
+  if (sessionMode === 'reuse') {
+    const username = requireString(context.with.username, 'username');
+    const password = requireString(context.with.password, 'password');
+    const loginPathRaw = context.with.loginPath === undefined ? '/login' : context.with.loginPath;
+    if (typeof loginPathRaw !== 'string') throw new Error('logout: with.loginPath must be a string');
+    const loginPath = interpolate(loginPathRaw, context.scope);
+    if (!loginPath.startsWith('/') || loginPath.startsWith('//')) throw new Error('logout: with.loginPath must be a single-slash same-origin relative path');
+    let acr: string | undefined;
+    if (context.with.acr !== undefined) {
+      if (typeof context.with.acr !== 'string') throw new Error('logout: with.acr must be a nonempty string');
+      acr = interpolate(context.with.acr, context.scope);
+      if (acr === '') throw new Error('logout: with.acr resolved to an empty string');
+    }
+    sessionKey = `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
+    const cachedCookie = context.sessions?.get(sessionKey);
+    if (cachedCookie === undefined) throw new Error(`logout: no cached session for ${username}`);
+    headers = { cookie: cachedCookie };
+  }
+
+  const url = params.size === 0 ? path : `${path}${path.includes('?') ? '&' : '?'}${params.toString()}`;
+  const response = await context.send(method === 'POST'
+    ? { method, url: path, headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: params.toString() }
+    : { method, url, headers });
+
+  if (sessionKey !== undefined && !keepSession && response.status >= 200 && response.status < 400) {
+    context.sessions?.delete(sessionKey);
+  }
+  return response;
 }
 
 /**
