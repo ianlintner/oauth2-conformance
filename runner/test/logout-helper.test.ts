@@ -20,12 +20,13 @@ import type { ActualResponse } from '../src/compare.js';
 /** Build a helper context with a scripted `send` and a shared session map. */
 function makeContext(
   withArgs: Record<string, unknown>,
-  opts: { send?: HelperContext['send']; sessions?: Map<string, string>; scope?: Map<string, string> } = {},
+  opts: { send?: HelperContext['send']; sessions?: Map<string, string>; scope?: Map<string, string>; sut?: HelperContext['sut'] } = {},
 ): HelperContext {
   return {
     with: withArgs,
     scope: opts.scope ?? new Map<string, string>(),
     sessions: opts.sessions ?? new Map<string, string>(),
+    sut: opts.sut,
     send: opts.send ?? (async () => ({ status: 200, headers: {} })),
   } as unknown as HelperContext;
 }
@@ -77,16 +78,18 @@ test('(a) login-and-authorize then logout session: reuse forwards the cookie and
 test('(a) custom loginPath and acr produce the exact sessionKey login-and-authorize uses', async () => {
   const sessions = new Map<string, string>();
   const { log, send } = fakeSut({ status: 200, headers: {}, body: undefined });
+  const sut = { stepUpAcrLogin: { acrField: 'acr' } };
+  // Drive acr through login-and-authorize itself (step-up-acr-login configured)
+  // so the key it caches is the real key produced by the acr branch.
   const loginCtx = makeContext(
-    { username: 'alice', password: 'pw', authorizePath: '/oauth/authorize', loginPath: '/auth/login', acr: 'urn:silver' },
-    { send, sessions, scope: new Map([['lvl', 'urn:silver']]) },
+    { username: 'alice', password: 'pw', authorizePath: '/oauth/authorize', loginPath: '/auth/login', acr: '{{lvl}}' },
+    { send, sessions, scope: new Map([['lvl', 'urn:silver']]), sut: sut as never },
   );
-  // acr requires a fresh login and step-up config; use a plain login + manual
-  // sessionKey to keep this test focused on the logout key formula.
-  await loginAndAuthorize({ ...loginCtx, with: { username: 'alice', password: 'pw', authorizePath: '/oauth/authorize', loginPath: '/auth/login' } });
-  const cookie = [...sessions.values()][0] as string;
-  sessions.clear();
-  sessions.set('/auth/login\u0000alice\u0000pw\u0000urn:silver', cookie);
+  await loginAndAuthorize(loginCtx);
+  assert.equal(sessions.size, 1, 'login caches one session');
+  const key = [...sessions.keys()][0] as string;
+  assert.equal(key, '/auth/login\u0000alice\u0000pw\u0000urn:silver', 'acr participates in the key');
+  const cookie = sessions.get(key);
 
   const logoutCtx = makeContext(
     { username: 'alice', password: 'pw', loginPath: '/auth/login', acr: 'urn:silver', session: 'reuse' },
@@ -95,8 +98,30 @@ test('(a) custom loginPath and acr produce the exact sessionKey login-and-author
   const res = await logout(logoutCtx);
   assert.equal(res.status, 200);
   const call = log.find((entry) => entry.url === '/oauth/logout' || entry.url === '/logout') ?? log[log.length - 1];
-  assert.equal(call?.headers.cookie, cookie);
+  assert.equal(call?.headers.cookie, cookie, 'byte-identical key found the login-and-authorize session');
   assert.equal(sessions.size, 0);
+});
+
+test('(a2) interpolated loginPath produces the byte-identical sessionKey in both helpers', async () => {
+  const sessions = new Map<string, string>();
+  const { log, send } = fakeSut({ status: 200, headers: {}, body: undefined });
+  const scope = new Map([['lp', '/auth/login']]);
+  const loginCtx = makeContext(
+    { username: 'alice', password: 'pw', authorizePath: '/oauth/authorize', loginPath: '{{lp}}' },
+    { send, sessions, scope },
+  );
+  await loginAndAuthorize(loginCtx);
+  assert.equal(sessions.size, 1);
+  assert.equal([...sessions.keys()][0], '/auth/login\u0000alice\u0000pw');
+
+  const logoutCtx = makeContext(
+    { username: 'alice', password: 'pw', loginPath: '{{lp}}', session: 'reuse' },
+    { send, sessions, scope },
+  );
+  await logout(logoutCtx);
+  const call = log.find((entry) => entry.url === '/oauth/logout') ?? log[log.length - 1];
+  assert.equal(call?.headers.cookie, 'sid=op-session');
+  assert.equal(sessions.size, 0, 'interpolated key matches across helpers');
 });
 
 test('(b) session: reuse without a prior login fails closed', async () => {
@@ -157,7 +182,31 @@ test('(g) invalid logoutPath or method throws', async () => {
   await assert.rejects(logout(makeContext({ logoutPath: '//evil.example' })), /single-slash/);
   await assert.rejects(logout(makeContext({ logoutPath: 'relative' })), /single-slash/);
   await assert.rejects(logout(makeContext({ logoutPath: 7 })), /must be a string/);
+  await assert.rejects(logout(makeContext({ logoutPath: '/oauth/logout?x=1' })), /single-slash/);
+  await assert.rejects(logout(makeContext({ logoutPath: '/oauth/logout#frag' })), /single-slash/);
+  await assert.rejects(logout(makeContext({ logoutPath: '/oauth\\logout' })), /single-slash/);
   await assert.rejects(logout(makeContext({ method: 'DELETE' })), /must be GET or POST/);
   await assert.rejects(logout(makeContext({ session: 'create' })), /must be 'none' or 'reuse'/);
   await assert.rejects(logout(makeContext({ keep_session: 'yes' })), /keep_session must be a boolean/);
+  await assert.rejects(
+    logout(makeContext({ username: 'alice', password: 'pw', session: 'reuse', loginPath: '/auth\\login' }, { sessions: new Map([['/auth\\login\u0000alice\u0000pw', 'sid=x']]) })),
+    /single-slash/,
+  );
+});
+
+test('(g2) a fragment or query on logoutPath is rejected so GET and POST cannot diverge', async () => {
+  // A query pre-baked into logoutPath would be silently dropped for POST and
+  // moved behind a fragment for GET; both are rejected up front.
+  await assert.rejects(logout(makeContext({ method: 'POST', logoutPath: '/oauth/logout?x=1', id_token_hint: 'h' })), /single-slash/);
+  await assert.rejects(logout(makeContext({ method: 'GET', logoutPath: '/oauth/logout#frag', state: 's' })), /single-slash/);
+});
+
+test('(g3) GET and POST send optional params to the same path with the same path segment', async () => {
+  const seen: Array<{ method: string; url: string; body?: string }> = [];
+  const send: HelperContext['send'] = async (req) => { seen.push(req); return { status: 200, headers: {} } as unknown as ActualResponse; };
+  await logout(makeContext({ method: 'GET', id_token_hint: 'h', state: 's' }, { send }));
+  await logout(makeContext({ method: 'POST', id_token_hint: 'h', state: 's' }, { send }));
+  assert.equal(seen[0]?.url, '/oauth/logout?id_token_hint=h&state=s');
+  assert.equal(seen[1]?.url, '/oauth/logout');
+  assert.equal(seen[1]?.body, 'id_token_hint=h&state=s');
 });

@@ -22,6 +22,30 @@ function requireString(value: unknown, name: string): string {
 }
 
 /**
+ * Run-wide login-session key shared by `login-and-authorize` and `logout`.
+ * Both helpers MUST feed byte-identical `loginPath` / `username` / `password` /
+ * `acr` values here (same interpolation, same defaults) so a session cached by
+ * one helper is found by the other.
+ */
+function buildSessionKey(loginPath: string, username: string, password: string, acr?: string): string {
+  return `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
+}
+
+/**
+ * Reject a path that is not a single-slash same-origin relative path. A query
+ * (`?`), fragment (`#`) or backslash (`\\`) is rejected too: a fragment is never
+ * sent by HTTP clients (so any appended params would be silently dropped), and a
+ * pre-baked query on `logoutPath` silently truncates GET-vs-POST params and moves
+ * them off the request URL for POST.
+ */
+function requireLocalPath(value: string, label: string): string {
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || value.includes('?') || value.includes('#')) {
+    throw new Error(`${label} must be a single-slash same-origin relative path without a query or fragment`);
+  }
+  return value;
+}
+
+/**
  * Resolve `{{name}}` placeholders against `scope`: each complete placeholder
  * becomes its bound value, or an empty string when unbound. A malformed
  * placeholder is copied through verbatim.
@@ -88,7 +112,7 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
   }
   const authorizeUrl = query.size > 0 ? `${authorizePath}?${query.toString()}` : authorizePath;
 
-  const loginPath = typeof context.with.loginPath === 'string' ? context.with.loginPath : '/login';
+  const loginPath = interpolate(typeof context.with.loginPath === 'string' ? context.with.loginPath : '/login', context.scope);
   const sessionMode = typeof context.with.session === 'string' ? context.with.session : undefined;
 
   // Optional step-up ACR choice (contract section 7.12). Fail closed when the
@@ -104,10 +128,10 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
     if (sessionMode === 'none' || sessionMode === 'reuse') {
       throw new Error(`login-and-authorize: with.acr requires a fresh login; session=${sessionMode} skips the login POST (use session: create or omit session)`);
     }
-    acr = resolveTemplate(context.with.acr, context.scope);
+    acr = interpolate(context.with.acr, context.scope);
     if (acr === '') throw new Error('login-and-authorize: with.acr resolved to an empty string');
   }
-  const sessionKey = `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
+  const sessionKey = buildSessionKey(loginPath, username, password, acr);
 
   // `session: none` — send no cookie and don't save a session (fresh browser).
   if (sessionMode === 'none') {
@@ -220,10 +244,9 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
  * never a hardcoded redirect. All string inputs fail closed via `interpolate`.
  */
 export async function logout(context: HelperContext): Promise<import('./compare.js').ActualResponse> {
-  const logoutPath = context.with.logoutPath === undefined ? '/oauth/logout' : context.with.logoutPath;
-  if (typeof logoutPath !== 'string') throw new Error('logout: with.logoutPath must be a string');
-  const path = interpolate(logoutPath, context.scope);
-  if (!path.startsWith('/') || path.startsWith('//')) throw new Error('logout: with.logoutPath must be a single-slash same-origin relative path');
+  const logoutPathRaw = context.with.logoutPath === undefined ? '/oauth/logout' : context.with.logoutPath;
+  if (typeof logoutPathRaw !== 'string') throw new Error('logout: with.logoutPath must be a string');
+  const path = requireLocalPath(interpolate(logoutPathRaw, context.scope), 'logout: with.logoutPath');
 
   const method = context.with.method === undefined ? 'GET' : context.with.method;
   if (method !== 'GET' && method !== 'POST') throw new Error('logout: with.method must be GET or POST');
@@ -250,21 +273,23 @@ export async function logout(context: HelperContext): Promise<import('./compare.
     const password = requireString(context.with.password, 'password');
     const loginPathRaw = context.with.loginPath === undefined ? '/login' : context.with.loginPath;
     if (typeof loginPathRaw !== 'string') throw new Error('logout: with.loginPath must be a string');
-    const loginPath = interpolate(loginPathRaw, context.scope);
-    if (!loginPath.startsWith('/') || loginPath.startsWith('//')) throw new Error('logout: with.loginPath must be a single-slash same-origin relative path');
+    const loginPath = requireLocalPath(interpolate(loginPathRaw, context.scope), 'logout: with.loginPath');
     let acr: string | undefined;
     if (context.with.acr !== undefined) {
       if (typeof context.with.acr !== 'string') throw new Error('logout: with.acr must be a nonempty string');
       acr = interpolate(context.with.acr, context.scope);
       if (acr === '') throw new Error('logout: with.acr resolved to an empty string');
     }
-    sessionKey = `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
+    sessionKey = buildSessionKey(loginPath, username, password, acr);
     const cachedCookie = context.sessions?.get(sessionKey);
     if (cachedCookie === undefined) throw new Error(`logout: no cached session for ${username}`);
     headers = { cookie: cachedCookie };
   }
 
-  const url = params.size === 0 ? path : `${path}${path.includes('?') ? '&' : '?'}${params.toString()}`;
+  // `logoutPath` never carries a query (requireLocalPath rejects `?`), so GET
+  // appends optional params as the query string and POST puts them in the
+  // form body — the two branches agree on `path` exactly.
+  const url = params.size === 0 ? path : `${path}?${params.toString()}`;
   const response = await context.send(method === 'POST'
     ? { method, url: path, headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: params.toString() }
     : { method, url, headers });
