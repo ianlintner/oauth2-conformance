@@ -1,13 +1,13 @@
-id: sender-constrained.dpop.jwk-usable-algorithm
-title: "A proof using a symmetric alg or a jwk carrying a private key is rejected"
+id: "sender-constrained.dpop.jwk-usable-algorithm"
+title: "A symmetric-alg confusion proof or a jwk carrying a private key is rejected"
 requirements: ["RFC9449-4-jwk-usable-algorithm"]
 profile: sender-constrained
 status: draft
-note: "Invariant INV-SC-JWK-USABLE-ALGORITHM. Executable: dpop-proof alg/private_jwk overrides with positive control; validated against Python conformance SUT. Caveat: `alg: HS256` changes only the JOSE header; the proof is still signed with the ES256 key, so a server rejecting that proof on signature verification (without inspecting `alg`) also passes the symmetric-alg step — the draft does not isolate the algorithm check."
+note: "Invariant INV-SC-JWK-USABLE-ALGORITHM. `tamper: hs256_with_pub` emits a real HMAC-SHA256 signature with alg HS256 over the advertised public JWK key bytes, isolating algorithm rejection from signature verification; the private-JWK variant embeds `d`. A valid-proof positive control succeeds first. Rewritten with a live dpop-proof helper for C-V1-PROMOTE-A/2. Draft: hs256_with_pub and the valid control pass on both SUTs, but Python at origin/main accepts the jwk carrying a private `d` member (200), so the negative control cannot be claimed."
 steps:
-  - {"id": "proof-ok", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token"}, "expect": {"status": 200}, "capture": {"proof_token_ok": "body.proof"}}
-  - {"id": "proof-symmetric", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token", "alg": "HS256", "jti": "jwk-alg-hs"}, "expect": {"status": 200}, "capture": {"proof_symmetric_alg": "body.proof"}}
-  - {"id": "proof-private", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token", "private_jwk": true, "jti": "jwk-alg-pv"}, "expect": {"status": 200}, "capture": {"proof_jwk_private_key": "body.proof"}}
-  - {"id": "control", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_token_ok}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 200, "json": {"access_token": "x", "token_type": "DPoP"}}}
-  - {"id": "symmetric-alg", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_symmetric_alg}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "invalid_dpop_proof"}}}
-  - {"id": "private-key-jwk", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_jwk_private_key}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "invalid_dpop_proof"}}}
+  - {"id":"proof-ok","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/token"},"expect":{"status":200},"capture":{"proof_token_ok":"body.proof"}}
+  - {"id":"proof-symmetric","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/token","tamper":"hs256_with_pub"},"expect":{"status":200},"capture":{"proof_symmetric_alg":"body.proof"}}
+  - {"id":"proof-private","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/token","private_jwk":true},"expect":{"status":200},"capture":{"proof_jwk_private_key":"body.proof"}}
+  - {"id":"token","request":{"method":"POST","path":"/oauth/token","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_token_ok}}"},"form":{"grant_type":"client_credentials"}},"expect":{"status":200,"json":{"access_token":{"$nonempty":true},"token_type":"DPoP"}}}
+  - {"id":"symmetric-alg","request":{"method":"POST","path":"/oauth/token","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_symmetric_alg}}"},"form":{"grant_type":"client_credentials"}},"expect":{"status":400,"json":{"error":"invalid_dpop_proof","access_token":{"$absent":true}}}}
+  - {"id":"private-key-jwk","request":{"method":"POST","path":"/oauth/token","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_jwk_private_key}}"},"form":{"grant_type":"client_credentials"}},"expect":{"status":400,"json":{"error":"invalid_dpop_proof","access_token":{"$absent":true}}}}

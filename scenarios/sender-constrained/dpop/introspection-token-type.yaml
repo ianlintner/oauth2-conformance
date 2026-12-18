@@ -1,9 +1,11 @@
-id: sender-constrained.dpop.introspection-token-type
+id: "sender-constrained.dpop.introspection-token-type"
 title: "Introspection of a DPoP-bound token reports token_type DPoP"
 requirements: ["RFC9449-6.2-introspection-token-type-dpop"]
 profile: sender-constrained
 status: draft
-note: "Invariant INV-SC-INTROSPECTION-TOKEN-TYPE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims)."
+note: "Invariant INV-SC-INTROSPECTION-TOKEN-TYPE. A DPoP proof signs the token request and a second proof accompanies introspection of the issued token, which asserts token_type DPoP. Draft: current Rust and Python ports report token_type Bearer for DPoP-bound tokens at introspection (documented parity quirk), so this requirement cannot be claimed as passing (verified live; see docs/sender-constrained-coverage.md)."
 steps:
-  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_token_ok}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 200, "json": {"access_token": "x", "token_type": "DPoP"}}, "capture": {"at": "body.access_token"}}
-  - {"id": "introspect", "request": {"method": "POST", "path": "/oauth/introspect", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="}, "form": {"token": "{{at}}"}}, "expect": {"status": 200, "json": {"active": true, "token_type": "DPoP"}}}
+  - {"id":"proof","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/token"},"expect":{"status":200},"capture":{"proof_token_ok":"body.proof"}}
+  - {"id":"token","request":{"method":"POST","path":"/oauth/token","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_token_ok}}"},"form":{"grant_type":"client_credentials"}},"expect":{"status":200,"json":{"access_token":{"$nonempty":true},"token_type":"DPoP"}},"capture":{"at":"body.access_token"}}
+  - {"id":"proof-introspect","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/introspect","key":"default","ath_token":"{{at}}"},"expect":{"status":200},"capture":{"proof_intro":"body.proof"}}
+  - {"id":"introspect","request":{"method":"POST","path":"/oauth/introspect","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_intro}}"},"form":{"token":"{{at}}"}},"expect":{"status":200,"json":{"active":true,"token_type":"DPoP"}}}

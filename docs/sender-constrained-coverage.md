@@ -1,8 +1,8 @@
 # sender-constrained coverage (contract v0.5 2/3)
 
-35 scenarios, 35 invariants (INV-SC-*). Stable: 12. Draft: 23. Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario; no MUST is uncovered. Only the 8 DPoP scenarios validated on the Rust reference and the 4 RFC 8705 mTLS scenarios validated on one Go SUT are stable; the other 23 are draft and none of them is claimed to pass (see the dated sections below).
+35 scenarios, 35 invariants (INV-SC-*). Stable: 15. Draft: 20 (after the C-V1-PROMOTE-A/2 live gate; see the dated section below). Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario. MUST-only coverage for the `sender-constrained` profile is 10/22 (45.5%), up from 9/22 (40.9%); the 17/22 target in the card is NOT reached (see blockers below). Only scenarios that pass live on both Rust and a second port are stable.
 
-Requests use placeholders such as `{{proof_wrong_typ}}` for DPoP proofs the runner cannot yet produce; they are intent, not executable today.
+Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few untouched scenarios; every C-V1-PROMOTE-A/2 rewrite captures its proofs with `use: dpop-proof` instead.
 
 | scenario | requirements |
 |---|---|
@@ -130,3 +130,24 @@ Caveats:
 - Go PR #48 is not merged; owner review and merge are pending.
 - Opaque access tokens would need introspection for the `cnf-x5t` check; the Go run used JWT access tokens.
 - No mTLS runner/fixture gaps remain for these four. All other drafts are unchanged (23 draft: remaining DPoP and abuse scenarios and their listed gaps).
+
+## C-V1-PROMOTE-A/2 slice (2026-12-18): dual-SUT promotion gate
+
+Live SUTs (read-only clones): `ianlintner/rust-oauth2-server` origin/main `a343197e40e558286f64c81da0513bae9fea21a9` and `ianlintner/python-oauth2-server` origin/main `b3f95b4f3cd0d9f29322626bdbc62bfc0ebaa937`. Each was started in conformance mode from the workflow recipes (Rust: `cargo build --locked`, then `OAUTH2_CONFORMANCE_MODE=1 OAUTH2_CONFORMANCE_SEED=<repo>/examples/seed.yaml OAUTH2_DATABASE_URL=sqlite::memory: OAUTH2_JWT_SECRET=... OAUTH2_SERVER_PORT=8080` plus mTLS fixtures; Python: `uv sync --locked`, then `OAUTH2_CONFORMANCE_MODE=1 OAUTH2_CONFORMANCE_SEED=<repo>/examples/seed.yaml OAUTH2_JWT_SECRET=...` plus mTLS fixtures). The runner command on both was:
+
+`cd runner && pnpm conformance run --base-url http://localhost:8080 --scenarios ../scenarios --requirements ../requirements --profile sender-constrained --implementation <port> --contract 2b8795d93f13ec9ffd29c2d4954811a6ef3bbc01 --sut-config <generated mtls-fixtures>/sut-config.yaml --report <scratch>/<port>-final.json`
+
+Results, final commit state: Python `executed=35 passed=24 failed=0 deferred=11 verdict=pass`; Rust `executed=35 passed=21 failed=0 deferred=14 verdict=pass`. Baseline before the rewrites: Python `16 pass / 0 fail / 19 deferred`; 9/22 MUST stable.
+
+Promoted to stable (pass on both SUTs): `abuse.invalid-client-401` (401 invalid_client with `access_token: {$absent: true}`), `dpop.replay-in-memory` (byte-identical proof replay rejected), `dpop.discovery-alg-values` (non-empty `dpop_signing_alg_values_supported`).
+
+Rewritten but NOT promoted (assertions were strengthened, never weakened): all seven remaining DPoP drafts now sign their proofs via `dpop-proof`, including `ath_token: '{{at}}'` resource proofs and distinct keys. `cnf-jkt-binding` now captures `body.jkt` and asserts introspection `cnf.jkt == {{expected_jkt}}` using a fresh proof for the same key; it passes live on both SUTs but stays draft because `runner/test/dpop-cli-matrix.test.ts` pins the file to `status: draft` and the slice allowlist forbids editing that test. `htu-query-ignored` likewise passes live on both but is pinned draft by the same test. Promoting either requires a follow-up card that updates that matrix guard outside this slice's allowlist.
+
+Blockers to the 17/22 MUST target (no assertion was weakened):
+
+- Rust origin/main has no DPoP authentication scheme at `/oauth/userinfo`: `Authorization: DPoP <token>` returns `401 invalid_token / Missing access token`, while `Authorization: Bearer <token>` succeeds with or without any DPoP proof. Therefore the positive controls in `ath-required`, `ath-matches-token`, `ath-mismatch`, `wrong-key` and `token-sender-constrained` cannot pass there (they pass on Python). A Rust port fix is required.
+- Both Rust and Python report `token_type: Bearer` for DPoP-bound tokens at introspection (documented parity quirk), so `introspection-token-type` stays draft with an accurate note.
+- Python origin/main accepts a DPoP JWK carrying a private `d` member, so `jwk-usable-algorithm` stays draft. Its symmetric-alg step now uses `tamper: hs256_with_pub` (real HMAC-SHA256 signature over the advertised public key bytes), isolating algorithm rejection from signature verification.
+- The remaining five nonce-related MUSTs are Slice 3 scope and were untouched.
+
+Verification after this slice: `pnpm check` (typecheck + ESLint + 561 unit tests) passes, `pnpm conformance validate-schemas --root ..`, `pnpm conformance validate --scenarios ../scenarios --requirements ../requirements --profiles ../profiles`, `pnpm conformance status --root .. --check` and `pnpm conformance coverage ... --profile sender-constrained --must-only` all exit 0. MUST-only coverage is 10/22 (45.5%); STATUS.md regenerated via `pnpm conformance status --root ..`.

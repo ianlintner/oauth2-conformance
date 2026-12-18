@@ -22,14 +22,20 @@ const get = (id: string): Scenario => {
 const text = (step: ScenarioStep) => JSON.stringify(step);
 const userinfoSteps = (s: Scenario) => s.steps.filter((st) => st.request?.path === '/oauth/userinfo');
 
-/** Scenarios validated against a real SUT: DPoP on the Rust reference (dpop-proof helper), RFC 8705 mTLS on Go PR #48 cfe1b3d2. Any other scenario stays draft. */
+/** Scenarios validated against a real SUT: DPoP on Rust + Python origin/main (dpop-proof helper), RFC 8705 mTLS on Go PR #48 cfe1b3d2. Any other scenario stays draft. */
 const VALIDATED_STABLE = [
   'dpop.token-type-dpop', 'dpop.jti-required', 'dpop.jti-replay', 'dpop.htm-binding',
   'dpop.htu-binding', 'dpop.typ-header', 'dpop.iat-stale', 'dpop.signature-verified',
+  'abuse.invalid-client-401', 'dpop.replay-in-memory', 'dpop.discovery-alg-values',
   'mtls.cnf-x5t', 'mtls.discovery-cert-bound', 'mtls.resource-cert-must-match', 'mtls.tls-client-auth-dn',
 ].map((id) => `sender-constrained.${id}`);
 
-test('only the SUT-validated scenarios (Rust dpop-proof, Go mTLS) are stable; the rest stay draft', () => {
+/** Every promoted DPoP scenario except metadata discovery must produce its proofs in-scenario. */
+const PROMOTED_DPOP = VALIDATED_STABLE.filter((id) => id.startsWith('sender-constrained.dpop.') && id !== 'sender-constrained.dpop.discovery-alg-values');
+const CAPTURED = /\{\{(\w+)\}\}/g;
+const capturedVariables = (s: Scenario): Set<string> => new Set(s.steps.flatMap((st) => Object.keys(st.capture ?? {})));
+
+test('only the SUT-validated scenarios (Rust + Python dpop-proof, Go mTLS) are stable; the rest stay draft', () => {
   for (const s of all) assert.equal(s.status, VALIDATED_STABLE.includes(s.id) ? 'stable' : 'draft', s.id);
   for (const id of VALIDATED_STABLE) assert.ok(byId.has(id), id);
 });
@@ -48,13 +54,29 @@ test('nonce draft scenarios assert a nonempty DPoP-Nonce response header on the 
 });
 
 test('stable dpop-proof scenarios sign their proof first and send it, one deliberate difference from the valid control', () => {
-  for (const id of VALIDATED_STABLE.filter((x) => x.startsWith('sender-constrained.dpop.'))) {
-    const s = byId.get(id)!;
-    assert.equal(s.steps[0]?.use, 'dpop-proof', id);
-    assert.ok(s.steps.some((st) => st.request?.headers?.dpop === '{{proof_value}}'), id);
+  // The original token-endpoint scenarios capture a single `proof_value` and
+  // send it in the DPoP header; later scenarios use several named captures.
+  for (const id of ['dpop.token-type-dpop', 'dpop.jti-required', 'dpop.jti-replay', 'dpop.htm-binding', 'dpop.htu-binding', 'dpop.typ-header', 'dpop.iat-stale', 'dpop.signature-verified']) {
+    const s = get(id);
+    assert.equal(s.steps[0]?.use, 'dpop-proof', s.id);
+    assert.ok(s.steps.some((st) => st.request?.headers?.dpop === '{{proof_value}}'), s.id);
   }
   const control = byId.get('sender-constrained.dpop.token-type-dpop')!;
   assert.equal(control.steps.at(-1)?.expect?.status, 200, 'positive control: the unmodified proof is accepted');
+});
+
+test('every promoted DPoP scenario produces its proofs via dpop-proof and has no unbound proof placeholders', () => {
+  for (const id of PROMOTED_DPOP) {
+    const s = byId.get(id)!;
+    assert.ok(s.steps.some((st) => st.use === 'dpop-proof'), `${id} must sign its proofs in-scenario`);
+    const captures = capturedVariables(s);
+    for (const match of text(s).matchAll(CAPTURED)) {
+      const name = match[1];
+      if (name?.startsWith('proof')) assert.ok(captures.has(name), `${id} uses unbound variable ${name}`);
+    }
+  }
+  const discovery = get('dpop.discovery-alg-values');
+  assert.ok(!discovery.steps.some((st) => st.use !== undefined), 'metadata discovery needs no proof helper');
 });
 
 test('no resource step presents a client_credentials token to /oauth/userinfo', () => {
@@ -103,12 +125,30 @@ test('token-sender-constrained shows bearer downgrade is rejected, not just issu
   assert.ok(userinfoSteps(s).some((st) => /^DPoP /.test(st.request?.headers?.authorization ?? '') && st.expect?.status === 200));
 });
 
-test('jwk-usable-algorithm covers symmetric alg and private-key jwk with a positive control', () => {
+test('jwk-usable-algorithm isolates symmetric-algorithm confusion from signature verification', () => {
   const s = get('dpop.jwk-usable-algorithm');
-  const t = s.steps.map(text).join('\n');
-  assert.match(t, /proof_symmetric_alg/);
-  assert.match(t, /proof_jwk_private_key/);
-  assert.match(t, /proof_token_ok/);
+  const symmetric = s.steps.find((st) => st.id === 'proof-symmetric');
+  assert.equal(symmetric?.use, 'dpop-proof');
+  assert.equal(symmetric?.with?.tamper, 'hs256_with_pub', 'real HMAC-SHA256 proof, not a header-only alg override');
+  assert.equal(symmetric?.with?.alg, undefined, 'do not set a signing-family alg alongside hs256_with_pub');
+  assert.equal(s.steps.find((st) => st.id === 'proof-private')?.with?.private_jwk, true);
+  assert.equal(s.steps.find((st) => st.id === 'token')?.expect?.status, 200, 'positive control');
+  for (const id of ['symmetric-alg', 'private-key-jwk']) {
+    const step = s.steps.find((st) => st.id === id);
+    assert.equal(step?.expect?.status, 400, `${id} rejection`);
+    assert.deepEqual((step?.expect?.json as Record<string, unknown> | undefined)?.access_token, { $absent: true }, `${id} leaks no token`);
+  }
+  assert.doesNotMatch(s.note ?? '', /changes only the JOSE header/, 'stale header-only caveat must be removed');
+});
+
+test('cnf-jkt-binding compares introspection cnf.jkt with the thumbprint captured from the signing helper', () => {
+  const s = get('dpop.cnf-jkt-binding');
+  const proof = s.steps.find((st) => st.use === 'dpop-proof');
+  assert.equal(proof?.capture?.expected_jkt, 'body.jkt', 'must capture the JWK thumbprint, not only the proof');
+  const introspect = s.steps.find((st) => st.id === 'introspect');
+  assert.equal(introspect?.request?.path, '/oauth/introspect');
+  assert.ok(JSON.stringify(introspect?.expect?.json).includes('"jkt":"{{expected_jkt}}"'), 'must assert equality with the captured thumbprint');
+  assert.ok(s.steps.some((st) => st.use === 'dpop-proof' && JSON.stringify(st.with).includes('/oauth/introspect')), 'DPoP-bound introspection needs its own proof');
 });
 
 test('replay variants use restart and per-instance controls', () => {
