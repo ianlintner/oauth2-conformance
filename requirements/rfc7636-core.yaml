@@ -4,6 +4,16 @@
 #
 # Source material: rust-oauth2-server tests/compliance_rfc7636.rs
 # (see docs/ROADMAP.md, milestone v0.1 core).
+#
+# Supersession: the retired standalone `pkce` profile (profiles/pkce.yaml,
+# requirements/rfc7636.yaml) carried RFC7636-4.4.1-missing-challenge and
+# RFC7636-4.6-wrong-verifier, backed only by unexecutable drafts with unbound
+# `{{code}}`. Both are semantically covered by stable core requirements and
+# scenarios: RFC7636-4.4.1-missing-challenge by
+# RFC7636-4.1-code-challenge-required (scenarios/core/pkce/missing-challenge.yaml),
+# and RFC7636-4.6-wrong-verifier by RFC7636-4.3-verifier-mismatch plus
+# RFC7636-4.6-s256-verify (scenarios/core/pkce/wrong-verifier.yaml). No PKCE
+# requirement was dropped; the core MUST denominator stays at 45.
 - id: RFC7636-4.1-code-challenge-required
   spec: RFC 7636
   clause: "4.1"

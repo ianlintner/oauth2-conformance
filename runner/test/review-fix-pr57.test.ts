@@ -2,8 +2,8 @@
  * Regression tests for the independent review of PR #57 (docs-only findings):
  *  - README must not say the whole `hardening` profile is draft. After the
  *    hardening coverage slice (main #56), STATUS.md reports 6 stable, 4
- *    reference-deviation and 3 draft hardening scenarios; only `pkce` is
- *    entirely draft.
+ *    reference-deviation and 3 draft hardening scenarios; PKCE requirements
+ *    are folded into core after the C-V1-PROMOTE-A slice.
  *  - docs/standards-map.md must not reintroduce the "listed rather than
  *    added now" sentence. The "Former coverage holes (now mapped)" section
  *    now maps each hole to a HARD-HOLE-* requirement, so that sentence is
@@ -25,7 +25,8 @@ function readDoc(relative: string): string {
 test('README does not claim the whole hardening profile is draft', () => {
   const readme = readDoc('README.md');
   assert.doesNotMatch(readme, /The `pkce` and `hardening` profiles[^\n]*still `draft`/);
-  assert.match(readme, /The `pkce` profile, some `hardening` scenarios/);
+  assert.match(readme, /Some `hardening` scenarios[^\n]*PKCE requirements are folded into `core`/);
+  assert.doesNotMatch(readme, /The `pkce` profile/);
 });
 
 test('standards-map does not reintroduce the stale "listed rather than added" sentence', () => {

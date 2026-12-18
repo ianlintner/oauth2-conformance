@@ -15,21 +15,20 @@
 | `hardening` | 23 | 4 | 15 | 42 | 10 / 18 (56%) | 36 |
 | `oidc-basic` | 13 | 0 | 6 | 19 | 11 / 30 (37%) | 39 |
 | `operations` | 15 | 0 | 12 | 27 | 13 / 18 (72%) | 27 |
-| `pkce` | 0 | 0 | 2 | 2 | 0 / 2 (0%) | 2 |
 | `pqc` | 0 | 0 | 12 | 12 | 0 / 4 (0%) | 7 |
 | `resource` | 20 | 6 | 9 | 35 | 10 / 15 (67%) | 36 |
 | `sender-constrained` | 12 | 0 | 23 | 35 | 9 / 22 (41%) | 35 |
 | `token-lifecycle` | 35 | 1 | 1 | 37 | 38 / 41 (93%) | 69 |
-| **Total** | **166** | **18** | **132** | **316** | **138 / 335 (41%)** | **471** |
+| **Total** | **166** | **18** | **130** | **314** | **138 / 333 (41%)** | **469** |
 
 ## Ports
 
-| Implementation | Pinned contract | Snapshot | `admin-api` | `alg-agility` | `core` | `extended-grants` | `fapi2` | `hardening` | `oidc-basic` | `operations` | `pkce` | `pqc` | `resource` | `sender-constrained` | `token-lifecycle` |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `go-oauth2-server` | `22561c277a83` | `ianlintner/go-oauth2-server@06018742e93f` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | — | claimed (no report at pin) | claimed (no report at pin) |
-| `python-oauth2-server` | `c10e6d15c9d3` | `ianlintner/python-oauth2-server@fea47b70afa7` | — | — | claimed: 41 pass / 0 fail / 3 deferred | claimed: 18 pass / 0 fail / 33 deferred | — | — | claimed: 13 pass / 0 fail / 6 deferred | claimed: 17 pass / 0 fail / 10 deferred | — | — | — | claimed: 13 pass / 0 fail / 22 deferred | claimed: 34 pass / 0 fail / 3 deferred |
-| `rust-oauth2-server` | `c10e6d15c9d3` | `ianlintner/rust-oauth2-server@97b560f10789` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | — | claimed (no report at pin) | claimed (no report at pin) |
-| `ts-oauth2-server` | `4b1a34f275d7` | `ianlintner/typescript-oauth2-server@271fe4fa33e5` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | — | claimed (no report at pin); 4 deviations | claimed (no report at pin) |
+| Implementation | Pinned contract | Snapshot | `admin-api` | `alg-agility` | `core` | `extended-grants` | `fapi2` | `hardening` | `oidc-basic` | `operations` | `pqc` | `resource` | `sender-constrained` | `token-lifecycle` |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `go-oauth2-server` | `22561c277a83` | `ianlintner/go-oauth2-server@06018742e93f` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) |
+| `python-oauth2-server` | `c10e6d15c9d3` | `ianlintner/python-oauth2-server@fea47b70afa7` | — | — | claimed: 41 pass / 0 fail / 3 deferred | claimed: 18 pass / 0 fail / 33 deferred | — | — | claimed: 13 pass / 0 fail / 6 deferred | claimed: 17 pass / 0 fail / 10 deferred | — | — | claimed: 13 pass / 0 fail / 22 deferred | claimed: 34 pass / 0 fail / 3 deferred |
+| `rust-oauth2-server` | `c10e6d15c9d3` | `ianlintner/rust-oauth2-server@97b560f10789` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) |
+| `ts-oauth2-server` | `4b1a34f275d7` | `ianlintner/typescript-oauth2-server@271fe4fa33e5` | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin) | claimed (no report at pin) | — | — | claimed (no report at pin); 4 deviations | claimed (no report at pin) |
 
 ### Declared deviations
 
