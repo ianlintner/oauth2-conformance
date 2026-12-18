@@ -3,6 +3,9 @@ title: "A forged nonce is answered with use_dpop_nonce"
 requirements: ["RFC9449-8-forged-nonce-use-dpop-nonce"]
 profile: sender-constrained
 status: draft
-note: "Invariant INV-SC-FORGED-NONCE. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs SUT nonce-required mode. The DPoP-Nonce response header is asserted by capture (header.dpop-nonce), which fails when the header is absent; the runner has no non-empty header matcher, so a non-empty value is a part 3/3 runner gap."
+note: "Invariant INV-SC-FORGED-NONCE. Rewritten as an executable dpop-nonce-mode + dpop-proof scenario, but NOT promoted: live Rust and Python origin/main both reject the malformed nonce value as invalid_dpop_proof (Rust: DPoP nonce has incorrect length) without a DPoP-Nonce response header, so the required use_dpop_nonce assertion cannot be claimed honestly. Kept draft pending a forged value that is well-formed but not issued by the AS, or a port fix."
 steps:
-  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_forged_nonce}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce"}}, "capture": {"nonce": "header.dpop-nonce"}}
+  - {"id": "nonce-required", "use": "dpop-nonce-mode", "with": {"required": true}, "expect": {"status": 200}}
+  - {"id": "proof-forged", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token", "nonce": "forged-not-issued-by-as-0000"}, "expect": {"status": 200}, "capture": {"proof_forged_nonce": "body.proof"}}
+  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_forged_nonce}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce", "access_token": {"$absent": true}}, "headers": {"dpop-nonce": {"$nonempty": true}}}, "capture": {"nonce": "header.dpop-nonce"}}
+  - {"id": "nonce-off", "use": "dpop-nonce-mode", "with": {"required": false}, "expect": {"status": 200}}

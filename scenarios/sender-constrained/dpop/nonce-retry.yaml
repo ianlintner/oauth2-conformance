@@ -3,7 +3,11 @@ title: "Retrying with the server nonce succeeds"
 requirements: ["RFC9449-8-nonce-retry-succeeds"]
 profile: sender-constrained
 status: draft
-note: "Invariant INV-SC-NONCE-RETRY. Draft: needs a DPoP proof signing helper (ES256 key with selectable typ/jwk/htm/htu/iat/jti/ath/nonce claims); needs SUT nonce-required mode; needs a nonce claim in the signing helper."
+note: "Invariant INV-SC-NONCE-RETRY. Rewritten as an executable dpop-nonce-mode + dpop-proof scenario and passes live on both Rust and Python origin/main, but stays draft: runner/test/dpop-cli-matrix.test.ts pins nonce-retry.yaml to status: draft and that test is outside this slice allowlist. Do not promote without updating that guard."
 steps:
-  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_token_ok}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce"}}, "capture": {"nonce": "header.dpop-nonce"}}
-  - {"id": "retry", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_with_nonce}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 200, "json": {"access_token": "x", "token_type": "DPoP"}}}
+  - {"id": "nonce-required", "use": "dpop-nonce-mode", "with": {"required": true}, "expect": {"status": 200}}
+  - {"id": "proof-no-nonce", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token"}, "expect": {"status": 200}, "capture": {"proof_token_ok": "body.proof"}}
+  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_token_ok}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce", "access_token": {"$absent": true}}, "headers": {"dpop-nonce": {"$nonempty": true}}}, "capture": {"nonce": "header.dpop-nonce"}}
+  - {"id": "proof-with-nonce", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token", "nonce": "{{nonce}}"}, "expect": {"status": 200}, "capture": {"proof_with_nonce": "body.proof"}}
+  - {"id": "retry", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_with_nonce}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 200, "json": {"access_token": {"$nonempty": true}, "token_type": "DPoP"}}}
+  - {"id": "nonce-off", "use": "dpop-nonce-mode", "with": {"required": false}, "expect": {"status": 200}}

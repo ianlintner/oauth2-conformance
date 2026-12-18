@@ -2,10 +2,10 @@ id: sender-constrained.dpop.nonce-response-header
 title: "use_dpop_nonce carries a DPoP-Nonce header and JSON body"
 requirements: ["RFC9449-8-nonce-response-header"]
 profile: sender-constrained
-status: draft
-note: "Invariant INV-SC-NONCE-RESPONSE-HEADER. Executable: dpop-nonce-mode helper + dpop-proof; response nonce asserted by capture and $nonempty matcher."
+status: stable
+note: "Invariant INV-SC-NONCE-RESPONSE-HEADER. Executable via dpop-nonce-mode + dpop-proof; the 400 use_dpop_nonce is asserted to carry a nonempty DPoP-Nonce header and NO access_token. Passed live on Rust and Python origin/main (C-V1-PROMOTE-A/3)."
 steps:
   - {"id": "nonce-required", "use": "dpop-nonce-mode", "with": {"required": true}, "expect": {"status": 200}}
   - {"id": "proof-no-nonce", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token"}, "expect": {"status": 200}, "capture": {"proof_token_ok": "body.proof"}}
-  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_token_ok}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce"}, "headers": {"dpop-nonce": {"$nonempty": true}}}, "capture": {"nonce": "header.dpop-nonce"}}
+  - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_token_ok}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce", "access_token": {"$absent": true}}, "headers": {"dpop-nonce": {"$nonempty": true}}}, "capture": {"nonce": "header.dpop-nonce"}}
   - {"id": "nonce-off", "use": "dpop-nonce-mode", "with": {"required": false}, "expect": {"status": 200}}
