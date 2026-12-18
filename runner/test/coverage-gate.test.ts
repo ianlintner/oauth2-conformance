@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { loadRequirements, loadScenarios, loadProfiles } from '../src/loader.js';
-import { buildCoverage } from '../src/coverage.js';
+import { buildCoverage, renderCoverage } from '../src/coverage.js';
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const runnerDir = path.join(repoRoot, 'runner');
@@ -157,11 +157,8 @@ test('the wrong-redirect-uri scenario genuinely expects an invalid_grant rejecti
 });
 
 test('the loopback any-port positives prove a code is issued at the wildcard port, not just a login redirect', () => {
-  // A bare `status: 302` on an unauthenticated authorize is satisfied by the
-  // login-page redirect, so it cannot distinguish "accepted the wildcard port"
-  // from "redirected to login". The positive scenarios must drive the
-  // authorization to completion and assert an issued code in the redirect,
-  // which is the only evidence that the registered port was matched.
+  // A bare 302 is satisfied by a login redirect; these positives must capture
+  // an issued code at the wildcard port to prove it was actually matched.
   const expectedPrefix: Record<string, string> = {
     'core.native.loopback-ipv4-any-port': 'http://127.0.0.1:9999/cb?',
     'core.native.loopback-ipv6-any-port': 'http://[::1]:9999/cb?',
@@ -216,4 +213,78 @@ test('CI ratchet equals the recorded floor and a missing stable fixture turns it
   const red = await cli(args(copy));
   assert.notEqual(red.code, 0, 'removing a stable fixture must fail the CI ratchet');
   assert.match(red.stderr, /below the required/);
+});
+
+// --must-only: numerator and denominator match STATUS.md's MUST/MUST NOT column.
+const levels = ['MUST', 'MUST NOT', 'SHOULD', 'SHOULD NOT', 'MAY'] as const;
+const syntheticRequirements = levels.map((level, index) => ({
+  id: `R-${level.replace(' ', 'NOT-')}-${index}`, spec: 'X', clause: String(index + 1), level,
+  profile: 'core', summary: `synthetic ${level} requirement`, link: 'https://example.org',
+}));
+const idAt = (index: number) => syntheticRequirements[index]!.id;
+const [MUST, MUSTNOT, SHOULD, , MAY] = [idAt(0), idAt(1), idAt(2), idAt(3), idAt(4)] as const;
+const syntheticScenario = (id: string, status: 'stable' | 'draft', reqs: string[]) => ({ id, title: id, requirements: reqs, profile: 'core', status, steps: [] });
+
+test('mustOnly excludes non-MUST levels, keeps MUST/MUST NOT, and has no false dangling', () => {
+  const scenarios = [syntheticScenario('stable.must', 'stable', [MUST]), syntheticScenario('draft.mustnot', 'draft', [MUSTNOT]), syntheticScenario('stable.should', 'stable', [SHOULD]), syntheticScenario('stable.may', 'stable', [MAY])];
+  const all = buildCoverage(syntheticRequirements, scenarios);
+  const must = buildCoverage(syntheticRequirements, scenarios, [], undefined, { mustOnly: true });
+  assert.deepEqual([must.requirements.map((e) => e.requirement), must.totalRequirements, must.coveredRequirements, must.coveragePercent, must.mustOnly, must.dangling], [[MUST, MUSTNOT], 2, 1, 50, true, []]);
+  assert.deepEqual(all.requirements.map((e) => e.requirement), syntheticRequirements.map((req) => req.id));
+  assert.equal('mustOnly' in all, false, 'default report omits mustOnly');
+});
+
+test('mustOnly renderCoverage header differs; default header is unchanged', () => {
+  const req = [syntheticRequirements[0]!];
+  const scenarios = [syntheticScenario('stable.must', 'stable', [MUST])];
+  assert.match(renderCoverage(buildCoverage(req, scenarios)), /^Requirement coverage: 1\/1 \(100%\)$/m);
+  assert.match(renderCoverage(buildCoverage(req, scenarios, [], undefined, { mustOnly: true })), /^Requirement coverage \(MUST\/MUST NOT only\): 1\/1 \(100%\)$/m);
+});
+
+test('real contract --profile core --must-only matches the STATUS.md MUST denominator', async () => {
+  const must = buildCoverage(requirements, scenarios, profiles, 'core', { mustOnly: true });
+  assert.deepEqual([must.coveredRequirements, must.totalRequirements, must.coveragePercent, must.dangling.length], [41, 45, 91.1, 0]);
+  // Citing real stable backers for each folded MUST prevents a doc-only claim.
+  for (const [id, scenario] of [['RFC7636-4.1-code-challenge-required', 'core.pkce.missing-challenge'], ['RFC7636-4.3-verifier-mismatch', 'core.pkce.wrong-verifier'], ['RFC7636-4.6-s256-verify', 'core.token.code-exchange-succeeds']] as const) {
+    assert.ok(must.requirements.find((e) => e.requirement === id)?.stable.includes(scenario), `${id} must be backed by stable ${scenario}`);
+  }
+  const result = await cli(['coverage', '--scenarios', path.join(repoRoot, 'scenarios'), '--requirements', path.join(repoRoot, 'requirements'), '--profiles', path.join(repoRoot, 'profiles'), '--profile', 'core', '--must-only', '--json']);
+  assert.equal(result.code, 0, result.stdout + result.stderr);
+  const json = JSON.parse(result.stdout);
+  assert.deepEqual([json.coveredRequirements, json.totalRequirements, json.coveragePercent, json.mustOnly], [41, 45, 91.1, true]);
+});
+
+async function writeSyntheticTree(dir: string, stableIds: string[]): Promise<void> {
+  await mkdir(path.join(dir, 'requirements'), { recursive: true });
+  await mkdir(path.join(dir, 'scenarios'), { recursive: true });
+  const yaml = syntheticRequirements.map((req) => `- id: ${req.id}\n  spec: X\n  clause: "${req.clause}"\n  level: ${req.level}\n  profile: core\n  summary: ${req.summary}\n  link: ${req.link}\n`).join('');
+  await writeFile(path.join(dir, 'requirements', 'synthetic.yaml'), yaml);
+  for (const req of syntheticRequirements) await writeFile(path.join(dir, 'scenarios', `${req.id}.yaml`), `id: scenario.${req.id.toLowerCase()}\nrequirements: [${req.id}]\nprofile: core\nstatus: ${stableIds.includes(req.id) ? 'stable' : 'draft'}\nsteps: [{ id: token, request: { method: POST, path: /oauth/token }, expect: { status: 400 } }]\n`);
+}
+
+test('--must-only --min fails below 100% when a MUST is uncovered, passes when only non-MUSTs are', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cov-must-'));
+  const args = ['coverage', '--scenarios', path.join(dir, 'scenarios'), '--requirements', path.join(dir, 'requirements'), '--must-only', '--min', '100'];
+  await writeSyntheticTree(dir, [MUST]);
+  const red = await cli(args);
+  assert.notEqual(red.code, 0, 'uncovered MUST must fail --must-only --min 100');
+  assert.match(red.stderr, /below the required/);
+  assert.match(red.stdout, /Requirement coverage \(MUST\/MUST NOT only\): 1\/2 \(50%\)/);
+  await writeSyntheticTree(dir, [MUST, MUSTNOT]);
+  const green = await cli(args);
+  assert.equal(green.code, 0, green.stdout + green.stderr);
+  assert.match(green.stdout, /Requirement coverage \(MUST\/MUST NOT only\): 2\/2 \(100%\)/);
+});
+
+test('default CLI behavior without --must-only is unchanged', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'cov-default-'));
+  await writeSyntheticTree(dir, [MUST]);
+  const base = ['coverage', '--scenarios', path.join(dir, 'scenarios'), '--requirements', path.join(dir, 'requirements')];
+  const plain = await cli([...base, '--min', '0']);
+  assert.equal(plain.code, 0, plain.stdout + plain.stderr);
+  assert.match(plain.stdout, /^Requirement coverage: 1\/5 \(20%\)$/m);
+  assert.doesNotMatch(plain.stdout, /MUST\/MUST NOT only/);
+  const json = await cli([...base, '--json']);
+  assert.equal(json.code, 0, json.stdout + json.stderr);
+  assert.equal('mustOnly' in JSON.parse(json.stdout), false);
 });

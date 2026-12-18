@@ -39,6 +39,8 @@ export interface CoverageReport {
   totalRequirements: number;
   coveredRequirements: number;
   coveragePercent: number;
+  /** Present only when the report was scoped to MUST / MUST NOT requirements. */
+  mustOnly?: boolean;
 }
 
 export function buildCoverage(
@@ -46,11 +48,15 @@ export function buildCoverage(
   scenarios: Scenario[],
   profiles: Profile[] = [],
   scopeProfile?: string,
+  options: { mustOnly?: boolean } = {},
 ): CoverageReport {
   const byRequirement = new Map<string, RequirementCoverage>();
   const declared = scopeProfile === undefined ? undefined : new Set(profiles.find((profile) => profile.id === scopeProfile)?.requirements ?? []);
   for (const requirement of requirements) {
     if (scopeProfile !== undefined && requirement.profile !== scopeProfile && declared?.has(requirement.id) !== true) continue;
+    // Keep `knownRequirementIds` from the full array below so a scenario that
+    // cites a filtered (non-MUST) requirement is never falsely dangling.
+    if (options.mustOnly === true && requirement.level !== 'MUST' && requirement.level !== 'MUST NOT') continue;
     byRequirement.set(requirement.id, {
       requirement: requirement.id,
       profile: requirement.profile,
@@ -98,7 +104,7 @@ export function buildCoverage(
   const provisional = coverage.filter((entry) => !entry.covered && entry.provisional.length > 0).map((entry) => entry.requirement);
   const coveredRequirements = coverage.filter((entry) => entry.covered).length;
 
-  return {
+  const report: CoverageReport = {
     requirements: coverage,
     uncovered,
     provisional,
@@ -108,12 +114,14 @@ export function buildCoverage(
     coveredRequirements,
     coveragePercent: coverage.length === 0 ? 0 : Math.round((coveredRequirements / coverage.length) * 1000) / 10,
   };
+  if (options.mustOnly === true) report.mustOnly = true;
+  return report;
 }
 
 /** Human-readable coverage table for CI logs and PR comments. */
 export function renderCoverage(report: CoverageReport): string {
   const lines = [
-    `Requirement coverage: ${report.coveredRequirements}/${report.totalRequirements} (${report.coveragePercent}%)`,
+    `${report.mustOnly === true ? 'Requirement coverage (MUST/MUST NOT only)' : 'Requirement coverage'}: ${report.coveredRequirements}/${report.totalRequirements} (${report.coveragePercent}%)`,
     '',
     'requirement                     profile        level  stable  provisional',
   ];

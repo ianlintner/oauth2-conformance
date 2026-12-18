@@ -20,6 +20,25 @@ Scenario statuses used by the core profile:
   core cases are held back by the Python port, not by Rust.
 - `draft`: needs a runner/SUT-interface feature or a contract decision.
 
+## PKCE profile folded into core
+
+The standalone `pkce` profile was retired: its two MUST requirements
+`RFC7636-4.4.1-missing-challenge` and `RFC7636-4.6-wrong-verifier` were backed
+only by unexecutable drafts with an unbound `{{code}}` placeholder. Their
+assertions are covered by stable `core` requirements:
+`RFC7636-4.4.1-missing-challenge` by `RFC7636-4.1-code-challenge-required` with
+`scenarios/core/pkce/missing-challenge.yaml`, and the `invalid_grant` on a
+mismatched verifier by `RFC7636-4.3-verifier-mismatch` with
+`scenarios/core/pkce/wrong-verifier.yaml`. The S256 derivation half of RFC 7636
+4.6 is separately covered by `RFC7636-4.6-s256-verify` with
+`scenarios/core/token/code-exchange-succeeds.yaml`; the retired 4.6-wrong-verifier
+requirement's code-exchange assertion was not itself stable, so the fold retains
+it only through 4.3-verifier-mismatch's identical invalid_grant assertion. No
+PKCE requirement was dropped and no requirement is counted twice. The
+`core`-profile MUST/MUST NOT denominator remains 45; contract-wide the
+MUST/MUST NOT denominator drops from 335 to 333 (see `docs/STATUS.md`). See
+`requirements/rfc7636-core.yaml` for the supersession note.
+
 ## Documented non-coverage (no scenario by design)
 
 These requirements carry no scenario because they are either RFC MAYs or

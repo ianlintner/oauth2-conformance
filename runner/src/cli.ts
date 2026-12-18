@@ -83,7 +83,7 @@ export function usage(): string {
     '  check-capabilities --base-url URL [--sut-config FILE] [--json]',
     '  validate  --scenarios DIR [--requirements DIR] [--profiles DIR]',
     '  validate-schemas  [--root DIR]   JSON Schema 2020-12 check of every data file',
-    '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--min PERCENT] [--json]',
+    '  coverage  --scenarios DIR --requirements DIR [--profiles DIR] [--profile ID] [--must-only] [--min PERCENT] [--json]',
     '  status    [--root DIR] [--ports DIR] [--reports DIR] [--out FILE] [--check]   write (or --check) docs/STATUS.md',
     '  refresh-ports --from DIR [--root DIR]   refresh port snapshots and committed reports from local artifacts',
     '',
@@ -129,7 +129,7 @@ async function commandCoverage(flags: Record<string, string | boolean>): Promise
   const scenarios = await loadScenarios(rootFlag(flags, 'scenarios'));
   const requirements = await loadRequirements(rootFlag(flags, 'requirements'));
   const profiles = flags.profiles !== undefined ? await loadProfiles(rootFlag(flags, 'profiles')) : [];
-  const report = buildCoverage(requirements, scenarios, profiles, flags.profile !== undefined ? stringFlag(flags, 'profile') : undefined);
+  const report = buildCoverage(requirements, scenarios, profiles, flags.profile !== undefined ? stringFlag(flags, 'profile') : undefined, { mustOnly: flags['must-only'] === true });
   if (flags.json === true) {
     console.log(JSON.stringify(report, null, 2));
   } else {
