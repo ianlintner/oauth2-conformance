@@ -13,10 +13,35 @@
 
 import { headerValue } from './compare.js';
 import type { HelperContext } from './runner.js';
+import { interpolate } from './scenario.js';
 import { StepFailure } from './step-failure.js';
 
 function requireString(value: unknown, name: string): string {
   if (typeof value !== 'string' || value === '') throw new Error(`login-and-authorize: with.${name} must be a nonempty string`);
+  return value;
+}
+
+/**
+ * Run-wide login-session key shared by `login-and-authorize` and `logout`.
+ * Both helpers MUST feed byte-identical `loginPath` / `username` / `password` /
+ * `acr` values here (same interpolation, same defaults) so a session cached by
+ * one helper is found by the other.
+ */
+function buildSessionKey(loginPath: string, username: string, password: string, acr?: string): string {
+  return `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
+}
+
+/**
+ * Reject a path that is not a single-slash same-origin relative path. A query
+ * (`?`), fragment (`#`) or backslash (`\\`) is rejected too: a fragment is never
+ * sent by HTTP clients (so any appended params would be silently dropped), and a
+ * pre-baked query on `logoutPath` silently truncates GET-vs-POST params and moves
+ * them off the request URL for POST.
+ */
+function requireLocalPath(value: string, label: string): string {
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\') || value.includes('?') || value.includes('#')) {
+    throw new Error(`${label} must be a single-slash same-origin relative path without a query or fragment`);
+  }
   return value;
 }
 
@@ -87,7 +112,7 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
   }
   const authorizeUrl = query.size > 0 ? `${authorizePath}?${query.toString()}` : authorizePath;
 
-  const loginPath = typeof context.with.loginPath === 'string' ? context.with.loginPath : '/login';
+  const loginPath = interpolate(typeof context.with.loginPath === 'string' ? context.with.loginPath : '/login', context.scope);
   const sessionMode = typeof context.with.session === 'string' ? context.with.session : undefined;
 
   // Optional step-up ACR choice (contract section 7.12). Fail closed when the
@@ -103,10 +128,10 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
     if (sessionMode === 'none' || sessionMode === 'reuse') {
       throw new Error(`login-and-authorize: with.acr requires a fresh login; session=${sessionMode} skips the login POST (use session: create or omit session)`);
     }
-    acr = resolveTemplate(context.with.acr, context.scope);
+    acr = interpolate(context.with.acr, context.scope);
     if (acr === '') throw new Error('login-and-authorize: with.acr resolved to an empty string');
   }
-  const sessionKey = `${loginPath}\u0000${username}\u0000${password}${acr !== undefined ? `\u0000${acr}` : ''}`;
+  const sessionKey = buildSessionKey(loginPath, username, password, acr);
 
   // `session: none` — send no cookie and don't save a session (fresh browser).
   if (sessionMode === 'none') {
@@ -206,21 +231,73 @@ export async function loginAndAuthorize(context: HelperContext): Promise<import(
 }
 
 /**
- * RP-initiated logout helper.
+ * RP-initiated logout helper (OIDC RP-Initiated Logout 1.0; contract §7.8).
  *
- * `with.id_token_hint` (optional) is sent as the `id_token_hint` query parameter.
- * Returns the logout redirect response so the scenario can assert on the redirect.
+ * `with.logoutPath` (default `/oauth/logout`) is the same-origin relative path,
+ * validated as a single-slash path. `with.method` is `GET` (default) or `POST`.
+ * `with.session: 'reuse'` forwards the OP session cookie cached by
+ * `login-and-authorize` (the same `sessionKey` formula) and evicts the cache on
+ * a `2xx`/`3xx` logout response unless `with.keep_session: true`.
+ *
+ * Optional params (`id_token_hint`, `post_logout_redirect_uri`, `state`,
+ * `client_id`) are sent only when present and nonempty after interpolation;
+ * never a hardcoded redirect. All string inputs fail closed via `interpolate`.
  */
 export async function logout(context: HelperContext): Promise<import('./compare.js').ActualResponse> {
+  const logoutPathRaw = context.with.logoutPath === undefined ? '/oauth/logout' : context.with.logoutPath;
+  if (typeof logoutPathRaw !== 'string') throw new Error('logout: with.logoutPath must be a string');
+  const path = requireLocalPath(interpolate(logoutPathRaw, context.scope), 'logout: with.logoutPath');
+
+  const method = context.with.method === undefined ? 'GET' : context.with.method;
+  if (method !== 'GET' && method !== 'POST') throw new Error('logout: with.method must be GET or POST');
+
+  const keepSession = context.with.keep_session === undefined ? false : context.with.keep_session;
+  if (typeof keepSession !== 'boolean') throw new Error('logout: with.keep_session must be a boolean');
+
   const params = new URLSearchParams();
-  const idTokenHint = typeof context.with.id_token_hint === 'string' ? context.with.id_token_hint : undefined;
-  if (idTokenHint !== undefined) params.set('id_token_hint', idTokenHint);
-  params.set('post_logout_redirect_uri', 'http://localhost:8080/logout-done');
-  return context.send({
-    method: 'GET',
-    url: `/logout?${params.toString()}`,
-    headers: {},
-  });
+  for (const key of ['id_token_hint', 'post_logout_redirect_uri', 'state', 'client_id']) {
+    if (context.with[key] === undefined) continue;
+    if (typeof context.with[key] !== 'string') throw new Error(`logout: with.${key} must be a string`);
+    const resolved = interpolate(context.with[key] as string, context.scope);
+    if (resolved === '') throw new Error(`logout: with.${key} must be a nonempty string`);
+    params.set(key, resolved);
+  }
+
+  let headers: Record<string, string> = {};
+  let sessionKey: string | undefined;
+  const sessionMode = context.with.session === undefined ? 'none' : context.with.session;
+  if (sessionMode !== 'none' && sessionMode !== 'reuse') throw new Error("logout: with.session must be 'none' or 'reuse'");
+
+  if (sessionMode === 'reuse') {
+    const username = requireString(context.with.username, 'username');
+    const password = requireString(context.with.password, 'password');
+    const loginPathRaw = context.with.loginPath === undefined ? '/login' : context.with.loginPath;
+    if (typeof loginPathRaw !== 'string') throw new Error('logout: with.loginPath must be a string');
+    const loginPath = requireLocalPath(interpolate(loginPathRaw, context.scope), 'logout: with.loginPath');
+    let acr: string | undefined;
+    if (context.with.acr !== undefined) {
+      if (typeof context.with.acr !== 'string') throw new Error('logout: with.acr must be a nonempty string');
+      acr = interpolate(context.with.acr, context.scope);
+      if (acr === '') throw new Error('logout: with.acr resolved to an empty string');
+    }
+    sessionKey = buildSessionKey(loginPath, username, password, acr);
+    const cachedCookie = context.sessions?.get(sessionKey);
+    if (cachedCookie === undefined) throw new Error(`logout: no cached session for ${username}`);
+    headers = { cookie: cachedCookie };
+  }
+
+  // `logoutPath` never carries a query (requireLocalPath rejects `?`), so GET
+  // appends optional params as the query string and POST puts them in the
+  // form body — the two branches agree on `path` exactly.
+  const url = params.size === 0 ? path : `${path}?${params.toString()}`;
+  const response = await context.send(method === 'POST'
+    ? { method, url: path, headers: { ...headers, 'content-type': 'application/x-www-form-urlencoded' }, body: params.toString() }
+    : { method, url, headers });
+
+  if (sessionKey !== undefined && !keepSession && response.status >= 200 && response.status < 400) {
+    context.sessions?.delete(sessionKey);
+  }
+  return response;
 }
 
 /**
