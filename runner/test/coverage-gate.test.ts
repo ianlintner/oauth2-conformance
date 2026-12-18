@@ -157,11 +157,8 @@ test('the wrong-redirect-uri scenario genuinely expects an invalid_grant rejecti
 });
 
 test('the loopback any-port positives prove a code is issued at the wildcard port, not just a login redirect', () => {
-  // A bare `status: 302` on an unauthenticated authorize is satisfied by the
-  // login-page redirect, so it cannot distinguish "accepted the wildcard port"
-  // from "redirected to login". The positive scenarios must drive the
-  // authorization to completion and assert an issued code in the redirect,
-  // which is the only evidence that the registered port was matched.
+  // A bare 302 is satisfied by a login redirect; these positives must capture
+  // an issued code at the wildcard port to prove it was actually matched.
   const expectedPrefix: Record<string, string> = {
     'core.native.loopback-ipv4-any-port': 'http://127.0.0.1:9999/cb?',
     'core.native.loopback-ipv6-any-port': 'http://[::1]:9999/cb?',
@@ -247,6 +244,10 @@ test('mustOnly renderCoverage header differs; default header is unchanged', () =
 test('real contract --profile core --must-only matches the STATUS.md MUST denominator', async () => {
   const must = buildCoverage(requirements, scenarios, profiles, 'core', { mustOnly: true });
   assert.deepEqual([must.coveredRequirements, must.totalRequirements, must.coveragePercent, must.dangling.length], [41, 45, 91.1, 0]);
+  // Citing real stable backers for each folded MUST prevents a doc-only claim.
+  for (const [id, scenario] of [['RFC7636-4.1-code-challenge-required', 'core.pkce.missing-challenge'], ['RFC7636-4.3-verifier-mismatch', 'core.pkce.wrong-verifier'], ['RFC7636-4.6-s256-verify', 'core.token.code-exchange-succeeds']] as const) {
+    assert.ok(must.requirements.find((e) => e.requirement === id)?.stable.includes(scenario), `${id} must be backed by stable ${scenario}`);
+  }
   const result = await cli(['coverage', '--scenarios', path.join(repoRoot, 'scenarios'), '--requirements', path.join(repoRoot, 'requirements'), '--profiles', path.join(repoRoot, 'profiles'), '--profile', 'core', '--must-only', '--json']);
   assert.equal(result.code, 0, result.stdout + result.stderr);
   const json = JSON.parse(result.stdout);
