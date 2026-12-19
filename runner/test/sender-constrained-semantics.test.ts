@@ -27,7 +27,9 @@ const VALIDATED_STABLE = [
   'dpop.token-type-dpop', 'dpop.jti-required', 'dpop.jti-replay', 'dpop.htm-binding',
   'dpop.htu-binding', 'dpop.typ-header', 'dpop.iat-stale', 'dpop.signature-verified',
   'abuse.invalid-client-401', 'dpop.replay-in-memory', 'dpop.discovery-alg-values',
+  'dpop.use-dpop-nonce', 'dpop.nonce-response-header',
   'mtls.cnf-x5t', 'mtls.discovery-cert-bound', 'mtls.resource-cert-must-match', 'mtls.tls-client-auth-dn',
+  'mtls.endpoint-aliases-metadata',
 ].map((id) => `sender-constrained.${id}`);
 
 /** Every promoted DPoP scenario except metadata discovery must produce its proofs in-scenario. */
@@ -40,15 +42,20 @@ test('only the SUT-validated scenarios (Rust + Python dpop-proof, Go mTLS) are s
   for (const id of VALIDATED_STABLE) assert.ok(byId.has(id), id);
 });
 
-test('nonce draft scenarios assert a nonempty DPoP-Nonce response header on the use_dpop_nonce step', () => {
-  for (const id of ['dpop.use-dpop-nonce', 'dpop.nonce-response-header']) {
+test('nonce scenarios assert a nonempty DPoP-Nonce response header and no leaked access token on the use_dpop_nonce step', () => {
+  for (const id of ['dpop.use-dpop-nonce', 'dpop.nonce-response-header', 'dpop.nonce-retry', 'dpop.forged-nonce', 'dpop.stale-nonce']) {
     const s = get(id);
-    const step = s.steps.find((st) => st.id === 'token');
-    assert.ok(step, `${id} has a token step`);
+    const step = s.steps.find((st) => st.request?.path === '/oauth/token' && st.expect?.status === 400);
+    assert.ok(step, `${id} has a use_dpop_nonce token step`);
     assert.deepEqual(
       (step.expect as { headers?: Record<string, unknown> } | undefined)?.headers?.['dpop-nonce'],
       { $nonempty: true },
       `${id} token step must assert a nonempty dpop-nonce header`,
+    );
+    assert.deepEqual(
+      (step.expect as { json?: Record<string, unknown> } | undefined)?.json?.access_token,
+      { $absent: true },
+      `${id} token step must not leak an access_token`,
     );
   }
 });
@@ -63,6 +70,16 @@ test('stable dpop-proof scenarios sign their proof first and send it, one delibe
   }
   const control = byId.get('sender-constrained.dpop.token-type-dpop')!;
   assert.equal(control.steps.at(-1)?.expect?.status, 200, 'positive control: the unmodified proof is accepted');
+});
+
+test('promoted nonce scenarios start with dpop-nonce-mode and sign every DPoP proof in-scenario', () => {
+  for (const id of ['dpop.use-dpop-nonce', 'dpop.nonce-response-header']) {
+    const s = get(id);
+    assert.equal(s.steps[0]?.use, 'dpop-nonce-mode', `${id} must enable nonce mode first`);
+    assert.ok(s.steps.some((st) => st.use === 'dpop-proof'), `${id} must sign its proof in-scenario`);
+    assert.equal(s.steps.at(-1)?.use, 'dpop-nonce-mode', `${id} must disable nonce mode last`);
+    assert.equal(s.steps.at(-1)?.with?.required, false, `${id} must reset nonce mode`);
+  }
 });
 
 test('every promoted DPoP scenario produces its proofs via dpop-proof and has no unbound proof placeholders', () => {
@@ -98,12 +115,58 @@ test('resource rejection scenarios carry a positive control before the mutated r
 });
 
 test('mTLS scenarios use a certificate-bearing transport helper and never DPoP', () => {
-  for (const s of all.filter((x) => x.id.startsWith('sender-constrained.mtls.') && !x.id.endsWith('discovery-cert-bound'))) {
+  for (const s of all.filter((x) => x.id.startsWith('sender-constrained.mtls.') && !x.id.endsWith('discovery-cert-bound') && !x.id.endsWith('endpoint-aliases-metadata'))) {
     assert.ok(s.steps.some((st) => st.use === 'mtls-request'), `${s.id} must send a client certificate`);
     assert.ok(!s.steps.some((st) => /dpop/i.test(text(st))), `${s.id} must not use DPoP`);
   }
   const dn = get('mtls.tls-client-auth-dn');
   assert.ok(dn.steps.some((st) => st.expect?.status === 200), 'DN scenario needs a positive control');
+});
+
+test('non-promoted nonce and dpop_jkt scenarios stay draft with an honest note', () => {
+  for (const id of ['dpop.forged-nonce', 'dpop.nonce-retry', 'dpop.stale-nonce', 'dpop.authorize-dpop-jkt']) {
+    const s = get(id);
+    assert.equal(s.status, 'draft', id);
+    assert.match(s.note ?? '', /draft|Draft|NOT promoted/, id);
+  }
+});
+
+test('authorization-code redemption uses the client that authorized the code (client-a, not client-cc)', () => {
+  // The code belongs to client-a (grant_types: authorization_code, refresh_token).
+  // client-cc only has client_credentials, so redeeming with its Basic credential
+  // would make a negative control fail for invalid_client instead of the binding
+  // under test, and the positive control could never pass on a correct SUT.
+  const clientABasic = 'Basic ' + Buffer.from('client-a:test-only-secret').toString('base64');
+  const clientCcBasic = 'Basic ' + Buffer.from('client-cc:test-only-cc-secret').toString('base64');
+  for (const s of all) {
+    for (const st of s.steps) {
+      const form = st.request?.form;
+      if (typeof form !== 'object' || form === null || Array.isArray(form) || form.grant_type !== 'authorization_code') continue;
+      assert.ok(!Object.hasOwn(form, 'client_id'), `${s.id}.${st.id}: do not restate client_id beside Basic auth`);
+      const auth = st.request?.headers?.authorization ?? (st.use === 'mtls-request' ? undefined : undefined);
+      assert.notEqual(auth, clientCcBasic, `${s.id}.${st.id}: client-cc cannot redeem an authorization_code`);
+      if (auth !== undefined) assert.equal(auth, clientABasic, `${s.id}.${st.id}: redeem as the authorizing client`);
+    }
+  }
+  const jkt = get('dpop.authorize-dpop-jkt');
+  assert.ok(jkt.steps.some((st) => st.use === 'login-and-authorize' && JSON.stringify(st.with).includes('"client_id":"client-a"')));
+  for (const st of jkt.steps.filter((st) => st.request !== undefined)) {
+    assert.equal(st.request?.headers?.authorization, clientABasic, `dpop.authorize-dpop-jkt.${st.id}`);
+  }
+});
+
+test('the stale-nonce draft note cites the committed MUST-only coverage figure', () => {
+  assert.match(get('dpop.stale-nonce').note ?? '', /12\/22 \(54\.5%\)/);
+  assert.doesNotMatch(get('dpop.stale-nonce').note ?? '', /14\/22/);
+});
+
+test('mtls.endpoint-aliases-metadata is a discovery metadata check, not a certificate-presenting mtls-request', () => {
+  const s = get('mtls.endpoint-aliases-metadata');
+  assert.equal(s.status, 'stable');
+  assert.ok(s.steps.some((st) => st.request?.path === '/.well-known/oauth-authorization-server'));
+  assert.ok(!s.steps.some((st) => st.use !== undefined), 'no mtls-request transport helper');
+  const aliases = (s.steps[0]?.expect as { json?: Record<string, unknown> } | undefined)?.json?.mtls_endpoint_aliases as Record<string, unknown> | undefined;
+  assert.deepEqual(aliases?.token_endpoint, { $nonempty: true });
 });
 
 test('DPoP-Nonce presence uses a header capture, not a literal $nonempty header', () => {

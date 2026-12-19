@@ -22,6 +22,13 @@
   profile: sender-constrained
   summary: "A certificate-bound access token carries a cnf x5t#S256 member holding the SHA-256 thumbprint of the client certificate."
   link: https://www.rfc-editor.org/rfc/rfc8705.html#section-3.1
+- id: RFC8705-5-mtls-endpoint-aliases
+  spec: "RFC 8705"
+  clause: "5"
+  level: SHOULD
+  profile: sender-constrained
+  summary: "Authorization server metadata advertises mtls_endpoint_aliases with a non-empty token_endpoint alias for the mTLS-terminating host."
+  link: https://www.rfc-editor.org/rfc/rfc8705#section-5
 - id: RFC8705-3-resource-cert-must-match
   spec: "RFC 8705"
   clause: "3"

@@ -1,0 +1,8 @@
+id: sender-constrained.mtls.endpoint-aliases-metadata
+title: "Metadata advertises RFC 8705 mtls_endpoint_aliases"
+requirements: ["RFC8705-5-mtls-endpoint-aliases"]
+profile: sender-constrained
+status: stable
+note: "Invariant INV-SC-MTLS-ENDPOINT-ALIASES. Discovery metadata check (like mtls.discovery-cert-bound), NOT a certificate-presenting mtls-request. Passed live on Rust and Python origin/main when configured with an mTLS endpoint base URL; both ports publish a token_endpoint alias under mtls_endpoint_aliases."
+steps:
+  - {"id": "metadata", "request": {"method": "GET", "path": "/.well-known/oauth-authorization-server"}, "expect": {"status": 200, "json": {"mtls_endpoint_aliases": {"token_endpoint": {"$nonempty": true}}}}}

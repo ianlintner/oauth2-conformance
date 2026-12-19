@@ -22,6 +22,7 @@ requirements:
   - RFC9449-8-nonce-retry-succeeds
   - RFC9449-8-nonce-response-header
   - RFC9449-8-forged-nonce-use-dpop-nonce
+  - RFC9449-10-dpop-jkt-binding
   - RFC9449-9-nonce-grace-window
   - RFC9449-9-stale-nonce-use-dpop-nonce
   - RFC9449-5.1-as-discovery-alg-values
@@ -32,6 +33,7 @@ requirements:
   - RFC8705-3.3-discovery-cert-bound-tokens
   - RFC8705-3.1-cnf-x5t-binding
   - RFC8705-3-resource-cert-must-match
+  - RFC8705-5-mtls-endpoint-aliases
   - RFC9700-2.5-invalid-client-rate-limited-policy
   - RFC6749-5.2-invalid-client-401
   - RFC9700-2.5-rate-limit-per-client-policy
