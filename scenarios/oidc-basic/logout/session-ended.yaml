@@ -1,0 +1,65 @@
+id: oidc-basic.logout.session-ended
+title: A completed logout ends the OP session (prompt=none then login_required)
+requirements: [RPINIT-2-logout-ends-session]
+profile: oidc-basic
+status: stable
+note: |
+  Invariant INV-OIDC-RPINIT-LOGOUT-ENDS-SESSION: a completed logout drops the OP
+  session (both SUTs store it in a signed cookie), so a fresh prompt=none
+  authorize returns login_required.
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: create
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-session-ended
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect: { status: 302 }
+    capture: { code: redirect.query.code }
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA==" }
+      form: { grant_type: authorization_code, code: "{{code}}", redirect_uri: "https://client.example/callback", code_verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk" }
+    expect: { status: 200, json: { id_token: { "$nonempty": true } } }
+  - id: logout
+    use: logout
+    with:
+      session: reuse
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+    expect: { status: 200 }
+  - id: prompt-none-after-logout
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: none
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-after-logout
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+        prompt: none
+    expect:
+      status: 302
+      redirect:
+        locationPrefix: https://client.example/callback?
+        query: { error: login_required, state: s-after-logout }

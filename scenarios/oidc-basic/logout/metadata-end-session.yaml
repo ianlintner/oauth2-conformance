@@ -1,0 +1,18 @@
+id: oidc-basic.logout.metadata-end-session
+title: Discovery metadata advertises an http(s) end_session_endpoint
+requirements: [RPINIT-2-end-session-endpoint-metadata]
+profile: oidc-basic
+status: stable
+note: |
+  Invariant INV-OIDC-RPINIT-END-SESSION-METADATA. RP-Initiated Logout 1.0
+  section 2.1: when logout is supported the OP advertises the endpoint via
+  end_session_endpoint in its discovery document as an http(s) URL.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        end_session_endpoint: { "$regex": "^https?://" }

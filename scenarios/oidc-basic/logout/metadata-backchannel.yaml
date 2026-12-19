@@ -1,0 +1,19 @@
+id: oidc-basic.logout.metadata-backchannel
+title: Discovery metadata advertises backchannel_logout_supported
+requirements: [BCL-2.1-metadata-supported-flags]
+profile: oidc-basic
+status: stable
+note: |
+  Invariant INV-OIDC-BCL-METADATA-FLAGS. Back-Channel Logout 1.0 section 2.1:
+  the OP publishes backchannel_logout_supported accurately in discovery.
+  backchannel_logout_session_supported is OPTIONAL (omission is false), so
+  only the required supported flag is asserted.
+steps:
+  - id: discovery
+    request:
+      method: GET
+      path: /.well-known/openid-configuration
+    expect:
+      status: 200
+      json:
+        backchannel_logout_supported: true

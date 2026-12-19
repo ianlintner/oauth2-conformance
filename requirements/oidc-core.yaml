@@ -92,6 +92,13 @@
   summary: "When max_age is requested the id_token includes an auth_time claim holding the end-user authentication time."
   link: https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest
   notes: "Sourced from OIDC Core 3.1.2.1 text, not yet measured by a reference test; proven only once a v0.3 scenario exists. auth_time is RECOMMENDED in 2."
+- id: OIDC-3.1.3.6-at-hash
+  spec: "OpenID Connect Core 1.0"
+  clause: "3.1.3.6"
+  level: SHOULD
+  profile: oidc-basic
+  summary: "When an access token is issued together with the id_token, the id_token carries an at_hash claim holding the base64url left-most half of the SHA-256 hash of the access token."
+  link: https://openid.net/specs/openid-connect-core-1_0.html#CodeIDToken
 - id: OIDC-5.3-userinfo-sub
   spec: "OpenID Connect Core 1.0"
   clause: "5.3"

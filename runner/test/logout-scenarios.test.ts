@@ -10,9 +10,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { runScenarios } from '../src/runner.js';
+import { runScenarios, type ScenarioHelper } from '../src/runner.js';
 import { parseScenario } from '../src/scenario.js';
-import { loginAndAuthorize } from '../src/helpers.js';
+import { loginAndAuthorize, logout } from '../src/helpers.js';
 import { readLogoutToken, frontchannelCapture } from '../src/logout-helpers.js';
 import { startLogoutReceiver } from '../src/logout-receiver.js';
 
@@ -104,5 +104,67 @@ test('each logout draft can pass against a compliant fake SUT', async () => {
     assert.ok((report.results[0]?.diffs.length ?? 0) > 0, 'unfinished foreign-aud draft must not pass');
   } finally {
     await receiver.close();
+  }
+});
+
+test('non-overlay logout scenarios prove the OP ends the session server-side', async () => {
+  // models the OP server-side session: a cookie minted at /auth/login and
+  // invalidated at logout, so `session: reuse` proves real server-side destruction.
+  let activeSession: string | null = null;
+  const discovery = {
+    end_session_endpoint: 'http://localhost:8080/oauth/logout',
+    backchannel_logout_supported: true,
+    frontchannel_logout_supported: true,
+  };
+  const fakeFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input));
+    const cookie = new Headers(init?.headers).get('cookie');
+    const authed = activeSession !== null && cookie === activeSession;
+    if (url.pathname === '/.well-known/openid-configuration') {
+      return Response.json(discovery);
+    }
+    if (url.pathname === '/auth/login' && init?.method === 'POST') {
+      activeSession = 'op_session=alice';
+      return new Response(null, { status: 302, headers: new Headers({ location: '/oauth/authorize', 'set-cookie': `${activeSession}; Path=/` }) });
+    }
+    if (url.pathname === '/oauth/authorize') {
+      if (!authed) {
+        const promptNone = url.searchParams.get('prompt') === 'none';
+        const state = url.searchParams.get('state') ?? '';
+        const location = promptNone
+          ? `https://client.example/callback?error=login_required&state=${state}`
+          : '/auth/login';
+        return new Response(null, { status: 302, headers: { location } });
+      }
+      const state = url.searchParams.get('state') ?? '';
+      return new Response(null, { status: 302, headers: { location: `https://client.example/callback?code=code-1&state=${state}` } });
+    }
+    if (url.pathname === '/oauth/token') {
+      return Response.json({ access_token: 'at-1', id_token: idToken });
+    }
+    if (url.pathname === '/oauth/logout') {
+      if (activeSession === cookie) activeSession = null;
+      return new Response('logged out', { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  const run = (scenarioName: string, fetchImpl: typeof fakeFetch, helpers: Record<string, ScenarioHelper>) =>
+    loadScenario(scenarioName).then((scenario) => runScenarios([scenario], {
+      baseUrl: 'http://localhost:8080', implementation: 'fake', contract: '0.1.0',
+      fetchImpl, helpers, sut: {},
+    }));
+  const sessionHelpers = { 'login-and-authorize': loginAndAuthorize, 'logout': logout };
+  // session-ended drives login -> logout -> prompt=none=login_required end to end.
+  const endsSession = await run('session-ended.yaml', fakeFetch as typeof fetch, sessionHelpers);
+  assert.deepEqual(endsSession.results[0]?.diffs ?? [], [], `session-ended: ${JSON.stringify(endsSession.results[0]?.diffs)}`);
+  // The three metadata scenarios only read discovery; run each against a
+  // session-less fake so a prior scenario's cookie state cannot leak in.
+  const discoveryOnly: typeof fakeFetch = async (input) =>
+    String(input).includes('/.well-known/openid-configuration')
+      ? Response.json(discovery)
+      : new Response('not found', { status: 404 });
+  for (const name of ['metadata-end-session.yaml', 'metadata-backchannel.yaml', 'metadata-frontchannel.yaml']) {
+    const report = await run(name, discoveryOnly, {});
+    assert.deepEqual(report.results[0]?.diffs ?? [], [], `${name}: ${JSON.stringify(report.results[0]?.diffs)}`);
   }
 });

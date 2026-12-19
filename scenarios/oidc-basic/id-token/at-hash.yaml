@@ -1,0 +1,53 @@
+id: oidc-basic.id-token.at-hash
+title: id_token carries an at_hash access token binding claim
+requirements: [OIDC-3.1.3.6-at-hash]
+profile: oidc-basic
+status: stable
+note: |
+  Invariant INV-OIDC-AT-HASH. OIDC Core 3.1.3.6 (SHOULD): when an access token
+  is issued with the id_token from the authorization endpoint/token endpoint,
+  the id_token carries at_hash (the left-most half of the SHA-256 of the access
+  token). Presence and base64url shape only: cryptographic equality against the
+  access token is not computed without a dedicated runner helper.
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-a
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-at-hash
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWE6dGVzdC1vbmx5LXNlY3JldA==" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json:
+        access_token: { "$nonempty": true }
+        id_token: { "$nonempty": true }
+    capture:
+      idt: body.id_token
+  - id: assert-at-hash
+    source: jwt.idt.payload
+    assert:
+      json:
+        at_hash: { "$regex": "^[A-Za-z0-9_-]+$" }
