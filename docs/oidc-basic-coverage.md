@@ -29,10 +29,18 @@ Scenarios live in `scenarios/oidc-basic/`, invariants in
 | logout | registration-uri-validated | FCL-2-registration-uri-validated (MUST) | draft |
 | logout | id-token-hint-aud | RPINIT-2-logout-id-token-hint-aud (MUST) | draft |
 
-Coverage: 17 of 40 requirements `stable`, 3 `draft`, 2 uncovered
-(`RPINIT-2-id-token-hint-signature-validated`, `BCL-2.6-only-registered-clients-notified`,
-both Slice 5). `status --check` reports 18 stable scenarios / 7 draft and
-15/30 (50%) MUST requirements with a stable scenario.
+Coverage: 22 of 40 requirements have a `stable` scenario, 13 provisional
+(draft-covered), 5 uncovered. `status --check` reports 18 stable scenarios /
+7 draft. `coverage --profile oidc-basic` reports 22/40 (55%).
+
+`coverage --profile oidc-basic --must-only` reports 15/30 (50%): 15 MUST /
+MUST-NOT requirements with a `stable` scenario, 13 provisional (draft-covered)
+and 2 uncovered (`RPINIT-2-id-token-hint-signature-validated`,
+`BCL-2.6-only-registered-clients-notified`, both catalogued in the
+coverage-gate test for Slice 5). The `--must-only` denominator counts the
+profile's 30 MUST + MUST-NOT entries; the `at_hash` SHOULD does not inflate it.
+There is no `--min` gate on oidc-basic in CI, so this percentage is reported
+for the record, not gated.
 
 ## Live dual-SUT validation (Rust + Python)
 
@@ -53,8 +61,9 @@ Both pass `metadata-end-session`, `metadata-backchannel`, `metadata-frontchannel
 `session-ended`, and `at-hash`. `registration-uri-validated` defers on both
 (DCR disabled in conformance mode: `POST /connect/register` answers 403
 `access_denied`), and `max-age-and-auth-time` defers on both (id_token omits
-`auth_time` at code redemption). The 15/30 MUST still clears the ≥90% gate with
-the 2 Slice-5 gaps catalogued in the coverage-gate test.
+`auth_time` at code redemption). This leaves oidc-basic at 15/30 (50%) MUST /
+MUST-NOT with a stable scenario; the 2 uncovered MUSTs are catalogued in the
+coverage-gate test for Slice 5.
 
 ## Runner extensions
 
@@ -88,7 +97,10 @@ the 2 Slice-5 gaps catalogued in the coverage-gate test.
 
 ## Invariants
 
-`invariants/oidc-basic.yaml` names 19 invariants, one per `oidc-basic`
-requirement. Like the core and token-lifecycle catalogs they are declarative;
-the runner has no trace layer yet, so invariants are cited by scenario notes
-rather than wired into trace checks.
+`invariants/oidc-basic.yaml` names 19 invariants, one per measurement-ready
+cross-scenario property (id-token claim shape, prompt/session control,
+UserInfo, discovery and logout-hint validation); it does not yet name a new
+invariant per later requirement (e.g. `at_hash` is cited by the scenario note
+as `INV-OIDC-AT-HASH`). Like the core and token-lifecycle catalogs they are
+declarative; the runner has no trace layer yet, so invariants are cited by
+scenario notes rather than wired into trace checks.

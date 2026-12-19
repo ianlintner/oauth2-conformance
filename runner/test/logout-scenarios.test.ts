@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { runScenarios } from '../src/runner.js';
+import { runScenarios, type ScenarioHelper } from '../src/runner.js';
 import { parseScenario } from '../src/scenario.js';
 import { loginAndAuthorize, logout } from '../src/helpers.js';
 import { readLogoutToken, frontchannelCapture } from '../src/logout-helpers.js';
@@ -108,9 +108,8 @@ test('each logout draft can pass against a compliant fake SUT', async () => {
 });
 
 test('non-overlay logout scenarios prove the OP ends the session server-side', async () => {
-  // models the OP's server-side session: a cookie minted at login, invalidated at
-  // logout. The fake issues a real Set-Cookie on /auth/login so `logout` with
-  // `session: reuse` forwards it and the follow-up prompt=none proves invalidation.
+  // models the OP server-side session: a cookie minted at /auth/login and
+  // invalidated at logout, so `session: reuse` proves real server-side destruction.
   let activeSession: string | null = null;
   const discovery = {
     end_session_endpoint: 'http://localhost:8080/oauth/logout',
@@ -149,19 +148,23 @@ test('non-overlay logout scenarios prove the OP ends the session server-side', a
     }
     return new Response('not found', { status: 404 });
   };
-  const run = (scenarioName: string) =>
+  const run = (scenarioName: string, fetchImpl: typeof fakeFetch, helpers: Record<string, ScenarioHelper>) =>
     loadScenario(scenarioName).then((scenario) => runScenarios([scenario], {
       baseUrl: 'http://localhost:8080', implementation: 'fake', contract: '0.1.0',
-      fetchImpl: fakeFetch as typeof fetch,
-      helpers: { 'login-and-authorize': loginAndAuthorize, 'logout': logout },
-      sut: {},
+      fetchImpl, helpers, sut: {},
     }));
+  const sessionHelpers = { 'login-and-authorize': loginAndAuthorize, 'logout': logout };
   // session-ended drives login -> logout -> prompt=none=login_required end to end.
-  const endsSession = await run('session-ended.yaml');
+  const endsSession = await run('session-ended.yaml', fakeFetch as typeof fetch, sessionHelpers);
   assert.deepEqual(endsSession.results[0]?.diffs ?? [], [], `session-ended: ${JSON.stringify(endsSession.results[0]?.diffs)}`);
-  // The three metadata scenarios only read discovery; run each against the same fake.
+  // The three metadata scenarios only read discovery; run each against a
+  // session-less fake so a prior scenario's cookie state cannot leak in.
+  const discoveryOnly: typeof fakeFetch = async (input) =>
+    String(input).includes('/.well-known/openid-configuration')
+      ? Response.json(discovery)
+      : new Response('not found', { status: 404 });
   for (const name of ['metadata-end-session.yaml', 'metadata-backchannel.yaml', 'metadata-frontchannel.yaml']) {
-    const report = await run(name);
+    const report = await run(name, discoveryOnly, {});
     assert.deepEqual(report.results[0]?.diffs ?? [], [], `${name}: ${JSON.stringify(report.results[0]?.diffs)}`);
   }
 });
