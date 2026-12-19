@@ -1,0 +1,45 @@
+id: oidc-basic.logout.registration-uri-validated
+title: "DCR rejects relative and fragment logout URIs"
+requirements: [FCL-2-registration-uri-validated]
+profile: oidc-basic
+status: draft
+note: |
+  Invariant INV-OIDC-FCL-REGISTRATION-URI-VALIDATED. OIDC Front-Channel Logout
+  1.0 section 2: a registered frontchannel_logout_uri or backchannel_logout_uri
+  is an absolute URI with no fragment. A relative or fragment URI must be
+  rejected with 400 invalid_client_metadata and no client_id. Kept draft: the
+  Rust conformance mode disables DCR (POST /connect/register answers 403
+  access_denied, mirroring scenarios/extended-grants/registration/json-post.yaml),
+  so the URI decision cannot be exercised live; the 28/30 MUST still clears the
+  >=90% gate. Promote to stable only once live dual-SUT DCR passes cleanly.
+steps:
+  - id: invalid-relative
+    request:
+      method: POST
+      path: /connect/register
+      json:
+        redirect_uris: ["https://client.example/dyn"]
+        client_name: conformance-fcl-relative
+        token_endpoint_auth_method: client_secret_basic
+        grant_types: [authorization_code]
+        frontchannel_logout_uri: /relative/no-scheme
+    expect:
+      status: 400
+      json:
+        error: invalid_client_metadata
+        client_id: { "$absent": true }
+  - id: invalid-fragment
+    request:
+      method: POST
+      path: /connect/register
+      json:
+        redirect_uris: ["https://client.example/dyn"]
+        client_name: conformance-fcl-fragment
+        token_endpoint_auth_method: client_secret_basic
+        grant_types: [authorization_code]
+        backchannel_logout_uri: "https://client.example/logout#fragment"
+    expect:
+      status: 400
+      json:
+        error: invalid_client_metadata
+        client_id: { "$absent": true }

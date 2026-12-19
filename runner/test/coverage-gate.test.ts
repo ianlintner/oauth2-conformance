@@ -103,7 +103,7 @@ test('token-lifecycle profile has no dangling/unknown references', () => {
 
 // Contract v0.7 gap catalog (docs/capability-inventory.md): requirements added
 // without scenarios. Scenarios land in later cards, then this pattern shrinks.
-const CATALOGUED_NO_SCENARIO = /^(?:RPINIT-2-(?!logout-id-token-hint-aud)|BCL-|FCL-|RFC8725-|RFC7517-(?:4\.5-(?:kid-unique-across-rotation|new-tokens-use-new-kid|token-header-kid-present)|5-(?:old-key-published-during-grace|old-key-retired-after-grace|jwks-no-private-material|jwks-cache-headers))|RFC9207-3-|RFC9700-4\.4)/;
+const CATALOGUED_NO_SCENARIO = /^(?:RPINIT-2-id-token-hint-signature-validated|BCL-2\.6-only-registered-clients-notified|RFC8725-|RFC7517-(?:4\.5-(?:kid-unique-across-rotation|new-tokens-use-new-kid|token-header-kid-present)|5-(?:old-key-published-during-grace|old-key-retired-after-grace|jwks-no-private-material|jwks-cache-headers))|RFC9207-3-|RFC9700-4\.4)/;
 
 test('every oidc-basic MUST-NOT and MUST requirement is covered, provisional, or documented', () => {
   // Every MUST / MUST-NOT requirement in the oidc-basic profile has a

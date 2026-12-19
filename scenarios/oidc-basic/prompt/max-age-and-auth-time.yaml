@@ -10,9 +10,12 @@ note: |
   max_age=0 requires treating any existing session without a fresh auth_time
   as stale and forcing a new authentication, after which the id_token must
   carry an auth_time claim. The token/assert steps exercise the claim ordering
-  with $ltCapture, but neither reference SUT currently carries the session's
-  auth_time through code redemption into the id_token, so the claim capture
-  is unbound and the scenario stays draft until the SUTs are fixed.
+  with $ltCapture. Live Rust origin/main (a343197) and Python origin/main
+  (b3f95b4) both still omit auth_time when minting the id_token at code
+  redemption (IdTokenClaims::new defaults auth_time to None and the token
+  exchange never sets it), so the claim capture is unbound and the scenario
+  stays draft until the SUTs carry the session auth_time through redemption.
+  Deferred to Slice 5 for promotion.
 steps:
   - id: auth
     use: login-and-authorize
