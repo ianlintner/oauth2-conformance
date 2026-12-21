@@ -26,30 +26,42 @@ Scenarios live in `scenarios/oidc-basic/`, invariants in
 | logout | metadata-backchannel | BCL-2.1-metadata-supported-flags (MUST) | stable |
 | logout | metadata-frontchannel | FCL-2-metadata-supported-flags (MUST) | stable |
 | logout | session-ended | RPINIT-2-logout-ends-session (MUST) | stable |
+| logout | post-logout-redirect-state-echo | RPINIT-2-post-logout-redirect-registered-exact, RPINIT-2-state-echoed-on-redirect (MUST) | draft |
+| logout | post-logout-redirect-unregistered-rejected | RPINIT-2-post-logout-redirect-unregistered-rejected, RPINIT-2-post-logout-redirect-registered-exact (MUST) | draft |
+| logout | backchannel-logout-token-claims | BCL-2.4-logout-token-claims, BCL-2.4-logout-token-no-nonce, BCL-2.5-post-form-logout-token, BCL-2.2-sid-when-session-required (MUST) | draft |
+| logout | frontchannel-logout-iframes | FCL-2-iframe-with-iss-sid, FCL-2-registered-uri-only (MUST) | draft |
+| logout | id-token-hint-signature-validated | RPINIT-2-id-token-hint-signature-validated (MUST) | draft |
+| logout | backchannel-only-logged-in-clients | BCL-2.6-only-registered-clients-notified (MUST) | draft |
 | logout | registration-uri-validated | FCL-2-registration-uri-validated (MUST) | draft |
 | logout | id-token-hint-aud | RPINIT-2-logout-id-token-hint-aud (MUST) | draft |
 
-Coverage: 22 of 40 requirements have a `stable` scenario, 13 provisional
-(draft-covered), 5 uncovered. `status --check` reports 18 stable scenarios /
-7 draft. `coverage --profile oidc-basic` reports 22/40 (55%).
+Coverage: 22 of 40 requirements have a `stable` scenario, 15 provisional
+(draft-covered), 3 uncovered (all SHOULD-level: `RPINIT-2-no-redirect-
+without-hint-or-client`, `BCL-2.4-logout-token-explicit-typ`,
+`BCL-2.7-receiver-failure-nonfatal`). `status --check` reports 18 stable
+scenarios / 9 draft. `coverage --profile oidc-basic` reports 22/40 (55%).
 
 `coverage --profile oidc-basic --must-only` reports 15/30 (50%): 15 MUST /
-MUST-NOT requirements with a `stable` scenario, 13 provisional (draft-covered)
-and 2 uncovered (`RPINIT-2-id-token-hint-signature-validated`,
-`BCL-2.6-only-registered-clients-notified`, both catalogued in the
-coverage-gate test for Slice 5). The `--must-only` denominator counts the
-profile's 30 MUST + MUST-NOT entries; the `at_hash` SHOULD does not inflate it.
-There is no `--min` gate on oidc-basic in CI, so this percentage is reported
-for the record, not gated.
+MUST-NOT requirements with a `stable` scenario, 15 provisional
+(draft-covered). The 6 logout scenarios that Slice 5 authored/rewrote are
+intentionally `draft`: drafts add zero `stable` coverage, so this number is
+unchanged by Slice 5. The `--must-only` denominator counts the profile's 30
+MUST + MUST-NOT entries; the `at_hash` SHOULD does not inflate it. There is no
+`--min` gate on oidc-basic in CI, so this percentage is reported for the
+record, not gated.
 
 ## Live dual-SUT validation (Rust + Python)
 
-Command (from `runner/`, against each fresh SUT seeded from `examples/seed.yaml`):
+Command (from `runner/`, against each fresh SUT seeded from a logout-aware
+seed — `examples/seed-logout.yaml` for the logout scenarios, with a
+`--sut-config` whose `logoutReceiver` origin is
+`http://127.0.0.1:8099/backchannel-logout`):
 
 ```bash
 pnpm conformance run --base-url http://localhost:8080 \
   --scenarios ../scenarios --requirements ../requirements \
-  --profile oidc-basic --report "$TMPDIR/rust-oidc.json"
+  --profile oidc-basic --sut-config "$TMPDIR/logout-sut-config.yaml" \
+  --report "$TMPDIR/rust-oidc-logout.json"
 ```
 
 - Rust `ianlintner/rust-oauth2-server` `origin/main` @ `a343197e40e558286f64c81da0513bae9fea21a9`:
@@ -61,9 +73,11 @@ Both pass `metadata-end-session`, `metadata-backchannel`, `metadata-frontchannel
 `session-ended`, and `at-hash`. `registration-uri-validated` defers on both
 (DCR disabled in conformance mode: `POST /connect/register` answers 403
 `access_denied`), and `max-age-and-auth-time` defers on both (id_token omits
-`auth_time` at code redemption). This leaves oidc-basic at 15/30 (50%) MUST /
-MUST-NOT with a stable scenario; the 2 uncovered MUSTs are catalogued in the
-coverage-gate test for Slice 5.
+`auth_time` at code redemption). The six `use: logout` scenarios remain
+`draft` until the Rust port accepts the logout seed fields, validates the
+`id_token_hint` signature before acting, scopes `post_logout_redirect_uris`,
+and filters back-channel notification to logged-in clients. This leaves
+oidc-basic at 15/30 (50%) MUST / MUST-NOT with a stable scenario.
 
 ## Runner extensions
 
@@ -84,6 +98,26 @@ coverage-gate test for Slice 5.
   session cookie cached by `login-and-authorize` (byte-identical `loginPath`
   / `username` / `password`), and evicts the cache on a 2xx/3xx unless
   `with.keep_session: true`. `session: none` sends no cookie.
+- **Logout receiver non-notification primitive**: `LogoutReceiver` records
+  every request answered `404` for hitting a non-configured path as an
+  `UnexpectedLogoutRequest` (exposed via `unexpectedRequests()`), each carrying
+  a monotonic `seq`. `mark()` returns the current event-stream cursor and
+  `unexpectedSince(cursor)` returns unexpected requests at or after it.
+  `read-logout-token` accepts `with.assertNoRequestOnPath` (a single-slash
+  path) plus `with.quietWindowMs` (integer 0..10000, default 500): after the
+  expected token arrives it waits the quiet window, then fails closed if any
+  in-scope unexpected request hit that path, otherwise returns
+  `body.unexpected_path_count: 0`. The count is scoped, never receiver-wide: a
+  `with.markOnly: true` step returns `body.cursor` to capture as a baseline,
+  and a later step re-supplies it as `with.baselineCursor`, so traffic from
+  earlier scenarios cannot leak into (or be missed by) the assertion.
+- **id_token_hint signature validation (draft)**: the
+  `id-token-hint-signature-validated` scenario forges a hint by adding a claim
+  (keeping `sub` intact) so the JWS signature no longer matches; its assertion
+  is `statusNot: [301,302,303,307,308]` + `redirectNot`, so a conformant OP
+  that shows an error/HTML page (rather than a pinned `400`) is accepted, while
+  a SUT that ignores the signature but accepts `sub` is caught by the
+  distinguishing-negative unit test.
 - **JWT capture improvements**: `captureValue` JSON-stringifies JWT array and
   object claims, enabling `aud` array capture and assertion.
 
@@ -91,8 +125,9 @@ coverage-gate test for Slice 5.
 
 | Scenario | Blocker |
 |---|---|
-| max-age-and-auth-time | Both reference SUTs omit `auth_time` when minting an id_token at code redemption (`IdTokenClaims::new` defaults `auth_time: None`; the token exchange never sets it). Needs a SUT-side fix to carry the session auth_time through the code exchange. Deferred to Slice 5. |
+| max-age-and-auth-time | Both reference SUTs omit `auth_time` when minting an id_token at code redemption (`IdTokenClaims::new` defaults `auth_time: None`; the token exchange never sets it). Needs a SUT-side fix to carry the session auth_time through the code exchange. |
 | registration-uri-validated | Both reference SUTs disable DCR in conformance mode (`POST /connect/register` answers 403 `access_denied`), so the URI decision cannot be exercised live. Promote to stable only once live dual-SUT DCR passes. |
+| logout.* (6 scenarios) | Rust `origin/main` still lacks the logout seed fields (`conformance.rs`), `id_token_hint` signature validation, `post_logout_redirect_uris` scoping, and logged-in-RP filtering (`oidc_logout.rs`). O4 = Option A keeps `examples/seed-logout.yaml` separate. Promote only after the Rust logout seed/handler fix lands plus live Rust + Python evidence. |
 | logout.id-token-hint-aud | Needs a signed-token fixture (runner signs or SUT provides a test key) for the foreign-audience `id_token_hint`. |
 
 ## Invariants

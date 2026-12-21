@@ -1,7 +1,4 @@
-/**
- * TDD RED tests for the OIDC logout receiver + front-channel capture helpers.
- * These tests must fail before src/logout-receiver.ts and the helpers exist.
- */
+// TDD RED tests for the OIDC logout receiver + helpers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
@@ -68,6 +65,68 @@ test('logout receiver ignores requests to other paths so idle-client posts canno
     await assert.rejects(receiver.waitForLogoutToken(100), /timed out/);
     assert.equal(await postForm(receiver.url, new URLSearchParams({ logout_token: 'session.token' }).toString()), 200);
     assert.equal((await receiver.waitForLogoutToken(1000)).logout_token, 'session.token');
+  } finally {
+    await receiver.close();
+  }
+});
+
+test('logout receiver records unexpected-request path, method and timestamp before 404', async () => {
+  const receiver = await startLogoutReceiver({ host: '127.0.0.1', port: 0, path: '/backchannel-logout' });
+  try {
+    const base = receiver.url.slice(0, receiver.url.indexOf('/backchannel-logout'));
+    assert.equal(await postForm(`${base}/backchannel-logout-idle`, 'logout_token=idle.token'), 404);
+    const unexpected = receiver.unexpectedRequests();
+    assert.equal(unexpected.length, 1);
+    assert.equal(unexpected[0]?.path, '/backchannel-logout-idle');
+    assert.equal(unexpected[0]?.method, 'POST');
+    assert.match(unexpected[0]?.received_at ?? '', /^\d{4}-\d{2}-\d{2}T/);
+    assert.ok(Number.isInteger(unexpected[0]?.seq), 'unexpected requests carry a monotonic seq');
+    assert.equal(receiver.unexpectedSince(0).length, 1);
+    await postForm(receiver.url, 'logout_token=session.token');
+    assert.equal(receiver.unexpectedRequests().length, 1);
+  } finally {
+    await receiver.close();
+  }
+});
+
+test('read-logout-token scopes the non-notification assertion to a markOnly baseline cursor', async () => {
+  const receiver = await startLogoutReceiver({ host: '127.0.0.1', port: 0, path: '/backchannel-logout' });
+  try {
+    const base = receiver.url.slice(0, receiver.url.indexOf('/backchannel-logout'));
+    await postForm(`${base}/backchannel-logout-idle`, 'logout_token=stale.token');
+    const marked = await readLogoutToken(ctx({ markOnly: true }, { logoutReceiver: receiver }));
+    const baseline = (marked.body as { cursor: number }).cursor;
+    await postForm(receiver.url, 'logout_token=a.b.c');
+    const clean = await readLogoutToken(ctx({ waitMs: 1000, assertNoRequestOnPath: '/backchannel-logout-idle', quietWindowMs: 50, baselineCursor: baseline }, { logoutReceiver: receiver }));
+    assert.equal(clean.status, 200);
+    assert.deepEqual(clean.body, { logout_token: 'a.b.c', unexpected_path_count: 0 });
+  } finally {
+    await receiver.close();
+  }
+});
+
+test('read-logout-token fails closed when an unexpected request lands within the window', async () => {
+  const receiver = await startLogoutReceiver({ host: '127.0.0.1', port: 0, path: '/backchannel-logout' });
+  try {
+    const base = receiver.url.slice(0, receiver.url.indexOf('/backchannel-logout'));
+    const marked = await readLogoutToken(ctx({ markOnly: true }, { logoutReceiver: receiver }));
+    const baseline = (marked.body as { cursor: number }).cursor;
+    await postForm(receiver.url, 'logout_token=a.b.c');
+    await postForm(`${base}/backchannel-logout-idle`, 'logout_token=idle.token');
+    await assert.rejects(readLogoutToken(ctx({ waitMs: 1000, assertNoRequestOnPath: '/backchannel-logout-idle', quietWindowMs: 50, baselineCursor: baseline }, { logoutReceiver: receiver })), /1 unexpected request\(s\) on \/backchannel-logout-idle/);
+  } finally {
+    await receiver.close();
+  }
+});
+
+test('read-logout-token fails closed on a malformed assertNoRequestOnPath, quietWindowMs or baselineCursor', async () => {
+  const receiver = await startLogoutReceiver({ host: '127.0.0.1', port: 0 });
+  try {
+    await postForm(receiver.url, 'logout_token=a.b.c');
+    const run = (withArgs: Record<string, unknown>) => readLogoutToken(ctx({ waitMs: 1000, ...withArgs }, { logoutReceiver: receiver }));
+    for (const bad of ['', 'no-slash', '//evil']) await assert.rejects(run({ assertNoRequestOnPath: bad, quietWindowMs: 50 }), /single-slash path/);
+    for (const bad of [-1, 10001, 1.5, 'x']) await assert.rejects(run({ assertNoRequestOnPath: '/backchannel-logout-idle', quietWindowMs: bad }), /quietWindowMs/);
+    for (const bad of [-1, 1.5, '', 'x']) await assert.rejects(run({ assertNoRequestOnPath: '/backchannel-logout-idle', baselineCursor: bad }), /baselineCursor/);
   } finally {
     await receiver.close();
   }

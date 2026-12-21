@@ -10,6 +10,7 @@ note: |
   is captured as text.body and parsed by the frontchannel-capture helper.
   Security-review addition (escaping of a registered URI containing quotes
   or angle brackets) needs a registration-time fixture and is residual work.
+  Logout is driven by `use: logout` with `session: reuse` (no raw GET).
 steps:
   - id: auth
     use: login-and-authorize
@@ -42,15 +43,17 @@ steps:
         code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
     expect:
       status: 200
-      json: { id_token: "x" }
+      json: { id_token: { "$nonempty": true } }
     capture:
       idt: body.id_token
   - id: logout
-    request:
-      method: GET
-      path: /oauth/logout
-      query:
-        id_token_hint: "{{idt}}"
+    use: logout
+    with:
+      session: reuse
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      id_token_hint: "{{idt}}"
     expect:
       status: 200
     capture:
