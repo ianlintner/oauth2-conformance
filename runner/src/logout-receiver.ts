@@ -18,12 +18,26 @@ export interface CapturedLogoutToken {
   received_at: string;
 }
 
+/**
+ * A request the receiver answered `404 not found` because it arrived on a
+ * path other than the configured back-channel URI. `backchannel-only-logged-in`
+ * evidence counts these: a logout token POSTed to an idle client's URI must be
+ * observable as an unexpected request, never silently dropped.
+ */
+export interface UnexpectedLogoutRequest {
+  path: string;
+  method: string;
+  received_at: string;
+}
+
 export interface LogoutReceiver {
   /** Full URI the SUT must POST to (origin + path). */
   url: string;
   waitForLogoutToken(timeoutMs?: number): Promise<CapturedLogoutToken>;
   /** All captures received so far, oldest first. */
   captured(): readonly CapturedLogoutToken[];
+  /** All requests answered 404 for hitting a non-configured path, oldest first. */
+  unexpectedRequests(): readonly UnexpectedLogoutRequest[];
   close(): Promise<void>;
 }
 
@@ -50,6 +64,7 @@ export async function startLogoutReceiver(options: { host?: string; port: number
   if (!path.startsWith('/') || path.startsWith('//')) throw new TypeError('logout receiver path must start with a single /');
 
   const captures: CapturedLogoutToken[] = [];
+  const unexpected: UnexpectedLogoutRequest[] = [];
   const waiters: Array<(token: CapturedLogoutToken) => void> = [];
 
   const server: Server = createServer(async (req: IncomingMessage, res) => {
@@ -58,6 +73,11 @@ export async function startLogoutReceiver(options: { host?: string; port: number
     // must not be mistaken for a session participant's logout token.
     const requestPath = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
     if (requestPath !== path) {
+      unexpected.push({
+        path: requestPath,
+        method: req.method ?? 'UNKNOWN',
+        received_at: new Date().toISOString(),
+      });
       res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
       return;
     }
@@ -134,6 +154,9 @@ export async function startLogoutReceiver(options: { host?: string; port: number
     },
     captured(): readonly CapturedLogoutToken[] {
       return captures;
+    },
+    unexpectedRequests(): readonly UnexpectedLogoutRequest[] {
+      return unexpected;
     },
     async close(): Promise<void> {
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -1,0 +1,69 @@
+id: oidc-basic.logout.backchannel-only-logged-in-clients
+title: Only registered clients with a session receive a back-channel logout token
+requirements: [BCL-2.6-only-registered-clients-notified]
+profile: oidc-basic
+status: draft
+note: |
+  Needs examples/seed-logout.yaml: both client-logout (/backchannel-logout)
+  and client-logout-idle (/backchannel-logout-idle) are registered, but only
+  client-logout logs in. The runner asserts the token arrives on
+  /backchannel-logout and that no unexpected request hits
+  /backchannel-logout-idle within a quiet window. Draft until the Rust port
+  filters logout notifications to logged-in clients (oidc_logout.rs reference
+  gap) so the idle-client path stays silent live.
+steps:
+  - id: auth
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      query:
+        response_type: code
+        client_id: client-logout
+        redirect_uri: https://client.example/callback
+        scope: openid
+        state: s-logout
+        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+        code_challenge_method: S256
+    expect:
+      status: 302
+    capture:
+      code: redirect.query.code
+  - id: token
+    request:
+      method: POST
+      path: /oauth/token
+      headers: { authorization: "Basic Y2xpZW50LWxvZ291dDp0ZXN0LW9ubHktbG9nb3V0LXNlY3JldA==" }
+      form:
+        grant_type: authorization_code
+        code: "{{code}}"
+        redirect_uri: https://client.example/callback
+        code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
+    expect:
+      status: 200
+      json: { id_token: { "$nonempty": true } }
+    capture:
+      idt: body.id_token
+  - id: logout
+    use: logout
+    with:
+      session: reuse
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      id_token_hint: "{{idt}}"
+    expect:
+      status: 200
+  - id: receive
+    use: read-logout-token
+    with:
+      waitMs: 5000
+      assertNoRequestOnPath: /backchannel-logout-idle
+      quietWindowMs: 500
+    expect:
+      status: 200
+      json:
+        logout_token: { "$nonempty": true }
+        unexpected_path_count: 0
