@@ -1,17 +1,12 @@
 /**
- * Regression tests for the logout scenarios.
- *
- * The six `use: logout` scenarios (four rewritten + two new) stay `draft`
- * until the Rust/Python reference ports accept the logout seed and validate
- * the id_token_hint / logged-in-RP filtering live. Each must pass against a
- * fully compliant session-aware fake SUT so the matchers, captures and session
- * cookie forwarding are correct; a later promotion must not hide a defect as a
- * port deviation. The runner and receiver are real; only the SUT HTTP responses
- * are faked with an injected fetch implementation.
+ * Regression tests for the logout scenarios. The six `use: logout` scenarios
+ * stay `draft` until the Rust/Python ports accept the logout seed live; each
+ * must still pass the session-aware fake SUT so matchers/captures are correct.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createHmac } from 'node:crypto';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { runScenarios, type ScenarioHelper } from '../src/runner.js';
@@ -23,9 +18,22 @@ import { startLogoutReceiver } from '../src/logout-receiver.js';
 
 const repository = path.resolve(import.meta.dirname, '../..');
 
+// Real HMAC-signed JWTs so the fake SUT can verify a JWS signature (and detect
+// a tampered hint) instead of keying on a payload field.
+const signingSecret = 'fake-sut-hs256-secret';
+const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const sign = (header: string, body: string) => createHmac('sha256', signingSecret).update(`${header}.${body}`).digest('base64url');
+
 function jwt(payload: Record<string, unknown>): string {
-  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${encode({ alg: 'HS256', typ: 'logout+jwt' })}.${encode(payload)}.signature`;
+  const header = b64url({ alg: 'HS256', typ: 'logout+jwt' });
+  const body = b64url(payload);
+  return `${header}.${body}.${sign(header, body)}`;
+}
+
+/** Verify a compact JWS against the fake SUT's HMAC key. */
+function verifyJws(token: string): boolean {
+  const [header = '', body = '', signature = ''] = token.split('.');
+  return header !== '' && body !== '' && signature !== '' && signature === sign(header, body);
 }
 
 const idToken = jwt({ iss: 'http://localhost:8080', sub: 'alice', aud: 'client-logout' });
@@ -50,65 +58,47 @@ function logoutHelpers(): Record<string, ScenarioHelper> {
   };
 }
 
-// Session-aware fake SUT: GET /oauth/authorize redirects unauthenticated
-// clients to /auth/login; POST /auth/login sets the OP session cookie; a
-// following GET /oauth/authorize with that cookie redirects to the callback
-// with a code. /oauth/logout honors the cached cookie via `session: reuse`.
-function sessionAwareFetch(receiver: Awaited<ReturnType<typeof startLogoutReceiver>>) {
+// Session-aware fake SUT. `verifyHintSignature: false` models a SUT that
+// ignores the JWS signature and accepts any `sub: alice` hint, so the
+// signature-validated scenario fails against it.
+function sessionAwareFetch(receiver: Awaited<ReturnType<typeof startLogoutReceiver>>, opts: { verifyHintSignature?: boolean } = {}) {
+  const verifyHintSignature = opts.verifyHintSignature !== false;
   let activeSession: string | null = null;
+  const hintRejected = (hint: string) => (verifyHintSignature ? !verifyJws(hint)
+    : (JSON.parse(Buffer.from(hint.split('.')[1] ?? '', 'base64url').toString('utf8')) as { sub?: unknown }).sub !== 'alice');
   return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     const cookie = new Headers(init?.headers).get('cookie');
     const authed = activeSession !== null && cookie === activeSession;
     if (url.pathname === '/.well-known/openid-configuration') {
-      return Response.json({
-        end_session_endpoint: 'http://localhost:8080/oauth/logout',
-        backchannel_logout_supported: true,
-        frontchannel_logout_supported: true,
-      });
+      return Response.json({ end_session_endpoint: 'http://localhost:8080/oauth/logout', backchannel_logout_supported: true, frontchannel_logout_supported: true });
     }
     if (url.pathname === '/auth/login' && init?.method === 'POST') {
       activeSession = 'op_session=alice';
       return new Response(null, { status: 302, headers: new Headers({ location: '/oauth/authorize', 'set-cookie': `${activeSession}; Path=/` }) });
     }
     if (url.pathname === '/oauth/authorize') {
-      if (!authed) {
-        return new Response(null, { status: 302, headers: { location: '/auth/login' } });
-      }
+      if (!authed) return new Response(null, { status: 302, headers: { location: '/auth/login' } });
       const state = url.searchParams.get('state') ?? '';
       return new Response(null, { status: 302, headers: { location: `https://client.example/callback?code=code-1&state=${state}` } });
     }
-    if (url.pathname === '/oauth/token') {
-      return Response.json({ access_token: 'at-1', id_token: idToken });
-    }
+    if (url.pathname === '/oauth/token') return Response.json({ access_token: 'at-1', id_token: idToken });
     if (url.pathname === '/oauth/logout') {
       const requested = url.searchParams.get('post_logout_redirect_uri');
-      // Model RP-Initiated Logout §2: a hint whose payload was tampered (the
-      // forge-jwt `claims` step sets sub: eve) must be rejected, not acted on.
       const hint = url.searchParams.get('id_token_hint');
-      if (hint !== null) {
-        const payload = JSON.parse(Buffer.from(hint.split('.')[1] ?? '', 'base64url').toString('utf8'));
-        if (payload.sub !== 'alice') {
-          return Response.json({ error: 'invalid_request' }, { status: 400 });
-        }
-      }
-      if (requested === 'https://client.example/logged-out/extra') {
-        return Response.json({ error: 'invalid_request' }, { status: 400 });
-      }
+      if (hint !== null && hintRejected(hint)) return Response.json({ error: 'invalid_request' }, { status: 400 });
+      if (requested === 'https://client.example/logged-out/extra') return Response.json({ error: 'invalid_request' }, { status: 400 });
       if (requested !== null) {
         const location = new URL(requested);
         location.searchParams.set('state', url.searchParams.get('state') ?? '');
         if (activeSession === cookie) activeSession = null;
         return new Response(null, { status: 302, headers: { location: location.toString() } });
       }
-      // Back-channel logout: POST the logout_token to the receiver, then render
-      // a front-channel iframe. No POST is sent to the idle client's URI.
+      // Back-channel logout: POST logout_token to the receiver, then an iframe.
       const target = new URL(receiver.url);
       await fetch(target, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ logout_token: logoutToken }).toString() });
       if (activeSession === cookie) activeSession = null;
-      return new Response('<iframe src="http://127.0.0.1:8099/frontchannel-logout?iss=op&amp;sid=sid-1"></iframe>', {
-        status: 200, headers: { 'content-type': 'text/html' },
-      });
+      return new Response('<iframe src="http://127.0.0.1:8099/frontchannel-logout?iss=op&amp;sid=sid-1"></iframe>', { status: 200, headers: { 'content-type': 'text/html' } });
     }
     if (url.hostname === '127.0.0.1') return fetch(input, init);
     return new Response('not found', { status: 404 });
@@ -147,13 +137,35 @@ test('each of the six `use: logout` scenarios can pass against a compliant sessi
   }
 });
 
-test('backchannel-only-logged-in-clients asserts the idle path stays silent and expects zero unexpected requests', async () => {
+test('id-token-hint-signature-validated fails against a SUT that ignores the signature but accepts sub: alice', async () => {
+  const receiver = await startLogoutReceiver({ host: '127.0.0.1', port: 0, path: '/backchannel-logout' });
+  try {
+    // Distinguishing negative: a signature-ignoring SUT redirects, so the
+    // non-redirect-pinning scenario must diff (it measures signature validation).
+    const scenario = await loadScenario('id-token-hint-signature-validated.yaml');
+    const report = await runScenarios([scenario], {
+      baseUrl: 'http://localhost:8080', implementation: 'fake', contract: '0.1.0',
+      fetchImpl: sessionAwareFetch(receiver, { verifyHintSignature: false }) as typeof fetch,
+      helpers: logoutHelpers(),
+      sut: {},
+    });
+    assert.ok((report.results[0]?.diffs.length ?? 0) > 0, 'signature-ignoring SUT must fail the scenario, got: ' + JSON.stringify(report.results[0]?.diffs));
+  } finally {
+    await receiver.close();
+  }
+});
+
+test('backchannel-only-logged-in-clients marks a baseline, asserts the idle path stays silent, and expects zero unexpected requests', async () => {
   const scenario = await loadScenario('backchannel-only-logged-in-clients.yaml');
-  const receive = scenario.steps.find((s) => (s as { use?: string }).use === 'read-logout-token');
-  assert.ok(receive, 'must have a read-logout-token step');
-  const withArgs = (receive as { with?: Record<string, unknown> }).with ?? {};
+  const steps = scenario.steps as Array<{ use?: string; with?: Record<string, unknown>; expect?: unknown }>;
+  const mark = steps.find((s) => s.use === 'read-logout-token' && s.with?.markOnly === true);
+  assert.ok(mark, 'must have a markOnly read-logout-token step to establish the scenario baseline');
+  const receive = steps.find((s) => s.use === 'read-logout-token' && s.with?.markOnly !== true);
+  assert.ok(receive, 'must have an asserting read-logout-token step');
+  const withArgs = receive!.with ?? {};
   assert.equal(withArgs.assertNoRequestOnPath, '/backchannel-logout-idle');
-  const expectText = JSON.stringify((receive as { expect?: unknown }).expect);
+  assert.equal(withArgs.baselineCursor, '{{baseline}}', 'the assertion must scope to the marked baseline cursor');
+  const expectText = JSON.stringify(receive!.expect);
   assert.match(expectText, /unexpected_path_count/);
   assert.match(expectText, /"unexpected_path_count":0/);
 });

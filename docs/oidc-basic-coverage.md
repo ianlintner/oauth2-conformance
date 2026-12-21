@@ -100,12 +100,24 @@ oidc-basic at 15/30 (50%) MUST / MUST-NOT with a stable scenario.
   `with.keep_session: true`. `session: none` sends no cookie.
 - **Logout receiver non-notification primitive**: `LogoutReceiver` records
   every request answered `404` for hitting a non-configured path as an
-  `UnexpectedLogoutRequest` (exposed via `unexpectedRequests()`).
+  `UnexpectedLogoutRequest` (exposed via `unexpectedRequests()`), each carrying
+  a monotonic `seq`. `mark()` returns the current event-stream cursor and
+  `unexpectedSince(cursor)` returns unexpected requests at or after it.
   `read-logout-token` accepts `with.assertNoRequestOnPath` (a single-slash
   path) plus `with.quietWindowMs` (integer 0..10000, default 500): after the
   expected token arrives it waits the quiet window, then fails closed if any
-  unexpected request hit that path, otherwise returns
-  `body.unexpected_path_count: 0`.
+  in-scope unexpected request hit that path, otherwise returns
+  `body.unexpected_path_count: 0`. The count is scoped, never receiver-wide: a
+  `with.markOnly: true` step returns `body.cursor` to capture as a baseline,
+  and a later step re-supplies it as `with.baselineCursor`, so traffic from
+  earlier scenarios cannot leak into (or be missed by) the assertion.
+- **id_token_hint signature validation (draft)**: the
+  `id-token-hint-signature-validated` scenario forges a hint by adding a claim
+  (keeping `sub` intact) so the JWS signature no longer matches; its assertion
+  is `statusNot: [301,302,303,307,308]` + `redirectNot`, so a conformant OP
+  that shows an error/HTML page (rather than a pinned `400`) is accepted, while
+  a SUT that ignores the signature but accepts `sub` is caught by the
+  distinguishing-negative unit test.
 - **JWT capture improvements**: `captureValue` JSON-stringifies JWT array and
   object claims, enabling `aud` array capture and assertion.
 

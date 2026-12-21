@@ -16,6 +16,8 @@ export interface CapturedLogoutToken {
   logout_token: string;
   content_type: string;
   received_at: string;
+  /** Monotonic receiver-wide event sequence (shared with `UnexpectedLogoutRequest`). */
+  seq: number;
 }
 
 /**
@@ -28,7 +30,12 @@ export interface UnexpectedLogoutRequest {
   path: string;
   method: string;
   received_at: string;
+  /** Monotonic receiver-wide event sequence (shared with `CapturedLogoutToken`). */
+  seq: number;
 }
+
+/** An opaque cursor into the receiver event stream (see `mark` / `unexpectedSince`). */
+export type ReceiverCursor = number;
 
 export interface LogoutReceiver {
   /** Full URI the SUT must POST to (origin + path). */
@@ -38,6 +45,10 @@ export interface LogoutReceiver {
   captured(): readonly CapturedLogoutToken[];
   /** All requests answered 404 for hitting a non-configured path, oldest first. */
   unexpectedRequests(): readonly UnexpectedLogoutRequest[];
+  /** Current event-stream cursor (captures + unexpected so far). */
+  mark(): ReceiverCursor;
+  /** Unexpected requests with `seq >= cursor`, oldest first. */
+  unexpectedSince(cursor: ReceiverCursor): readonly UnexpectedLogoutRequest[];
   close(): Promise<void>;
 }
 
@@ -66,6 +77,8 @@ export async function startLogoutReceiver(options: { host?: string; port: number
   const captures: CapturedLogoutToken[] = [];
   const unexpected: UnexpectedLogoutRequest[] = [];
   const waiters: Array<(token: CapturedLogoutToken) => void> = [];
+  // Monotonic sequence across captures + unexpected requests (see `mark`).
+  let eventSeq = 0;
 
   const server: Server = createServer(async (req: IncomingMessage, res) => {
     // Only the exact configured back-channel URI is evidence. A token POSTed
@@ -77,6 +90,7 @@ export async function startLogoutReceiver(options: { host?: string; port: number
         path: requestPath,
         method: req.method ?? 'UNKNOWN',
         received_at: new Date().toISOString(),
+        seq: eventSeq++,
       });
       res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
       return;
@@ -106,11 +120,11 @@ export async function startLogoutReceiver(options: { host?: string; port: number
         return;
       }
       const captured: CapturedLogoutToken = {
-        // URLSearchParams already performed form decoding; a JWT must be
-        // captured verbatim, without interpreting HTML entities.
+        // URLSearchParams already form-decoded; keep the JWT verbatim.
         logout_token: logoutToken,
         content_type: contentType,
         received_at: new Date().toISOString(),
+        seq: eventSeq++,
       };
       captures.push(captured);
       res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
@@ -145,18 +159,16 @@ export async function startLogoutReceiver(options: { host?: string; port: number
           if (index >= 0) waiters.splice(index, 1);
           reject(new Error(`logout receiver timed out after ${timeoutMs} ms waiting for a logout_token POST`));
         }, timeoutMs);
-        function onToken(token: CapturedLogoutToken): void {
-          clearTimeout(timer);
-          resolve(token);
-        }
+        const onToken = (token: CapturedLogoutToken): void => { clearTimeout(timer); resolve(token); };
         waiters.push(onToken);
       });
     },
-    captured(): readonly CapturedLogoutToken[] {
-      return captures;
-    },
-    unexpectedRequests(): readonly UnexpectedLogoutRequest[] {
-      return unexpected;
+    captured: () => captures,
+    unexpectedRequests: () => unexpected,
+    mark: () => eventSeq,
+    unexpectedSince: (cursor: ReceiverCursor): readonly UnexpectedLogoutRequest[] => {
+      if (!Number.isInteger(cursor)) throw new TypeError('logout receiver unexpectedSince cursor must be an integer');
+      return unexpected.filter((request) => request.seq >= cursor);
     },
     async close(): Promise<void> {
       await new Promise<void>((resolve) => server.close(() => resolve()));

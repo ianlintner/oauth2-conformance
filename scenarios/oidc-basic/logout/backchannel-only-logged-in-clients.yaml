@@ -8,7 +8,9 @@ note: |
   and client-logout-idle (/backchannel-logout-idle) are registered, but only
   client-logout logs in. The runner asserts the token arrives on
   /backchannel-logout and that no unexpected request hits
-  /backchannel-logout-idle within a quiet window. Draft until the Rust port
+  /backchannel-logout-idle within the scenario's window (a `markOnly` baseline
+  is recorded before the logout step, then re-supplied as `baselineCursor`, so
+  earlier scenarios' traffic cannot leak in). Draft until the Rust port
   filters logout notifications to logged-in clients (oidc_logout.rs reference
   gap) so the idle-client path stays silent live.
 steps:
@@ -46,6 +48,11 @@ steps:
       json: { id_token: { "$nonempty": true } }
     capture:
       idt: body.id_token
+  - id: mark
+    use: read-logout-token
+    with: { markOnly: true }
+    capture:
+      baseline: body.cursor
   - id: logout
     use: logout
     with:
@@ -62,6 +69,7 @@ steps:
       waitMs: 5000
       assertNoRequestOnPath: /backchannel-logout-idle
       quietWindowMs: 500
+      baselineCursor: "{{baseline}}"
     expect:
       status: 200
       json:

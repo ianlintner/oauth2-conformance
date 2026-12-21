@@ -4,12 +4,16 @@ requirements: [RPINIT-2-id-token-hint-signature-validated]
 profile: oidc-basic
 status: draft
 note: |
-  Needs examples/seed-logout.yaml. Forges an id_token_hint whose payload is
-  tampered (via forge-jwt `claims`) while keeping the original signature
-  bytes, so the JWS no longer validates against the OP's signing key. The OP
-  must not redirect to the post_logout_redirect_uri on such a hint. Draft
-  until the Rust port validates the id_token_hint signature before acting on
-  request values (reference gap in oidc_logout.rs).
+  Needs examples/seed-logout.yaml. Forges an id_token_hint whose JWS signature
+  no longer validates against the OP's signing key: the payload gains an extra
+  claim (via forge-jwt `claims`) that keeps `sub: alice` intact while the
+  original signature bytes are retained, so the header and payload no longer
+  match the third segment. Only a SUT that validates the signature can reject
+  it; a SUT that checks `sub` alone would accept it. The OP must not redirect
+  to the post_logout_redirect_uri on such a hint (an error page or any other
+  non-redirect response is conformant). Draft until the Rust port validates the
+  id_token_hint signature before acting on request values (reference gap in
+  oidc_logout.rs).
 steps:
   - id: auth
     use: login-and-authorize
@@ -50,7 +54,9 @@ steps:
     with:
       token: "{{idt}}"
       mode: claims
-      claims: { sub: "eve" }
+      # Extra claim keeps `sub: alice` intact, so rejection must come from
+      # signature validation rather than an altered `sub`.
+      claims: { tampered: true }
     expect:
       status: 200
       json: { jwt: { "$nonempty": true } }
@@ -67,6 +73,7 @@ steps:
       post_logout_redirect_uri: https://client.example/logged-out
       state: s-bad-sig
     expect:
-      status: 400
+      # Non-redirection (error page / HTML is conformant), not a pinned status.
+      statusNot: [301, 302, 303, 307, 308]
       redirectNot:
         location: https://client.example/logged-out
