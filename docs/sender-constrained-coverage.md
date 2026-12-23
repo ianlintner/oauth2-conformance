@@ -1,6 +1,6 @@
 # sender-constrained coverage (contract v0.5 2/3)
 
-35 scenarios, 35 invariants (INV-SC-*). Stable: 21. Draft: 16 (see the dated sections below for the promotion gates). Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario. MUST-only coverage for the `sender-constrained` profile is 15/22 (68.2%) after C-V1-PROMOTE-A/7, up from 12/22 (54.5%); the 90% target in the card is NOT reached (see blockers below). Only scenarios that pass live on both Rust and a second port are stable.
+37 scenarios (20 stable, 17 draft) cover 37 distinct requirements. The separate [invariant catalogue](../invariants/sender-constrained.yaml) defines 35 named invariants. After C-V1-PROMOTE-A/7, stable MUST-only coverage is **14/22 (63.6%)**, up from 12/22 (54.5%), below the 90% target.
 
 Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few untouched scenarios; every C-V1-PROMOTE-A/2 rewrite captures its proofs with `use: dpop-proof` instead.
 
@@ -13,6 +13,7 @@ Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few u
 | sender-constrained.dpop.ath-matches-token | RFC9449-7.1-ath-matches-token |
 | sender-constrained.dpop.ath-mismatch | RFC9449-7.1-ath-mismatch-rejected |
 | sender-constrained.dpop.ath-required | RFC9449-7.1-ath-required |
+| sender-constrained.dpop.authorize-dpop-jkt | RFC9449-10-dpop-jkt-binding |
 | sender-constrained.dpop.cnf-jkt-binding | RFC9449-6.1-cnf-jkt-binding |
 | sender-constrained.dpop.discovery-alg-values | RFC9449-5.1-as-discovery-alg-values |
 | sender-constrained.dpop.forged-nonce | RFC9449-8-forged-nonce-use-dpop-nonce |
@@ -39,12 +40,13 @@ Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few u
 | sender-constrained.dpop.wrong-key | RFC9449-7.2-wrong-key-rejected |
 | sender-constrained.mtls.cnf-x5t | RFC8705-3.1-cnf-x5t-binding |
 | sender-constrained.mtls.discovery-cert-bound | RFC8705-3.3-discovery-cert-bound-tokens |
+| sender-constrained.mtls.endpoint-aliases-metadata | RFC8705-5-mtls-endpoint-aliases |
 | sender-constrained.mtls.resource-cert-must-match | RFC8705-3-resource-cert-must-match |
 | sender-constrained.mtls.tls-client-auth-dn | RFC8705-2.1-tls-client-auth-subject-dn |
 
 ## Scenario semantics (remediation of review findings on PR #17)
 
-At the time of this remediation all 35 were draft (historical; see the later sections for the current 12 stable / 23 draft). Semantic guards live in `runner/test/sender-constrained-semantics.test.ts`.
+At the time of this remediation all 35 original scenarios were draft. The sections below record historical results; see Slice 7 for the current gate. Semantic guards live in `runner/test/sender-constrained-semantics.test.ts`.
 
 - DPoP resource scenarios (ath-matches-token, ath-mismatch, ath-required, wrong-key, token-sender-constrained) obtain a user-bound token with the `openid` scope (login-and-authorize, then authorization_code with a DPoP proof) because `/oauth/userinfo` rejects client_credentials tokens regardless of sender constraint. ath-mismatch, ath-required and wrong-key run a positive control (correctly bound request returns 200) before the mutated request returns 401, so the rejection can only come from the sender constraint.
 - token-sender-constrained now also shows a DPoP-bound token is rejected as a plain Bearer, not just issued.
@@ -173,21 +175,31 @@ Coverage (honest): `--profile sender-constrained --must-only` is **12/22 (54.5%)
 
 ## C-V1-PROMOTE-A/7 slice (2026-12-22): sender-constrained catch-up
 
-Fresh dual-SUT gate on current `origin/main`: Rust `ianlintner/rust-oauth2-server@d63ffc64d50947c6db1eb40d4425ec67d7419f8f` (`cargo build --locked`), Python `ianlintner/python-oauth2-server@a794e7e179930075ae02d38cebadcb5e81293507` (`uv sync --locked`). Both were started in conformance mode with this repo's `examples/seed.yaml` (`OAUTH2_CONFORMANCE_SEED`) and generated mTLS fixtures (`/usr/bin/python3 examples/mtls/generate.py --out <scratch>/mtls-fixtures --seed examples/seed.yaml --base-url https://127.0.0.1:8443`); Rust also got `OAUTH2_CONFORMANCE_MTLS_*`, `OAUTH2_SERVER_PUBLIC_BASE_URL=http://localhost:8080`, `OAUTH2_DATABASE_URL=sqlite::memory:`, and Python got `OAUTH2_PUBLIC_URL`, `OAUTH2_MTLS_ENDPOINT_BASE_URL`, `OAUTH2_SERVER_TRUST_PROXY_HEADERS=true`. Runner (from `runner/`, contract pinned at `2b8795d93f13ec9ffd29c2d4954811a6ef3bbc01`):
+**2026-12-23 rerun, 06:06 UTC (Skavenblight).** Base `f90fa9c251694ea34619ae192052adf03924ce41` → [PR #92](https://github.com/ianlintner/oauth2-conformance/pull/92) scenario commit `8d64c7bbd92a93410ed5ff481140569521f42d1a` (reviewed predecessor `509dde673bd96b3b031d3948bc1c6ae7e7b0790d`). Each archive supplied its own runner and `--contract` SHA; `runner/src` tree `3cdaf996036f21e4e370843fe52d4124dea4812c` was identical. Rust `ianlintner/rust-oauth2-server@d63ffc64d50947c6db1eb40d4425ec67d7419f8f`; Python `ianlintner/python-oauth2-server@a794e7e179930075ae02d38cebadcb5e81293507`.
 
-`pnpm conformance run --base-url http://localhost:8080 --scenarios ../scenarios --requirements ../requirements --profile sender-constrained --implementation <rust|python> --contract 2b8795d93f13ec9ffd29c2d4954811a6ef3bbc01 --sut-config <scratch>/mtls-fixtures/sut-config.yaml --report <scratch>/<port>.json`
+All four reports contain the same 37 IDs. Pass/fail/deferred: Rust **23/0/14 → 22/0/15**, Python **26/0/11 → 25/0/12**. Every base-stable ID passed on both revisions (18/18); head stable 20/20. The only outcome change was the corrected draft `cnf-jkt-binding`. MUST-only: **12/22 → 14/22**.
 
-Results: Rust `executed=37 passed=23 failed=0 deferred=14 verdict=pass`. Python on a fresh SUT with `stale-nonce.yaml` excluded from a scratch scenario copy (its `advance-clock` corrupts later proofs on a reused SUT): `executed=36 passed=26 failed=0 deferred=10 verdict=pass`. A Python run including stale-nonce on a fresh SUT showed 22 pass / 2 fail / 13 defer; the two FAILs (`token-type-dpop`, `use-dpop-nonce`) are the documented clock-ordering artifact, absent after the exclusion. Zero regression in previously stable scenarios.
-
-| scenario | Rust | Python | status |
+| Scenario (base → PR) | Rust | Python | PR status |
 |---|---|---|---|
-| dpop.htu-query-ignored | PASS | PASS | promoted to stable |
-| dpop.cnf-jkt-binding | PASS | PASS | promoted to stable |
-| dpop.nonce-retry | PASS | PASS | promoted to stable |
-| dpop.forged-nonce | deferred: `invalid_dpop_proof` / no DPoP-Nonce | deferred: `invalid_dpop_proof` / no DPoP-Nonce | draft (R-12) |
+| `dpop.htu-query-ignored` | pass → pass | pass → pass | stable |
+| `dpop.nonce-retry` | pass → pass | pass → pass | stable |
+| `dpop.cnf-jkt-binding` | pass → deferred | pass → deferred | draft: HTTP 200, `active: false`, no `cnf` |
+| `dpop.forged-nonce` | deferred → deferred | deferred → deferred | draft: HTTP 400 `invalid_dpop_proof`, no `DPoP-Nonce` |
+| `dpop.stale-nonce` | deferred → deferred | deferred → deferred | draft: clock control |
 
-Forged nonce: the malformed literal `forged-not-issued-by-as-0000` was replaced with the well-formed base64url value `AAECAwQFBgcICQoLDA0ODw` (16 raw bytes, 22 unpadded chars) that the AS did not issue. A direct probe with `dpop-nonce-mode required=true` on both ports returned `400 {"error":"invalid_dpop_proof","error_description":"DPoP nonce has incorrect length"}` with no `DPoP-Nonce` header, so `use_dpop_nonce` cannot be claimed; status stays draft and no assertion was weakened. Both ports' nonce issuers actually encode an 8-byte bucket + 16-byte HMAC tag (32 base64url chars), so a 16-byte value is rejected before tag verification; a 24-byte wrong-tag value is rejected by Python as `invalid_dpop_proof / DPoP nonce signature mismatch`. The port-side fix belongs to epic R-12.
+Both ports require a second proof to return `cnf.jkt`. [RFC 9449 §6.2](https://www.rfc-editor.org/rfc/rfc9449#section-6.2) specifies proof-free introspection, so the earlier pass cannot support promotion. The corrected check compares the active token's binding with the issuance thumbprint. Issuance-only checks pair `$nonempty` with a required scalar capture to reject arrays and objects. The unissued 16-byte base64url nonce fails both ports' length checks before tag verification. R-12 gaps also include Rust `/oauth/userinfo` DPoP support, introspection `token_type` and stale-nonce handling.
 
-Guards: `runner/test/dpop-cli-matrix.test.ts` now expects `stable` for `rfc9449.htu-query`, `rfc9449.cnf-jkt`, `rfc9449.nonce-retry` and keeps all others pinned to `draft`; `runner/test/sender-constrained-semantics.test.ts` independently pins the same stable list, so its `VALIDATED_STABLE` and non-promoted nonce list were updated minimally (delta is 5 lines). Both files are on the card's final allowlist.
+Reproduce with `skrun --no-fallback --no-sync-back`: for each contract archive `$c` (absolute path, SHA `$sha`), copy all scenarios in the profile and move only the clock advance to the end. Start a fresh server per run, wait for both `/health` endpoints and stop it before switching ports. `$rust` and `$python` are the SUT archive roots.
 
-MUST-only coverage after regeneration: **15/22 (68.2%)**, up from 12/22 (54.5%); the 90% target is not reached. Remaining blockers: Rust has no DPoP auth scheme at `/oauth/userinfo` (ath-required, ath-matches-token, ath-mismatch, wrong-key, token-sender-constrained positive controls); Rust and Python both report `token_type: Bearer` at introspection; `dpop.stale-nonce` needs a compatible `test-clock` (Rust answers 404 to `/conformance/clock`, Python does not return a fresh header after the advance); forged-nonce needs the R-12 port fix. Verification: `pnpm install --frozen-lockfile`, `pnpm check` (574/574 unit tests), `validate-schemas`, `validate`, `status --check` and `coverage --must-only` all exit 0; `docs/STATUS.md` regenerated via `pnpm conformance status --root ..`. CI ratchet was not changed.
+```bash
+(cd "$rust" && CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -q); (cd "$python" && uv sync --locked --quiet)
+cd "$c/runner" && pnpm install --frozen-lockfile
+cp -R ../scenarios/sender-constrained "$c/suite" && mv "$c/suite/dpop/stale-nonce.yaml" "$c/suite/zz-stale-nonce.yaml"
+f=$c/mtls; export OAUTH2_CONFORMANCE_SEED=$c/examples/seed.yaml OAUTH2_CONFORMANCE_MODE=1 OAUTH2_ENV=test OAUTH2_JWT_SECRET=$(openssl rand -hex 32)
+/usr/bin/python3 ../examples/mtls/generate.py --out "$f" --seed "$OAUTH2_CONFORMANCE_SEED" --base-url https://127.0.0.1:8443
+export OAUTH2_CONFORMANCE_MTLS_ADDR=127.0.0.1:8443 OAUTH2_CONFORMANCE_MTLS_BASE_URL=https://127.0.0.1:8443 OAUTH2_CONFORMANCE_MTLS_CERT=$f/server.pem OAUTH2_CONFORMANCE_MTLS_KEY=$f/server.key.pem
+# Run the selected server in a separate shell with the exports above:
+(cd "$rust" && OAUTH2_SERVER_HOST=127.0.0.1 OAUTH2_SERVER_PORT=8080 OAUTH2_SERVER_PUBLIC_BASE_URL=http://localhost:8080 OAUTH2_DATABASE_URL=sqlite::memory: target/debug/rust_oauth2_server)
+(cd "$python" && OAUTH2_PUBLIC_URL=http://localhost:8080 OAUTH2_MTLS_ENDPOINT_BASE_URL=https://127.0.0.1:8443 OAUTH2_SERVER_TRUST_PROXY_HEADERS=true .venv/bin/python -m oauth2_server)
+pnpm conformance run --base-url http://localhost:8080 --scenarios "$c/suite" --requirements ../requirements --profile sender-constrained --implementation "$port" --contract "$sha" --sut-config "$f/sut-config.yaml" --report "$c/$port.json"
+```
