@@ -45,9 +45,8 @@ const native = (id: string) => {
   return s;
 };
 
-// The floor must match docs/core-coverage.md. Bump both together when part 3/3
-// promotes draft scenarios to stable; never lower it to green a bad PR.
-const CORE_STABLE_FLOOR = 44;
+// Raise this floor, docs/core-coverage.md and runner.yml together on promotion.
+const CORE_STABLE_FLOOR = 46;
 
 test('core profile covers its documented stable floor and has no dangling/unknown references', () => {
   assert.equal(report.unknownProfiles.length, 0, `unknown scenario profiles: ${report.unknownProfiles.join(', ')}`);
@@ -243,7 +242,7 @@ test('mustOnly renderCoverage header differs; default header is unchanged', () =
 
 test('real contract --profile core --must-only matches the STATUS.md MUST denominator', async () => {
   const must = buildCoverage(requirements, scenarios, profiles, 'core', { mustOnly: true });
-  assert.deepEqual([must.coveredRequirements, must.totalRequirements, must.coveragePercent, must.dangling.length], [41, 45, 91.1, 0]);
+  assert.deepEqual([must.coveredRequirements, must.totalRequirements, must.coveragePercent, must.dangling.length], [43, 45, 95.6, 0]);
   // Citing real stable backers for each folded MUST prevents a doc-only claim.
   for (const [id, scenario] of [['RFC7636-4.1-code-challenge-required', 'core.pkce.missing-challenge'], ['RFC7636-4.3-verifier-mismatch', 'core.pkce.wrong-verifier'], ['RFC7636-4.6-s256-verify', 'core.token.code-exchange-succeeds']] as const) {
     assert.ok(must.requirements.find((e) => e.requirement === id)?.stable.includes(scenario), `${id} must be backed by stable ${scenario}`);
@@ -251,7 +250,7 @@ test('real contract --profile core --must-only matches the STATUS.md MUST denomi
   const result = await cli(['coverage', '--scenarios', path.join(repoRoot, 'scenarios'), '--requirements', path.join(repoRoot, 'requirements'), '--profiles', path.join(repoRoot, 'profiles'), '--profile', 'core', '--must-only', '--json']);
   assert.equal(result.code, 0, result.stdout + result.stderr);
   const json = JSON.parse(result.stdout);
-  assert.deepEqual([json.coveredRequirements, json.totalRequirements, json.coveragePercent, json.mustOnly], [41, 45, 91.1, true]);
+  assert.deepEqual([json.coveredRequirements, json.totalRequirements, json.coveragePercent, json.mustOnly], [43, 45, 95.6, true]);
 });
 
 async function writeSyntheticTree(dir: string, stableIds: string[]): Promise<void> {

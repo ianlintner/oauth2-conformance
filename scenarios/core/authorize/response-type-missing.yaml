@@ -2,12 +2,11 @@ id: core.authorize.response-type-missing
 title: Authorization request without response_type is rejected via the redirect URI
 requirements: [RFC6749-4.1.1-response-type-required]
 profile: core
-status: reference-deviation
+status: stable
 note: |
-  RFC 6749 section 4.1.2.1: with a valid client and redirect_uri the error is
-  returned as invalid_request on the redirect URI. Rust passes this scenario on
-  current main; the Python port answers unsupported_response_type instead, so
-  the scenario is not promoted to stable.
+  RFC 6749 sections 4.1.1 and 4.1.2.1: response_type is required. With a valid
+  client and redirect_uri, Rust d63ffc64 and Python a794e7e1 both returned a
+  302 redirect with invalid_request and the original state on 2026-12-23.
 steps:
   - id: authorize
     request:
