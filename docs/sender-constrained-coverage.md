@@ -1,6 +1,6 @@
 # sender-constrained coverage (contract v0.5 2/3)
 
-35 scenarios, 35 invariants (INV-SC-*). Stable: 15. Draft: 20 (after the C-V1-PROMOTE-A/2 live gate; see the dated section below). Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario. MUST-only coverage for the `sender-constrained` profile is 10/22 (45.5%), up from 9/22 (40.9%); the 17/22 target in the card is NOT reached (see blockers below). Only scenarios that pass live on both Rust and a second port are stable.
+37 scenarios (20 stable, 17 draft) cover 37 distinct requirements. The separate [invariant catalogue](../invariants/sender-constrained.yaml) defines 35 named invariants. After C-V1-PROMOTE-A/7, stable MUST-only coverage is **14/22 (63.6%)**, up from 12/22 (54.5%), below the 90% target.
 
 Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few untouched scenarios; every C-V1-PROMOTE-A/2 rewrite captures its proofs with `use: dpop-proof` instead.
 
@@ -13,6 +13,7 @@ Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few u
 | sender-constrained.dpop.ath-matches-token | RFC9449-7.1-ath-matches-token |
 | sender-constrained.dpop.ath-mismatch | RFC9449-7.1-ath-mismatch-rejected |
 | sender-constrained.dpop.ath-required | RFC9449-7.1-ath-required |
+| sender-constrained.dpop.authorize-dpop-jkt | RFC9449-10-dpop-jkt-binding |
 | sender-constrained.dpop.cnf-jkt-binding | RFC9449-6.1-cnf-jkt-binding |
 | sender-constrained.dpop.discovery-alg-values | RFC9449-5.1-as-discovery-alg-values |
 | sender-constrained.dpop.forged-nonce | RFC9449-8-forged-nonce-use-dpop-nonce |
@@ -39,12 +40,13 @@ Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few u
 | sender-constrained.dpop.wrong-key | RFC9449-7.2-wrong-key-rejected |
 | sender-constrained.mtls.cnf-x5t | RFC8705-3.1-cnf-x5t-binding |
 | sender-constrained.mtls.discovery-cert-bound | RFC8705-3.3-discovery-cert-bound-tokens |
+| sender-constrained.mtls.endpoint-aliases-metadata | RFC8705-5-mtls-endpoint-aliases |
 | sender-constrained.mtls.resource-cert-must-match | RFC8705-3-resource-cert-must-match |
 | sender-constrained.mtls.tls-client-auth-dn | RFC8705-2.1-tls-client-auth-subject-dn |
 
 ## Scenario semantics (remediation of review findings on PR #17)
 
-At the time of this remediation all 35 were draft (historical; see the later sections for the current 12 stable / 23 draft). Semantic guards live in `runner/test/sender-constrained-semantics.test.ts`.
+At the time of this remediation all 35 original scenarios were draft. The sections below record historical results; see Slice 7 for the current gate. Semantic guards live in `runner/test/sender-constrained-semantics.test.ts`.
 
 - DPoP resource scenarios (ath-matches-token, ath-mismatch, ath-required, wrong-key, token-sender-constrained) obtain a user-bound token with the `openid` scope (login-and-authorize, then authorization_code with a DPoP proof) because `/oauth/userinfo` rejects client_credentials tokens regardless of sender constraint. ath-mismatch, ath-required and wrong-key run a positive control (correctly bound request returns 200) before the mutated request returns 401, so the rejection can only come from the sender constraint.
 - token-sender-constrained now also shows a DPoP-bound token is rejected as a plain Bearer, not just issued.
@@ -170,3 +172,34 @@ Promotions deferred despite passing/failing live:
 - `mtls.endpoint-aliases-metadata` (new, `SHOULD`) is `stable` after the dual-SUT metadata check above.
 
 Coverage (honest): `--profile sender-constrained --must-only` is **12/22 (54.5%)** with stable scenarios only, up from 10/22 (45.5%), but the card's expected `21/22 (95.5%)` / `--min 90` exit 0 is NOT achieved. The 10 provisional MUSTs are the seven pre-existing port gaps (ath/introspection/wrong-key/htu-query/cnf-jkt) plus nonce-retry, forged-nonce and stale-nonce above. The coverage runner (`runner/src/coverage.ts`) counts only `stable` scenarios and has no draft-inclusive mode; no coverage/status logic was changed (outside the allowlist) and no level was weakened. Verification: `pnpm check` passes (typecheck + ESLint + all unit tests), `validate-schemas`, `validate`, `status --check` pass; `coverage --min 90` exits 1 at 54.5%; `docs/STATUS.md` regenerated with `pnpm conformance status --root ..`.
+
+## C-V1-PROMOTE-A/7 slice (2026-12-22): sender-constrained catch-up
+
+**2026-12-23 rerun, 06:06 UTC (Skavenblight).** Base `f90fa9c251694ea34619ae192052adf03924ce41` → [PR #92](https://github.com/ianlintner/oauth2-conformance/pull/92) scenario commit `8d64c7bbd92a93410ed5ff481140569521f42d1a` (reviewed predecessor `509dde673bd96b3b031d3948bc1c6ae7e7b0790d`). Each archive supplied its own runner and `--contract` SHA; `runner/src` tree `3cdaf996036f21e4e370843fe52d4124dea4812c` was identical. Rust `ianlintner/rust-oauth2-server@d63ffc64d50947c6db1eb40d4425ec67d7419f8f`; Python `ianlintner/python-oauth2-server@a794e7e179930075ae02d38cebadcb5e81293507`.
+
+All four reports contain the same 37 IDs. Pass/fail/deferred: Rust **23/0/14 → 22/0/15**, Python **26/0/11 → 25/0/12**. Every base-stable ID passed on both revisions (18/18); head stable 20/20. The only outcome change was the corrected draft `cnf-jkt-binding`. MUST-only: **12/22 → 14/22**.
+
+| Scenario (base → PR) | Rust | Python | PR status |
+|---|---|---|---|
+| `dpop.htu-query-ignored` | pass → pass | pass → pass | stable |
+| `dpop.nonce-retry` | pass → pass | pass → pass | stable |
+| `dpop.cnf-jkt-binding` | pass → deferred | pass → deferred | draft: HTTP 200, `active: false`, no `cnf` |
+| `dpop.forged-nonce` | deferred → deferred | deferred → deferred | draft: HTTP 400 `invalid_dpop_proof`, no `DPoP-Nonce` |
+| `dpop.stale-nonce` | deferred → deferred | deferred → deferred | draft: clock control |
+
+Both ports require a second proof to return `cnf.jkt`. [RFC 9449 §6.2](https://www.rfc-editor.org/rfc/rfc9449#section-6.2) specifies proof-free introspection, so the earlier pass cannot support promotion. The corrected check compares the active token's binding with the issuance thumbprint. Issuance-only checks pair `$nonempty` with a required scalar capture to reject arrays and objects. The unissued 16-byte base64url nonce fails both ports' length checks before tag verification. R-12 gaps also include Rust `/oauth/userinfo` DPoP support, introspection `token_type` and stale-nonce handling.
+
+Reproduce with `skrun --no-fallback --no-sync-back`: for each contract archive `$c` (absolute path, SHA `$sha`), copy all scenarios in the profile and move only the clock advance to the end. Start a fresh server per run, wait for both `/health` endpoints and stop it before switching ports. `$rust` and `$python` are the SUT archive roots.
+
+```bash
+(cd "$rust" && CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked -q); (cd "$python" && uv sync --locked --quiet)
+cd "$c/runner" && pnpm install --frozen-lockfile
+cp -R ../scenarios/sender-constrained "$c/suite" && mv "$c/suite/dpop/stale-nonce.yaml" "$c/suite/zz-stale-nonce.yaml"
+f=$c/mtls; export OAUTH2_CONFORMANCE_SEED=$c/examples/seed.yaml OAUTH2_CONFORMANCE_MODE=1 OAUTH2_ENV=test OAUTH2_JWT_SECRET=$(openssl rand -hex 32)
+/usr/bin/python3 ../examples/mtls/generate.py --out "$f" --seed "$OAUTH2_CONFORMANCE_SEED" --base-url https://127.0.0.1:8443
+export OAUTH2_CONFORMANCE_MTLS_ADDR=127.0.0.1:8443 OAUTH2_CONFORMANCE_MTLS_BASE_URL=https://127.0.0.1:8443 OAUTH2_CONFORMANCE_MTLS_CERT=$f/server.pem OAUTH2_CONFORMANCE_MTLS_KEY=$f/server.key.pem
+# Run the selected server in a separate shell with the exports above:
+(cd "$rust" && OAUTH2_SERVER_HOST=127.0.0.1 OAUTH2_SERVER_PORT=8080 OAUTH2_SERVER_PUBLIC_BASE_URL=http://localhost:8080 OAUTH2_DATABASE_URL=sqlite::memory: target/debug/rust_oauth2_server)
+(cd "$python" && OAUTH2_PUBLIC_URL=http://localhost:8080 OAUTH2_MTLS_ENDPOINT_BASE_URL=https://127.0.0.1:8443 OAUTH2_SERVER_TRUST_PROXY_HEADERS=true .venv/bin/python -m oauth2_server)
+pnpm conformance run --base-url http://localhost:8080 --scenarios "$c/suite" --requirements ../requirements --profile sender-constrained --implementation "$port" --contract "$sha" --sut-config "$f/sut-config.yaml" --report "$c/$port.json"
+```

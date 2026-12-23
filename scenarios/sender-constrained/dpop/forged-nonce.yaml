@@ -3,9 +3,9 @@ title: "A forged nonce is answered with use_dpop_nonce"
 requirements: ["RFC9449-8-forged-nonce-use-dpop-nonce"]
 profile: sender-constrained
 status: draft
-note: "Invariant INV-SC-FORGED-NONCE. Rewritten as an executable dpop-nonce-mode + dpop-proof scenario, but NOT promoted: live Rust and Python origin/main both reject the malformed nonce value as invalid_dpop_proof (Rust: DPoP nonce has incorrect length) without a DPoP-Nonce response header, so the required use_dpop_nonce assertion cannot be claimed honestly. Kept draft pending a forged value that is well-formed but not issued by the AS, or a port fix."
+note: "Invariant INV-SC-FORGED-NONCE. The forged value is now the well-formed base64url nonce AAECAwQFBgcICQoLDA0ODw (16 raw bytes, 22 unpadded chars) that the AS did not issue, replacing the malformed literal that both ports rejected as invalid_dpop_proof. Fresh C-V1-PROMOTE-A/7 live re-test on Rust d63ffc6 and Python a794e7e still answers 400 invalid_dpop_proof with no DPoP-Nonce header on both ports, so use_dpop_nonce cannot be claimed and status stays draft; the port-side fix belongs to epic R-12. No assertion was weakened."
 steps:
   - {"id": "nonce-required", "use": "dpop-nonce-mode", "with": {"required": true}, "expect": {"status": 200}}
-  - {"id": "proof-forged", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token", "nonce": "forged-not-issued-by-as-0000"}, "expect": {"status": 200}, "capture": {"proof_forged_nonce": "body.proof"}}
+  - {"id": "proof-forged", "use": "dpop-proof", "with": {"htm": "POST", "htu": "http://localhost:8080/oauth/token", "nonce": "AAECAwQFBgcICQoLDA0ODw"}, "expect": {"status": 200}, "capture": {"proof_forged_nonce": "body.proof"}}
   - {"id": "token", "request": {"method": "POST", "path": "/oauth/token", "headers": {"authorization": "Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=", "dpop": "{{proof_forged_nonce}}"}, "form": {"grant_type": "client_credentials"}}, "expect": {"status": 400, "json": {"error": "use_dpop_nonce", "access_token": {"$absent": true}}, "headers": {"dpop-nonce": {"$nonempty": true}}}, "capture": {"nonce": "header.dpop-nonce"}}
   - {"id": "nonce-off", "use": "dpop-nonce-mode", "with": {"required": false}, "expect": {"status": 200}}
