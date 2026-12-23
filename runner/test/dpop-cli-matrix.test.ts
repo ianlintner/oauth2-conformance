@@ -15,6 +15,8 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadScenarios } from '../src/loader.js';
+import { runScenarios } from '../src/runner.js';
 
 const runnerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(runnerDir, '..');
@@ -209,6 +211,22 @@ test('matrix IDs map to real requirement IDs and existing draft scenarios (read-
     const promoted = new Set(['rfc9449.positive', 'rfc9449.htu-query', 'rfc9449.cnf-jkt', 'rfc9449.nonce-retry']);
     const expected = promoted.has(id) ? 'stable' : 'draft';
     assert.match(scenarioText, new RegExp(`^status: ${expected}$`, 'm'), `${draft}: expected ${expected}`);
+  }
+});
+
+test('issuance-only DPoP steps require a nonempty string access_token', async () => {
+  const scenarios = await loadScenarios(path.join(repoRoot, 'scenarios', 'sender-constrained', 'dpop'));
+  for (const [name, id] of [['htu-query-ignored', 'token'], ['htu-query-ignored', 'query-token'], ['nonce-retry', 'retry']]) {
+    const scenario = scenarios.find((s) => s.id === `sender-constrained.dpop.${name}`);
+    const step = scenario?.steps.find((st) => st.id === id);
+    assert.ok(scenario && step?.request);
+    // Isolate the real expectation and captures from proof generation and nonce setup.
+    const probe = { ...scenario, steps: [{ ...step, request: { ...step.request, headers: {} } }] };
+    for (const access_token of [TOKEN, '', {}, { a: 1 }, ['x'], true, 123, null, undefined]) {
+      const fetchImpl = async () => Response.json({ token_type: 'DPoP', access_token });
+      const report = await runScenarios([probe], { baseUrl: 'http://sut.invalid', implementation: 'probe', contract: 'test', fetchImpl });
+      assert.equal(report.results[0]?.outcome, access_token === TOKEN ? 'pass' : 'fail', `${name}.${id}: ${JSON.stringify(access_token)}`);
+    }
   }
 });
 

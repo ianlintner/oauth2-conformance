@@ -3,9 +3,8 @@ title: "The issued token is bound to the proof key via cnf.jkt"
 requirements: ["RFC9449-6.1-cnf-jkt-binding"]
 profile: sender-constrained
 status: stable
-note: "Invariant INV-SC-CNF-JKT-BINDING. The dpop-proof helper captures the RFC 7638 thumbprint of the same public key it signs with; the introspection request carries a fresh proof for the same key and token, and the response must assert cnf.jkt equals that captured thumbprint, not merely that a token was issued. Rewritten with a live dpop-proof helper for C-V1-PROMOTE-A/2. C-V1-PROMOTE-A/7: passes live on fresh Rust origin/main d63ffc6 and Python origin/main a794e7e (introspection cnf.jkt equals the captured thumbprint on both); runner/test/dpop-cli-matrix.test.ts now expects status stable for rfc9449.cnf-jkt; promoted."
+note: "Invariant INV-SC-CNF-JKT-BINDING. Capture the issuance key's RFC 7638 thumbprint. Introspect the issued token with caller authentication only (RFC 9449 §6.2), so the server must report the token's binding without seeing the proof key again."
 steps:
   - {"id":"proof","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/token"},"expect":{"status":200},"capture":{"proof_token_ok":"body.proof","expected_jkt":"body.jkt"}}
   - {"id":"token","request":{"method":"POST","path":"/oauth/token","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_token_ok}}"},"form":{"grant_type":"client_credentials"}},"expect":{"status":200,"json":{"access_token":{"$nonempty":true},"token_type":"DPoP"}},"capture":{"at":"body.access_token"}}
-  - {"id":"proof-introspect","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/introspect","key":"default","ath_token":"{{at}}"},"expect":{"status":200},"capture":{"proof_intro":"body.proof"}}
-  - {"id":"introspect","request":{"method":"POST","path":"/oauth/introspect","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_intro}}"},"form":{"token":"{{at}}"}},"expect":{"status":200,"json":{"active":true,"cnf":{"jkt":"{{expected_jkt}}"}}}}
+  - {"id":"introspect","request":{"method":"POST","path":"/oauth/introspect","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ="},"form":{"token":"{{at}}"}},"expect":{"status":200,"json":{"active":true,"cnf":{"jkt":"{{expected_jkt}}"}}}}

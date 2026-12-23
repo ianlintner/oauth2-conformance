@@ -212,8 +212,10 @@ test('cnf-jkt-binding compares introspection cnf.jkt with the thumbprint capture
   assert.equal(proof?.capture?.expected_jkt, 'body.jkt', 'must capture the JWK thumbprint, not only the proof');
   const introspect = s.steps.find((st) => st.id === 'introspect');
   assert.equal(introspect?.request?.path, '/oauth/introspect');
-  assert.ok(JSON.stringify(introspect?.expect?.json).includes('"jkt":"{{expected_jkt}}"'), 'must assert equality with the captured thumbprint');
-  assert.ok(s.steps.some((st) => st.use === 'dpop-proof' && JSON.stringify(st.with).includes('/oauth/introspect')), 'DPoP-bound introspection needs its own proof');
+  assert.deepEqual(introspect?.request?.form, { token: '{{at}}' });
+  assert.deepEqual(Object.keys(introspect?.request?.headers ?? {}), ['authorization'], 'RFC 9449 §6.2: caller authentication only, no DPoP proof');
+  assert.match(introspect?.request?.headers?.authorization ?? '', /^Basic \S+$/);
+  assert.deepEqual(introspect?.expect?.json, { active: true, cnf: { jkt: '{{expected_jkt}}' } });
 });
 
 test('replay variants use restart and per-instance controls', () => {
