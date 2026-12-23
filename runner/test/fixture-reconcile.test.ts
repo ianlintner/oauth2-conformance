@@ -29,7 +29,7 @@ function basicCredentials(header: string | undefined): string {
 
 test('dual-auth-rejected uses a client permitted the grant, so the single-method rule is what is tested', () => {
   const s = scenario('core.token.dual-auth-rejected');
-  assert.equal(s.status, 'reference-deviation');
+  assert.equal(s.status, 'stable');
   const step = s.steps[0];
   assert.ok(step?.request);
   // client-a is not allowed client_credentials; the SUT answers unauthorized_client
@@ -79,16 +79,14 @@ test('RFC 8252 exact-match requirements cite section 8.4, where the server MUST 
   }
 });
 
-test('docs/core-coverage.md records the measured live run and every reference deviation', async () => {
+test('core has no reference deviations and documents both live runs', async () => {
+  const deviations = scenarios.filter((s) => s.profile === 'core' && s.status === 'reference-deviation');
+  assert.deepEqual(deviations.map((s) => s.id), []);
+  assert.equal(scenario('core.authorize.response-type-missing').status, 'stable');
   const doc = await readFile(path.join(repoRoot, 'docs', 'core-coverage.md'), 'utf8');
-  const match = /executed=43 passed=(\d+) failed=(\d+) deferred=(\d+)/.exec(doc);
-  assert.ok(match, 'the measured live run line must be present');
-  assert.equal(Number(match[2]), 0, 'a recorded core run has no failures; deviations are deferred, not failing');
-  const list = /Reference-deviation scenarios[^\n]*\n\n((?:- core\.[^\n]+\n)+)/.exec(doc);
-  assert.ok(list, 'a bulleted list of reference-deviation scenario ids must follow');
-  const ids = [...(list[1] ?? '').matchAll(/- (core\.[\w.-]+)/g)].map((m) => m[1] as string);
-  for (const id of ids) assert.equal(scenario(id).status, 'reference-deviation', `${id} must be reference-deviation`);
-  assert.equal(Number(match[3]), 2, 'deferred = two drafts (require-state, error-no-store) on Rust, where no reference deviation remains');
+  assert.match(doc, /^No core reference deviations remain\./m);
+  assert.match(doc, /^- Rust `[^`]+`: executed=44 passed=42 failed=0 deferred=2$/m);
+  assert.match(doc, /^- Python `[^`]+`: executed=44 passed=43 failed=0 deferred=1$/m);
   assert.match(doc, /OAUTH2_PUBLIC_URL/, 'the SUT launch setting the fixtures assume must be documented');
   assert.match(doc, /rate limit/i, 'the SUT login rate limit that makes repeated runs flake must be documented');
 });

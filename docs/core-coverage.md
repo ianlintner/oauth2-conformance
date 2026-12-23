@@ -1,23 +1,22 @@
 # Core profile coverage register
 
-This file records, per core-profile requirement, whether it has a stable
-scenario, a draft scenario awaiting a runner/SUT feature, a reference-deviation
-scenario, or a documented non-coverage reason. Regenerate the coverage table
-with:
+Stable scenarios cover **43/45 = 95.6%** of core MUST / MUST NOT requirements
+and **46/55 = 83.6%** overall. The only remaining MUST gaps are
+`RFC9700-4.7-require-state-rejects-missing` and
+`RFC9700-4.7-require-state-accepts-present`. Both await owner decision O2 on
+per-client state enforcement in the seed. Regenerate the coverage table with:
 
     cd runner && pnpm conformance coverage --scenarios ../scenarios \
-      --requirements ../requirements --profiles ../profiles --profile core --min 0
+      --requirements ../requirements --profiles ../profiles --profile core --min 83.6
+
+CI gates all levels at `--min 83.6` (`CORE_STABLE_FLOOR = 46`). The coverage
+gate test removes a stable fixture to verify that CI would fail. To see just
+the MUST / MUST NOT results, replace `--min 83.6` with `--must-only`.
 
 Scenario statuses used by the core profile:
 
 - `stable`: fixture complete and passing against the pinned Rust reference and
   against the Python port in conformance mode. Counts toward the coverage gate.
-- `reference-deviation`: fixture complete and correct against the profile's
-  conformance stance, but a claimed implementation fails it. The RFC wins over
-  the implementation, so the scenario is kept, the runner defers it (not a
-  failure, not stable coverage) and the justification is recorded below. It
-  becomes `stable` when every claimed port passes it; the two remaining
-  core cases are held back by the Python port, not by Rust.
 - `draft`: needs a runner/SUT-interface feature or a contract decision.
 
 ## PKCE profile folded into core
@@ -67,18 +66,18 @@ the stable set and are absent from the CI ratchet.
 | core.authorize.require-state | RFC9700-4.7-require-state-* | Per-client `require_state` flag is not modelled in the seed schema (SUT interface change; owner-gated because all four ports must implement it; see "SUT interface changes" below). |
 | core.token.error-no-store | RFC6749-5.1-no-store | Contract decision, see the attribution section below. Demoted from stable: RFC 6749 5.1 states no-store for successful token responses only, so asserting it on errors is not an RFC MUST. |
 
-## Reference deviations (held back by current SUTs)
+## Reference deviations
 
-Two scenarios remain `status: reference-deviation`. Both pass against current
-rust-oauth2-server main; both fail against the Python port in conformance mode,
-which is what keeps them out of the stable set. Six scenarios that carried this
-status because of the Rust reference were promoted to `stable`: Rust main now
-passes them and their expectations are RFC-correct.
+No core reference deviations remain. After [Python PR #158](https://github.com/ianlintner/python-oauth2-server/pull/158),
+the last two scenarios passed on both ports on 2026-12-23. Both moved from
+`reference-deviation` to `stable` without changing the requests or assertions.
 
-| Scenario | RFC basis | Python behavior |
+| Scenario | RFC 6749 sections | Observed on Rust and Python |
 |---|---|---|
-| core.authorize.response-type-missing | RFC 6749 4.1.2.1 (error returned by redirect once client_id and redirect_uri validate) | answers `unsupported_response_type` on the redirect instead of `invalid_request`. |
-| core.token.dual-auth-rejected | RFC 6749 2.3 (clients MUST NOT use more than one authentication method), 5.2 invalid_request | returns 200 when credentials arrive in both the Basic header and the body. |
+| `core.authorize.response-type-missing` | 4.1.1, 4.1.2.1 | Valid client and redirect URI, missing `response_type`: 302 redirect with `error=invalid_request` and the original `state`. |
+| `core.token.dual-auth-rejected` | 2.3, 5.2 | Basic and form credentials for `client-cc`: HTTP 400 with JSON `error: invalid_request`. |
+
+## PKCE policy and attribution
 
 `core.pkce.plain-method-rejected` is a deliberate local-policy scenario, not an
 RFC MUST: rejecting `plain` altogether is the profile's S256-only stance
@@ -147,27 +146,22 @@ SUT interface changes (owner-gated; not implemented here):
 - No scheme/enforcement toggle exists for HTTP-to-HTTPS upgrade or
   X-Forwarded-Proto behavior; those requirements stay documented non-coverage.
 
-## Validation against the Rust reference
+## Live core validation — 2026-12-23
 
-Measured on a freshly started seeded Rust SUT (PR 424), conformance mode, with
-the public URL set to `http://localhost:8080` (`OAUTH2_PUBLIC_URL` and
-`OAUTH2_SERVER_PUBLIC_BASE_URL` both set) so its issuer equals the seed's
-`issuer`; full `conformance run --profile core`:
-executed=43 passed=41 failed=0 deferred=2 (the two drafts) against
-rust-oauth2-server main 1f31593. The earlier PR 424 baseline was passed=33
-deferred=10 (8 reference-deviation, 2 draft); all eight Rust-held deviations
-now pass.
-Measure against a fresh SUT per run: a long-lived instance degrades across
-repeated runs (SQLite in-memory pool "no such table", login rate limit).
+Each full `pnpm conformance run --profile core` on Skavenblight used a fresh
+conformance-mode process seeded with the unmodified `examples/seed.yaml`.
+Set `OAUTH2_PUBLIC_URL` and `OAUTH2_SERVER_PUBLIC_BASE_URL` to the seed issuer
+`http://localhost:8080`. Restart between runs to avoid the login rate limit.
 
-Python port (python-oauth2-server main 7ee94ed, conformance mode):
-raw outcomes (all eight scenarios treated as stable) executed=43 passed=40
-failed=2 deferred=1. Of the eight, six pass; the two failures are
-`core.authorize.response-type-missing` and `core.token.dual-auth-rejected`,
-which therefore stay `reference-deviation`. The runner converts failures of
-non-stable scenarios to `deferred` (`runner/src/runner.ts`), so the final-status
-run with this PR's statuses reports executed=43 passed=40 failed=0 deferred=3
-(the two retained reference-deviations plus one draft).
+- Rust `d63ffc64d50947c6db1eb40d4425ec67d7419f8f`: executed=44 passed=42 failed=0 deferred=2
+- Python `a794e7e179930075ae02d38cebadcb5e81293507`: executed=44 passed=43 failed=0 deferred=1
+
+Both ports passed all 40 scenarios stable at `10fb828` and the two promotions.
+Both deferred the draft `core.authorize.require-state`. Rust also deferred
+`core.token.error-no-store`; Python passed it, but that draft does not count
+toward stable coverage. The live runs are separate from the CI coverage gate.
+
+### Issuer encoding
 
 RFC9207-2.1-iss-form-urlencoded is covered by `core.authorize.iss-form-urlencoded`,
 which uses the runner's `expect.redirect.formEncodedQuery` raw-Location
@@ -176,28 +170,6 @@ core.authorize.code-issued): the raw `iss` value must be a valid
 application/x-www-form-urlencoded serialization (single occurrence, reserved
 characters percent-encoded) that decodes to the seed issuer. Equivalent
 encodings such as lowercase hex pass; it is not a byte-for-byte match.
-Measured on fresh SUTs at origin/main, conformance mode, issuer
-`http://localhost:8080`, full `run --profile core` (44 scenarios, seed
-without client `jwks`, see below): rust-oauth2-server 4bc51f3 executed=44
-passed=42 failed=0 deferred=2; python-oauth2-server 3a3a59b executed=44
-passed=41 failed=0 deferred=3. The new scenario passes on both. Note:
-rust-oauth2-server 4bc51f3 rejects the current `examples/seed.yaml` (unknown
-client field `jwks`, added by the JWT-helper PR), so the Rust run used the
-pre-`jwks` seed; that is a seed-schema gap in the SUT unrelated to this
-scenario.
-
-Stable core coverage is 44/55 = 80.0%. CI gates `--min 80` (the recorded
-floor, `CORE_STABLE_FLOOR = 44`); `runner/test/coverage-gate.test.ts` proves a
-removed stable fixture fails the gate. CI (`runner.yml`) still does not start a
-SUT: a SUT job (build the Rust SUT in conformance mode, seed it, run
-`conformance run --profile core`) is a follow-up.
-
-Reference-deviation scenarios (2):
-
-- core.authorize.response-type-missing
-- core.token.dual-auth-rejected
-
-Both pass against rust-oauth2-server main; both are held back by the Python port.
 
 ### Citation discrepancy (follow-up, ids unchanged)
 
