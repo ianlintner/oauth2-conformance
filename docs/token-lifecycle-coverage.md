@@ -4,15 +4,20 @@ Scenarios live in `scenarios/token-lifecycle/`, invariants in
 `invariants/token-lifecycle.yaml`. Every scenario cites requirement ids from
 `requirements/*-token-lifecycle.yaml` and the other v0.2 catalogs.
 
-Measured against the Rust reference SUT (current main `271099d`, re-measured
-for C-V1-SEED/3 with committed evidence in
-`docs/evidence/rust-oauth2-server/token-lifecycle.json`): 35 stable scenarios
-pass, 1 is `reference-deviation` (RFC wins over Rust), 0 fail. Five formerly
-stale deviations were promoted after `outcome: pass` in that report and in
+Measured against fresh conformance-mode SUTs from current port `origin/main`
+(Rust `d63ffc64d50947c6db1eb40d4425ec67d7419f8f`, Python
+`a794e7e179930075ae02d38cebadcb5e81293507`), seeded with the updated canonical
+`examples/seed.yaml`: 36 stable scenarios plus 1 `reference-deviation`
+scenario pass on Rust, 0 fail (Python: 37 pass, 1 pre-existing draft defer).
+Profile-wide requirement coverage is 55/69 (79.7%); the MUST/NOT ratio is
+39/41 (95.1%) in `docs/STATUS.md`. The five formerly stale deviations were
+promoted after `outcome: pass` in
+`docs/evidence/rust-oauth2-server/token-lifecycle.json` and in
 `docs/reports/python-oauth2-server/token-lifecycle.json` (where they were
 recorded under their former `reference-deviation` status), with no contrary
-outcome in any committed report. Profile-wide requirement coverage is 54/69
-(78.3%); the MUST/NOT ratio is 38/41 (93%) in `docs/STATUS.md`.
+outcome in any committed report. The remaining MUST gaps are
+`RFC7009-2.1-token-owned-by-client` (cross-client, pending O3) and
+`RFC7662-4-expiry-checked` (pending Rust `test-clock` in R-12).
 
 ## Runner extensions added in part 3/3
 
@@ -48,7 +53,36 @@ variants.
 | Requirement | Level | Reason |
 |---|---|---|
 | RFC7662-4-expiry-checked | MUST | Needs a short-TTL token or a controllable clock. Neither the seed schema nor the runner can produce an expired token. SUT interface change, owner-gated (all ports). |
-| RFC9700-2.2.2-public-refresh-rotated-or-bound | MUST | The seed has no public client granted `refresh_token` (client-public is authorization_code only), so no public-client refresh token can be issued. Seed change, owner-gated (all ports). |
+
+## Public-client refresh rotation (C-V1-PROMOTE-A/10)
+
+`token-lifecycle.refresh.public-client-rotation-and-replay` is `stable` and
+covers `RFC9700-2.2.2-public-refresh-rotated-or-bound` (MUST). The canonical
+`examples/seed.yaml` gained an additive public client `client-public-refresh`
+(`public: true`, `token_endpoint_auth_method: none`, `grant_types:
+[authorization_code, refresh_token]`, `scopes: [openid, read]`, redirect
+`https://client.example/callback`) and `alice`'s `auto_approve_clients`, so the
+headless authorization-code + PKCE (S256) flow needs no consent step and no
+client secret. The scenario captures `rt1` from the code exchange, rotates it
+at `/token` (asserting 200, a fresh access token and a different `rt2` via the
+runner's `$notContains` capture assertion), then asserts `400 invalid_grant`
+for both the replayed `rt1` and the family-revoked `rt2`.
+
+Fresh live dual-SUT validation on the exact pinned `origin/main` commits, both
+started in conformance mode with the updated canonical seed (seeded client
+count 12 on Python, zero startup failures):
+
+- Rust `d63ffc64d50947c6db1eb40d4425ec67d7419f8f` (`cargo build --locked`):
+  `pnpm conformance run --base-url http://localhost:8080 --scenarios ../scenarios
+  --requirements ../requirements --profile token-lifecycle` → `executed=38
+  passed=38 failed=0 deferred=0 verdict=pass`; the new scenario alone → `PASS`.
+- Python `a794e7e179930075ae02d38cebadcb5e81293507` (`uv sync --locked`):
+  same command → `executed=38 passed=37 failed=0 deferred=1 verdict=pass`
+  (the one defer is the pre-existing `client-auth.empty-secret-introspect-revoke`);
+  the new scenario alone → `PASS`.
+
+No assertions were weakened and no previously stable scenario regressed. The
+MUST-only ratio rose from 38/41 (92.7%) to 39/41 (95.1%).
 
 ## Other uncovered requirements (SHOULD / SHOULD NOT / MAY)
 

@@ -38,6 +38,13 @@ clients:
     token_endpoint_auth_method: none
     redirect_uris: ["https://client.example/callback"]
     grant_types: [authorization_code]
+  # Public client with refresh_token (token-lifecycle public-client rotation).
+  - client_id: client-public-refresh
+    public: true
+    token_endpoint_auth_method: none
+    redirect_uris: ["https://client.example/callback"]
+    grant_types: [authorization_code, refresh_token]
+    scopes: [openid, read]
   # RFC 8252 native clients: IPv4 loopback, IPv6 loopback, localhost hostname
   # and a claimed private-use scheme, all public.
   - client_id: client-loopback-v4
@@ -108,6 +115,7 @@ users:
       - client-a
       - client-enc
       - client-public
+      - client-public-refresh
       - client-loopback-v4
       - client-loopback-v6
       - client-native-scheme
