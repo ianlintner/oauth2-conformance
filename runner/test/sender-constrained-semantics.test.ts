@@ -28,6 +28,8 @@ const VALIDATED_STABLE = [
   'dpop.htu-binding', 'dpop.typ-header', 'dpop.iat-stale', 'dpop.signature-verified',
   'abuse.invalid-client-401', 'dpop.replay-in-memory', 'dpop.discovery-alg-values',
   'dpop.use-dpop-nonce', 'dpop.nonce-response-header',
+  // C-V1-PROMOTE-A/7: live dual-SUT pass (Rust d63ffc6, Python a794e7e).
+  'dpop.htu-query-ignored', 'dpop.cnf-jkt-binding', 'dpop.nonce-retry',
   'mtls.cnf-x5t', 'mtls.discovery-cert-bound', 'mtls.resource-cert-must-match', 'mtls.tls-client-auth-dn',
   'mtls.endpoint-aliases-metadata',
 ].map((id) => `sender-constrained.${id}`);
@@ -124,7 +126,7 @@ test('mTLS scenarios use a certificate-bearing transport helper and never DPoP',
 });
 
 test('non-promoted nonce and dpop_jkt scenarios stay draft with an honest note', () => {
-  for (const id of ['dpop.forged-nonce', 'dpop.nonce-retry', 'dpop.stale-nonce', 'dpop.authorize-dpop-jkt']) {
+  for (const id of ['dpop.forged-nonce', 'dpop.stale-nonce', 'dpop.authorize-dpop-jkt']) {
     const s = get(id);
     assert.equal(s.status, 'draft', id);
     assert.match(s.note ?? '', /draft|Draft|NOT promoted/, id);

@@ -1,6 +1,6 @@
 # sender-constrained coverage (contract v0.5 2/3)
 
-35 scenarios, 35 invariants (INV-SC-*). Stable: 15. Draft: 20 (after the C-V1-PROMOTE-A/2 live gate; see the dated section below). Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario. MUST-only coverage for the `sender-constrained` profile is 10/22 (45.5%), up from 9/22 (40.9%); the 17/22 target in the card is NOT reached (see blockers below). Only scenarios that pass live on both Rust and a second port are stable.
+35 scenarios, 35 invariants (INV-SC-*). Stable: 21. Draft: 16 (see the dated sections below for the promotion gates). Every one of the 35 catalogued requirements (MUST, SHOULD, MAY) has exactly one scenario. MUST-only coverage for the `sender-constrained` profile is 15/22 (68.2%) after C-V1-PROMOTE-A/7, up from 12/22 (54.5%); the 90% target in the card is NOT reached (see blockers below). Only scenarios that pass live on both Rust and a second port are stable.
 
 Legacy draft intent placeholders such as `{{proof_wrong_typ}}` remain in a few untouched scenarios; every C-V1-PROMOTE-A/2 rewrite captures its proofs with `use: dpop-proof` instead.
 
@@ -170,3 +170,24 @@ Promotions deferred despite passing/failing live:
 - `mtls.endpoint-aliases-metadata` (new, `SHOULD`) is `stable` after the dual-SUT metadata check above.
 
 Coverage (honest): `--profile sender-constrained --must-only` is **12/22 (54.5%)** with stable scenarios only, up from 10/22 (45.5%), but the card's expected `21/22 (95.5%)` / `--min 90` exit 0 is NOT achieved. The 10 provisional MUSTs are the seven pre-existing port gaps (ath/introspection/wrong-key/htu-query/cnf-jkt) plus nonce-retry, forged-nonce and stale-nonce above. The coverage runner (`runner/src/coverage.ts`) counts only `stable` scenarios and has no draft-inclusive mode; no coverage/status logic was changed (outside the allowlist) and no level was weakened. Verification: `pnpm check` passes (typecheck + ESLint + all unit tests), `validate-schemas`, `validate`, `status --check` pass; `coverage --min 90` exits 1 at 54.5%; `docs/STATUS.md` regenerated with `pnpm conformance status --root ..`.
+
+## C-V1-PROMOTE-A/7 slice (2026-12-22): sender-constrained catch-up
+
+Fresh dual-SUT gate on current `origin/main`: Rust `ianlintner/rust-oauth2-server@d63ffc64d50947c6db1eb40d4425ec67d7419f8f` (`cargo build --locked`), Python `ianlintner/python-oauth2-server@a794e7e179930075ae02d38cebadcb5e81293507` (`uv sync --locked`). Both were started in conformance mode with this repo's `examples/seed.yaml` (`OAUTH2_CONFORMANCE_SEED`) and generated mTLS fixtures (`/usr/bin/python3 examples/mtls/generate.py --out <scratch>/mtls-fixtures --seed examples/seed.yaml --base-url https://127.0.0.1:8443`); Rust also got `OAUTH2_CONFORMANCE_MTLS_*`, `OAUTH2_SERVER_PUBLIC_BASE_URL=http://localhost:8080`, `OAUTH2_DATABASE_URL=sqlite::memory:`, and Python got `OAUTH2_PUBLIC_URL`, `OAUTH2_MTLS_ENDPOINT_BASE_URL`, `OAUTH2_SERVER_TRUST_PROXY_HEADERS=true`. Runner (from `runner/`, contract pinned at `2b8795d93f13ec9ffd29c2d4954811a6ef3bbc01`):
+
+`pnpm conformance run --base-url http://localhost:8080 --scenarios ../scenarios --requirements ../requirements --profile sender-constrained --implementation <rust|python> --contract 2b8795d93f13ec9ffd29c2d4954811a6ef3bbc01 --sut-config <scratch>/mtls-fixtures/sut-config.yaml --report <scratch>/<port>.json`
+
+Results: Rust `executed=37 passed=23 failed=0 deferred=14 verdict=pass`. Python on a fresh SUT with `stale-nonce.yaml` excluded from a scratch scenario copy (its `advance-clock` corrupts later proofs on a reused SUT): `executed=36 passed=26 failed=0 deferred=10 verdict=pass`. A Python run including stale-nonce on a fresh SUT showed 22 pass / 2 fail / 13 defer; the two FAILs (`token-type-dpop`, `use-dpop-nonce`) are the documented clock-ordering artifact, absent after the exclusion. Zero regression in previously stable scenarios.
+
+| scenario | Rust | Python | status |
+|---|---|---|---|
+| dpop.htu-query-ignored | PASS | PASS | promoted to stable |
+| dpop.cnf-jkt-binding | PASS | PASS | promoted to stable |
+| dpop.nonce-retry | PASS | PASS | promoted to stable |
+| dpop.forged-nonce | deferred: `invalid_dpop_proof` / no DPoP-Nonce | deferred: `invalid_dpop_proof` / no DPoP-Nonce | draft (R-12) |
+
+Forged nonce: the malformed literal `forged-not-issued-by-as-0000` was replaced with the well-formed base64url value `AAECAwQFBgcICQoLDA0ODw` (16 raw bytes, 22 unpadded chars) that the AS did not issue. A direct probe with `dpop-nonce-mode required=true` on both ports returned `400 {"error":"invalid_dpop_proof","error_description":"DPoP nonce has incorrect length"}` with no `DPoP-Nonce` header, so `use_dpop_nonce` cannot be claimed; status stays draft and no assertion was weakened. Both ports' nonce issuers actually encode an 8-byte bucket + 16-byte HMAC tag (32 base64url chars), so a 16-byte value is rejected before tag verification; a 24-byte wrong-tag value is rejected by Python as `invalid_dpop_proof / DPoP nonce signature mismatch`. The port-side fix belongs to epic R-12.
+
+Guards: `runner/test/dpop-cli-matrix.test.ts` now expects `stable` for `rfc9449.htu-query`, `rfc9449.cnf-jkt`, `rfc9449.nonce-retry` and keeps all others pinned to `draft`; `runner/test/sender-constrained-semantics.test.ts` independently pins the same stable list, so its `VALIDATED_STABLE` and non-promoted nonce list were updated minimally (delta is 5 lines). Both files are on the card's final allowlist.
+
+MUST-only coverage after regeneration: **15/22 (68.2%)**, up from 12/22 (54.5%); the 90% target is not reached. Remaining blockers: Rust has no DPoP auth scheme at `/oauth/userinfo` (ath-required, ath-matches-token, ath-mismatch, wrong-key, token-sender-constrained positive controls); Rust and Python both report `token_type: Bearer` at introspection; `dpop.stale-nonce` needs a compatible `test-clock` (Rust answers 404 to `/conformance/clock`, Python does not return a fresh header after the advance); forged-nonce needs the R-12 port fix. Verification: `pnpm install --frozen-lockfile`, `pnpm check` (574/574 unit tests), `validate-schemas`, `validate`, `status --check` and `coverage --must-only` all exit 0; `docs/STATUS.md` regenerated via `pnpm conformance status --root ..`. CI ratchet was not changed.
