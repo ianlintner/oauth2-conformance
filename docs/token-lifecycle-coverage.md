@@ -63,26 +63,26 @@ covers `RFC9700-2.2.2-public-refresh-rotated-or-bound` (MUST). The canonical
 [authorization_code, refresh_token]`, `scopes: [openid, read]`, redirect
 `https://client.example/callback`) and `alice`'s `auto_approve_clients`, so the
 headless authorization-code + PKCE (S256) flow needs no consent step and no
-client secret. The scenario captures `rt1` from the code exchange, rotates it
-at `/token` (asserting 200, a fresh access token and a different `rt2` via the
-runner's `$notContains` capture assertion), then asserts `400 invalid_grant`
-for both the replayed `rt1` and the family-revoked `rt2`.
+client secret. The scenario captures `rt1` as `rt` from the code exchange,
+rotates it at `/token` (200, a non-empty `access_token` member and a distinct
+refresh token captured as `rt2`, checked with the runner's `$notContains`
+capture assertion), then asserts `400 invalid_grant` for the replayed `rt1` and
+the family-revoked `rt2`. Access-token freshness is not compared: presence of
+a newly issued member is the assertion.
 
 Fresh live dual-SUT validation on the exact pinned `origin/main` commits, both
 started in conformance mode with the updated canonical seed (seeded client
 count 12 on Python, zero startup failures):
-
 - Rust `d63ffc64d50947c6db1eb40d4425ec67d7419f8f` (`cargo build --locked`):
   `pnpm conformance run --base-url http://localhost:8080 --scenarios ../scenarios
   --requirements ../requirements --profile token-lifecycle` → `executed=38
-  passed=38 failed=0 deferred=0 verdict=pass`; the new scenario alone → `PASS`.
-- Python `a794e7e179930075ae02d38cebadcb5e81293507` (`uv sync --locked`):
-  same command → `executed=38 passed=37 failed=0 deferred=1 verdict=pass`
-  (the one defer is the pre-existing `client-auth.empty-secret-introspect-revoke`);
-  the new scenario alone → `PASS`.
-
-No assertions were weakened and no previously stable scenario regressed. The
-MUST-only ratio rose from 38/41 (92.7%) to 39/41 (95.1%).
+  passed=38 failed=0 deferred=0 verdict=pass`; new scenario alone → `PASS`.
+- Python `a794e7e179930075ae02d38cebadcb5e81293507` (`uv sync --locked`): same
+  command → `executed=38 passed=37 failed=0 deferred=1 verdict=pass` (the one
+  defer is the pre-existing `client-auth.empty-secret-introspect-revoke`);
+  new scenario alone → `PASS`. No assertions were weakened and no previously
+  stable scenario regressed. MUST-only coverage rose from 38/41 (92.7%) to
+  39/41 (95.1%).
 
 ## Other uncovered requirements (SHOULD / SHOULD NOT / MAY)
 
