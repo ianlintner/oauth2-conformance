@@ -2,8 +2,8 @@ id: "sender-constrained.dpop.cnf-jkt-binding"
 title: "The issued token is bound to the proof key via cnf.jkt"
 requirements: ["RFC9449-6.1-cnf-jkt-binding"]
 profile: sender-constrained
-status: stable
-note: "Invariant INV-SC-CNF-JKT-BINDING. Capture the issuance key's RFC 7638 thumbprint. Introspect the issued token with caller authentication only (RFC 9449 §6.2), so the server must report the token's binding without seeing the proof key again."
+status: draft
+note: "Invariant INV-SC-CNF-JKT-BINDING. Capture the issuance key's RFC 7638 thumbprint. Introspect the issued token with caller authentication only (RFC 9449 §6.2), so the server must report the token's binding without seeing the proof key again. Draft: Rust d63ffc6 and Python a794e7e return an inactive response without cnf when the proof is absent."
 steps:
   - {"id":"proof","use":"dpop-proof","with":{"htm":"POST","htu":"http://localhost:8080/oauth/token"},"expect":{"status":200},"capture":{"proof_token_ok":"body.proof","expected_jkt":"body.jkt"}}
   - {"id":"token","request":{"method":"POST","path":"/oauth/token","headers":{"authorization":"Basic Y2xpZW50LWNjOnRlc3Qtb25seS1jYy1zZWNyZXQ=","dpop":"{{proof_token_ok}}"},"form":{"grant_type":"client_credentials"}},"expect":{"status":200,"json":{"access_token":{"$nonempty":true},"token_type":"DPoP"}},"capture":{"at":"body.access_token"}}

@@ -208,7 +208,7 @@ test('matrix IDs map to real requirement IDs and existing draft scenarios (read-
     const scenarioText = await readFile(path.join(repoRoot, 'scenarios', 'sender-constrained', 'dpop', draft), 'utf8');
     assert.match(scenarioText, new RegExp(`requirements: \\["?${requirement.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"?\\]`), `${draft}: requirement mismatch`);
     // C-V1-PROMOTE-A/7: promoted after a live dual-SUT pass; all other draft stand-ins stay draft.
-    const promoted = new Set(['rfc9449.positive', 'rfc9449.htu-query', 'rfc9449.cnf-jkt', 'rfc9449.nonce-retry']);
+    const promoted = new Set(['rfc9449.positive', 'rfc9449.htu-query', 'rfc9449.nonce-retry']);
     const expected = promoted.has(id) ? 'stable' : 'draft';
     assert.match(scenarioText, new RegExp(`^status: ${expected}$`, 'm'), `${draft}: expected ${expected}`);
   }

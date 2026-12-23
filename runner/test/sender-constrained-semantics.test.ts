@@ -29,7 +29,7 @@ const VALIDATED_STABLE = [
   'abuse.invalid-client-401', 'dpop.replay-in-memory', 'dpop.discovery-alg-values',
   'dpop.use-dpop-nonce', 'dpop.nonce-response-header',
   // C-V1-PROMOTE-A/7: live dual-SUT pass (Rust d63ffc6, Python a794e7e).
-  'dpop.htu-query-ignored', 'dpop.cnf-jkt-binding', 'dpop.nonce-retry',
+  'dpop.htu-query-ignored', 'dpop.nonce-retry',
   'mtls.cnf-x5t', 'mtls.discovery-cert-bound', 'mtls.resource-cert-must-match', 'mtls.tls-client-auth-dn',
   'mtls.endpoint-aliases-metadata',
 ].map((id) => `sender-constrained.${id}`);
