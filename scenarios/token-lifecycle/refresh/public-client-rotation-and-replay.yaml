@@ -1,9 +1,9 @@
 id: token-lifecycle.refresh.public-client-rotation-and-replay
-title: "A public client's refresh token rotates and replay revokes the whole token family"
+title: "An unbound rotation-mode public client rotates refresh tokens and replay revokes the family"
 requirements: [RFC9700-2.2.2-public-refresh-rotated-or-bound]
 profile: token-lifecycle
 status: stable
-note: "INV-REFRESH-ROTATION-REUSE. client-public-refresh uses PKCE only (no client secret); rotation and family revocation are the RFC 9700 2.2.2 sender-constraining alternative. Fresh dual-SUT validation: Rust d63ffc64 and Python a794e7e, both PASS (full profile Rust 38/38, Python 37 pass / 0 fail / 1 pre-existing defer)."
+note: "INV-REFRESH-ROTATION-REUSE. Scoped to unbound rotation-mode public-client fixtures (client-public-refresh uses PKCE only, no secret or sender constraint). Covers the rotation branch of the disjunctive RFC 9700 §2.2.2 MUST; servers that satisfy §2.2.2 solely via sender-constrained refresh tokens (DPoP/mTLS, sender-constrained profile) should treat this rotation fixture as not applicable or declare a deviation in conformance.yaml. Redeems the rotated token before replaying the original, then verifies the latest descendant is revoked. Evidence: docs/evidence/public-client-rotation-and-replay/."
 steps:
   - id: auth
     use: login-and-authorize
@@ -36,7 +36,10 @@ steps:
         code_verifier: dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk
     expect:
       status: 200
-      json: {"access_token":"x","refresh_token":"x","token_type":"Bearer"}
+      json:
+        access_token: { $nonemptyString: true }
+        refresh_token: { $nonemptyString: true }
+        token_type: "Bearer"
     capture:
       rt: body.refresh_token
   - id: rotate
@@ -47,15 +50,33 @@ steps:
     expect:
       status: 200
       json:
-        access_token: "x"
-        refresh_token: "x"
+        access_token: { $nonemptyString: true }
+        refresh_token: { $nonemptyString: true }
         token_type: "Bearer"
     capture:
       rt2: body.refresh_token
   - id: rotated-differs
     assert:
       json:
-        rt2: { $notContains: ["{{rt}}"] }
+        rt2: { $notEqualCapture: [rt2, rt] }
+  - id: redeem-rotated
+    request:
+      method: POST
+      path: /oauth/token
+      form: {grant_type: refresh_token, refresh_token: "{{rt2}}", client_id: client-public-refresh}
+    expect:
+      status: 200
+      json:
+        access_token: { $nonemptyString: true }
+        refresh_token: { $nonemptyString: true }
+        token_type: "Bearer"
+    capture:
+      rt3: body.refresh_token
+  - id: redeemed-differs
+    assert:
+      json:
+        rt3: { $notEqualCapture: [rt3, rt2] }
+        rt: { $notEqualCapture: [rt3, rt] }
   - id: replay-old
     request:
       method: POST
@@ -63,12 +84,18 @@ steps:
       form: {grant_type: refresh_token, refresh_token: "{{rt}}", client_id: client-public-refresh}
     expect:
       status: 400
-      json: {error: invalid_grant}
+      json:
+        error: invalid_grant
+        access_token: { $absent: true }
+        refresh_token: { $absent: true }
   - id: family-dead
     request:
       method: POST
       path: /oauth/token
-      form: {grant_type: refresh_token, refresh_token: "{{rt2}}", client_id: client-public-refresh}
+      form: {grant_type: refresh_token, refresh_token: "{{rt3}}", client_id: client-public-refresh}
     expect:
       status: 400
-      json: {error: invalid_grant}
+      json:
+        error: invalid_grant
+        access_token: { $absent: true }
+        refresh_token: { $absent: true }

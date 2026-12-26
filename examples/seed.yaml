@@ -38,7 +38,8 @@ clients:
     token_endpoint_auth_method: none
     redirect_uris: ["https://client.example/callback"]
     grant_types: [authorization_code]
-  # Public client with refresh_token (token-lifecycle public-client rotation).
+  # Unbound rotation-mode public client fixture for RFC 9700 §2.2.2 (token-lifecycle;
+  # sender-constrained refresh deployments use DPoP/mTLS fixtures instead).
   - client_id: client-public-refresh
     public: true
     token_endpoint_auth_method: none
