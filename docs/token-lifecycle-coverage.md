@@ -59,39 +59,49 @@ variants.
 
 `token-lifecycle.refresh.public-client-rotation-and-replay` is `stable` and
 covers the rotation branch of the disjunctive
-`RFC9700-2.2.2-public-refresh-rotated-or-bound` MUST for unbound rotation-mode
-public-client fixtures (deployments satisfying §2.2.2 solely via
-sender-constrained refresh tokens use DPoP/mTLS fixtures in
-`sender-constrained` and should treat this fixture as N/A or declare a
-deviation). The canonical `examples/seed.yaml` adds `client-public-refresh`
-(`public: true`, `token_endpoint_auth_method: none`, `grant_types:
-[authorization_code, refresh_token]`, `scopes: [openid, read]`, redirect
-`https://client.example/callback`) and adds it to `alice`'s
+`RFC9700-2.2.2-public-refresh-rotated-or-bound` MUST. It declares
+`requiresConfig: [publicRefreshRotation]`, a runner-only `--sut-config` opt-in
+(`publicRefreshRotation: {}`): deployments that satisfy §2.2.2 solely via
+sender-constrained refresh tokens (DPoP/mTLS, `sender-constrained` profile) omit
+the flag so the runner records the scenario as `deferred` (`steps=0`) instead of
+failing the profile verdict. The canonical `examples/seed.yaml` adds
+`client-public-refresh` (`public: true`, `token_endpoint_auth_method: none`,
+`grant_types: [authorization_code, refresh_token]`, `scopes: [openid, read]`,
+redirect `https://client.example/callback`) and adds it to `alice`'s
 `auto_approve_clients`.
 
-The 8-step scenario exchanges an authorization code with PKCE (`S256`) and no
-client secret (`rt`), rotates it (`rt2`), redeems `rt2` before replay (`rt3`),
-replays `rt` (expects `400 invalid_grant` with `access_token` and
-`refresh_token` `$absent`), and then presents `rt3` (expects `400 invalid_grant`
-with both token fields `$absent`, proving family revocation of an active
-descendant). Successful token responses require `{ $nonemptyString: true }`
-(rejecting non-string, empty, and whitespace-only values even on normalized
-token fields), and rotation/redemption distinctness uses
-`{ $notEqualCapture: [a, b] }` to compare raw uncoerced capture strings
-(`!==`) instead of substring matching on coerced JSON/numbers.
+When enabled, the 16-step scenario executes two independent PKCE (`S256`)
+authorization-code chains without a client secret:
+- **Chain A (`ctrl-*`, positive control):** exchanges `ctrl_rt`, rotates to
+  `ctrl_rt2`, redeems `ctrl_rt2` to `ctrl_rt3`, and redeems `ctrl_rt3` to
+  `ctrl_rt4`, proving generation-1/2/3 refresh tokens are active and redeemable
+  without replay.
+- **Chain B (replay & family revocation):** exchanges `rt`, rotates to `rt2`,
+  redeems `rt2` to `rt3`, replays `rt` (expects `400 invalid_grant` with
+  `access_token` and `refresh_token` `$absent`), and then presents `rt3`
+  (expects `400 invalid_grant` with both token fields `$absent`).
 
-Checkable live dual-SUT evidence is committed in
-`docs/evidence/public-client-rotation-and-replay/` (outside the refresh-owned
-`docs/reports/` tree; `SOURCE.md` pins the SHA-256 digests of the scenario,
-unmodified canonical `examples/seed.yaml`, runner matcher files, and SUT `src/`
-trees):
-- Rust `d63ffc64d50947c6db1eb40d4425ec67d7419f8f`:
-  `rust-public-refresh-only.json` → `executed=1 passed=1 failed=0 deferred=0
-  verdict=pass` (`steps=8`); `rust-token-lifecycle.json` → `executed=38
-  passed=38 failed=0 deferred=0 verdict=pass`.
-- Python `a794e7e179930075ae02d38cebadcb5e81293507`:
+Successful token responses require `{ $nonemptyString: true }` (rejecting
+non-string, empty, and whitespace-only values even on normalized token fields),
+and rotation/redemption distinctness uses `{ $notEqualCapture: [a, b] }` to
+compare raw uncoerced capture strings (`!==`) instead of substring matching on
+coerced JSON/numbers.
+
+Checkable live dual-SUT evidence and clean Rust build provenance are committed
+in `docs/evidence/public-client-rotation-and-replay/` (outside the refresh-owned
+`docs/reports/` tree; `SOURCE.md` and `rust-build-provenance.txt` pin the
+SHA-256 digests of the scenario, `sut-config.yaml`, unmodified canonical
+`examples/seed.yaml`, runner/schema files, `git archive` tarballs, full
+workspace inputs, and the freshly built Rust binary):
+- Rust `d63ffc64d50947c6db1eb40d4425ec67d7419f8f` (clean `cargo build --locked`
+  binary `ea689f15…`): `rust-public-refresh-only.json` → `executed=1 passed=1
+  failed=0 deferred=0 verdict=pass` (`steps=16`); `rust-token-lifecycle.json` →
+  `executed=38 passed=38 failed=0 deferred=0 verdict=pass`. Without
+  `--sut-config`, the scenario defers cleanly (`passed=37 deferred=1
+  verdict=pass`).
+- Python `a794e7e179930075ae02d38cebadcb5e81293507` (fresh `uv sync --frozen`):
   `python-public-refresh-only.json` → `executed=1 passed=1 failed=0 deferred=0
-  verdict=pass` (`steps=8`); `python-token-lifecycle.json` → `executed=38
+  verdict=pass` (`steps=16`); `python-token-lifecycle.json` → `executed=38
   passed=37 failed=0 deferred=1 verdict=pass` (the one defer is the
   pre-existing `client-auth.empty-secret-introspect-revoke`).
 MUST-only coverage rose from 38/41 (92.7%) to 39/41 (95.1%).

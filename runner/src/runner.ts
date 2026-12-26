@@ -172,6 +172,22 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
   preloadClientKeys(signingKeys, options.sut?.clientKeys);
 
   for (const scenario of selected) {
+    const missingConfig = (scenario.requiresConfig ?? []).filter((key) => options.sut?.[key] === undefined);
+    if (missingConfig.length > 0) {
+      const prefix = scenario.note !== undefined ? `${scenario.note} ` : '';
+      results.push({
+        id: scenario.id,
+        ...(scenario.title !== undefined ? { title: scenario.title } : {}),
+        profile: options.profile ?? scenario.profile,
+        status: scenario.status,
+        requirements: scenario.requirements,
+        outcome: 'deferred',
+        diffs: [],
+        note: `${prefix}Deferred: requires --sut-config ${missingConfig.join(', ')} (not applicable unless this deployment mode is explicitly configured).`,
+        steps: 0,
+      });
+      continue;
+    }
     const scope = new Map<string, string>();
     // Names captured from actual HTTP responses this scenario (vs helper output
     // or harness-supplied values): the pq-default provenance check rejects any
@@ -394,7 +410,7 @@ export async function runScenarios(scenarios: Scenario[], options: RunOptions): 
   const deferred = results.filter((result) => result.outcome === 'deferred').length;
 
   // A run in which no stable scenario executed is not evidence of conformance.
-  const stableExecuted = results.filter((result) => result.status === 'stable').length;
+  const stableExecuted = results.filter((result) => result.status === 'stable' && result.steps > 0).length;
 
   return {
     contract: options.contract,

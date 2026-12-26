@@ -97,6 +97,10 @@ export interface ScenarioStep {
   source?: string;
 }
 
+/** Runner-only `--sut-config` keys a scenario may gate applicability on. */
+export const SCENARIO_CONFIG_KEYS = ['publicRefreshRotation'] as const;
+export type ScenarioConfigKey = typeof SCENARIO_CONFIG_KEYS[number];
+
 export interface Scenario {
   id: string;
   title?: string;
@@ -105,6 +109,8 @@ export interface Scenario {
   /** Additional profiles this scenario is explicitly compatible with (opt-in). */
   profiles?: string[];
   status: ScenarioStatus;
+  /** Runner-only `--sut-config` keys required for this scenario to apply. */
+  requiresConfig?: ScenarioConfigKey[];
   note?: string;
   steps: ScenarioStep[];
 }
@@ -452,6 +458,22 @@ export function parseScenario(input: unknown): Scenario {
   }
   const requirements = value.requirements.map((entry, index) => stringAt(entry, `scenario.requirements[${index}]`));
   const status = parseScenarioStatus(value.status);
+  let requiresConfig: ScenarioConfigKey[] | undefined;
+  if (value.requiresConfig !== undefined) {
+    const raw = stringList(value.requiresConfig, 'scenario.requiresConfig');
+    if (raw.length === 0) throw new TypeError('scenario.requiresConfig must be a nonempty array');
+    const seen = new Set<string>();
+    requiresConfig = raw.map((entry) => {
+      if (!(SCENARIO_CONFIG_KEYS as readonly string[]).includes(entry)) {
+        throw new TypeError(`scenario.requiresConfig: unknown key "${entry}"`);
+      }
+      if (seen.has(entry)) {
+        throw new TypeError(`scenario.requiresConfig: duplicate key "${entry}"`);
+      }
+      seen.add(entry);
+      return entry as ScenarioConfigKey;
+    });
+  }
   if (value.note !== undefined) stringAt(value.note, 'scenario.note');
   if (!Array.isArray(value.steps) || value.steps.length === 0) {
     throw new TypeError('scenario.steps must be a nonempty array');
@@ -463,6 +485,7 @@ export function parseScenario(input: unknown): Scenario {
     profile: stringAt(value.profile, 'scenario.profile'),
     ...(value.profiles !== undefined ? { profiles: stringList(value.profiles, 'scenario.profiles') } : {}),
     status,
+    ...(requiresConfig !== undefined ? { requiresConfig } : {}),
     ...(value.note !== undefined ? { note: value.note as string } : {}),
     steps: value.steps.map((step, index) => parseStep(step, index)),
   };

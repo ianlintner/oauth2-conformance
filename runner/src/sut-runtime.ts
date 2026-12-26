@@ -108,6 +108,8 @@ export interface SutRuntime {
   algAgility?: Record<string, never>;
   /** Presence enables the `check-alg-jwks` with.require_pq_default assertion (contract section 7.16); no companion fields. */
   pqDefault?: Record<string, never>;
+  /** Runner-only opt-in asserting the deployment uses unbound refresh-token rotation for public clients (RFC 9700 §2.2.2 rotation branch). */
+  publicRefreshRotation?: Record<string, never>;
   /** Preloaded registered client signing keys (contract 7.7); private material stays in the runner process. */
   clientKeys?: Record<string, ClientSigningKeyConfig>;
 }
@@ -123,7 +125,7 @@ export function x5tS256(pem: string): string {
   return createHash('sha256').update(der).digest('base64url');
 }
 
-const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility', 'pqDefault', 'clientKeys'];
+const TOP_KEYS = ['instances', 'restart', 'mtls', 'logoutReceiver', 'mockIdp', 'metrics', 'stepUpAcrLogin', 'stepUpProtectedResource', 'rotateSigningKey', 'algAgility', 'pqDefault', 'publicRefreshRotation', 'clientKeys'];
 
 /** Prometheus exposition identifier grammars (metric family vs label name). */
 const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
@@ -385,6 +387,11 @@ export async function parseSutConfig(text: string, baseDir: string): Promise<Sut
   if (root.pqDefault !== undefined) {
     exactKeys(obj(root.pqDefault, 'pqDefault'), [], 'pqDefault');
     out.pqDefault = {};
+  }
+
+  if (root.publicRefreshRotation !== undefined) {
+    exactKeys(obj(root.publicRefreshRotation, 'publicRefreshRotation'), [], 'publicRefreshRotation');
+    out.publicRefreshRotation = {};
   }
 
   if (root.clientKeys !== undefined) {

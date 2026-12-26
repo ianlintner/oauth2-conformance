@@ -2,8 +2,8 @@
   "contract": "0.1.0",
   "implementation": "python-oauth2-server",
   "profile": "token-lifecycle",
-  "startedAt": "2026-12-26T20:29:12.894Z",
-  "finishedAt": "2026-12-26T20:29:13.856Z",
+  "startedAt": "2026-12-26T21:10:33.349Z",
+  "finishedAt": "2026-12-26T21:10:35.195Z",
   "executed": 1,
   "passed": 1,
   "failed": 0,
@@ -20,8 +20,8 @@
       ],
       "outcome": "pass",
       "diffs": [],
-      "note": "INV-REFRESH-ROTATION-REUSE. Scoped to unbound rotation-mode public-client fixtures (client-public-refresh uses PKCE only, no secret or sender constraint). Covers the rotation branch of the disjunctive RFC 9700 §2.2.2 MUST; servers that satisfy §2.2.2 solely via sender-constrained refresh tokens (DPoP/mTLS, sender-constrained profile) should treat this rotation fixture as not applicable or declare a deviation in conformance.yaml. Redeems the rotated token before replaying the original, then verifies the latest descendant is revoked. Evidence: docs/evidence/public-client-rotation-and-replay/.",
-      "steps": 8
+      "note": "INV-REFRESH-ROTATION-REUSE. Explicitly gated by --sut-config publicRefreshRotation: {} so deployments satisfying the disjunctive RFC 9700 §2.2.2 MUST solely via sender-constrained refresh tokens (DPoP/mTLS, sender-constrained profile) defer this fixture instead of failing the profile verdict. When enabled, Chain A (ctrl-*) proves a generation-3 refresh token is active and redeemable without replay; Chain B redeems rt2 to rt3, replays rt (400 invalid_grant, no tokens), and asserts rt3 is revoked (400 invalid_grant, no tokens). Evidence: docs/evidence/public-client-rotation-and-replay/.",
+      "steps": 16
     }
   ]
 }
