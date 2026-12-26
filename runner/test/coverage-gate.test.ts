@@ -78,13 +78,12 @@ test('every core MUST-NOT and MUST requirement is covered, provisional, or docum
 });
 
 test('every token-lifecycle MUST and MUST NOT requirement is covered, provisional, or documented', () => {
-  // The documented set is the two owner-gated runtime gaps in
+  // The documented non-coverage set is the owner-gated runtime gap in
   // docs/token-lifecycle-coverage.md ("MUST / MUST NOT requirements with no
   // scenario"). Everything else at MUST / MUST NOT must have at least a
   // stable or draft scenario.
   const documented = new Set([
     'RFC7662-4-expiry-checked',
-    'RFC9700-2.2.2-public-refresh-rotated-or-bound',
   ]);
   const uncovered = new Set(tokenLifecycleReport.uncovered);
   const provisional = new Set(tokenLifecycleReport.provisional);

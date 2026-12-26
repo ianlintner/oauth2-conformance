@@ -1,0 +1,27 @@
+{
+  "contract": "0.1.0",
+  "implementation": "rust-oauth2-server",
+  "profile": "token-lifecycle",
+  "startedAt": "2026-12-26T20:28:58.934Z",
+  "finishedAt": "2026-12-26T20:28:59.710Z",
+  "executed": 1,
+  "passed": 1,
+  "failed": 0,
+  "deferred": 0,
+  "verdict": "pass",
+  "results": [
+    {
+      "id": "token-lifecycle.refresh.public-client-rotation-and-replay",
+      "title": "An unbound rotation-mode public client rotates refresh tokens and replay revokes the family",
+      "profile": "token-lifecycle",
+      "status": "stable",
+      "requirements": [
+        "RFC9700-2.2.2-public-refresh-rotated-or-bound"
+      ],
+      "outcome": "pass",
+      "diffs": [],
+      "note": "INV-REFRESH-ROTATION-REUSE. Scoped to unbound rotation-mode public-client fixtures (client-public-refresh uses PKCE only, no secret or sender constraint). Covers the rotation branch of the disjunctive RFC 9700 §2.2.2 MUST; servers that satisfy §2.2.2 solely via sender-constrained refresh tokens (DPoP/mTLS, sender-constrained profile) should treat this rotation fixture as not applicable or declare a deviation in conformance.yaml. Redeems the rotated token before replaying the original, then verifies the latest descendant is revoked. Evidence: docs/evidence/public-client-rotation-and-replay/.",
+      "steps": 8
+    }
+  ]
+}

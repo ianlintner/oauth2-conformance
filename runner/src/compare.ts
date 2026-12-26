@@ -20,7 +20,7 @@
 import { NORMALIZED, normalizePayload } from './normalize.js';
 import type { ScenarioExpectation } from './scenario.js';
 import { interpolate } from './scenario.js';
-import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, compileScenarioRegex, escapeRegExp, ownField, type HeaderCheck } from './matchers.js';
+import { isAbsentMatcher, isPresentMatcher, isContainsMatcher, isNonemptyMatcher, isNonemptyStringMatcher, isNotContainsMatcher, isGtMatcher, isLtMatcher, isLtCaptureMatcher, isGtCaptureMatcher, isNotEqualCaptureMatcher, isIncludesMatcher, isRegexMatcher, isSchemeOfCaptureMatcher, isHasKeyTypeMatcher, isRsaModulusMatcher, rsaModulusBits, uriScheme, isHeaderCheck, isAnyHeaderCheckSpec, headerCheckFailure, compileScenarioRegex, escapeRegExp, ownField, type HeaderCheck } from './matchers.js';
 import { decodeJwtSegments, fieldAt } from './jwt.js';
 
 /** Upper bound on a `$regex` pattern length, after `{{var}}` substitution. */
@@ -110,6 +110,7 @@ function interpolateRegex(pattern: string, scope: CaptureScope | undefined): str
 function interpolateLeaves(value: unknown, scope?: CaptureScope): unknown {
   if (scope === undefined) return value;
   if (isRegexMatcher(value)) return value;
+  if (isNotEqualCaptureMatcher(value)) return value;
   if (typeof value === 'string') return value.includes('{{') ? interpolate(value, scope) : value;
   if (Array.isArray(value)) return value.map((entry) => interpolateLeaves(entry, scope));
   if (typeof value === 'object' && value !== null) {
@@ -129,7 +130,7 @@ export function observedKeyTypes(keys: unknown[]): string[] {
 }
 
 /** Structural comparison where an expected `NORMALIZED` matches anything present. */
-function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[], scope?: CaptureScope): void {
+function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[], scope?: CaptureScope, rawActual?: unknown): void {
   if (isNormalized(expected)) {
     if (actual === undefined) {
       diffs.push(mismatch(path, 'missing required field'));
@@ -190,6 +191,12 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
       }
     } else {
       diffs.push(mismatch(path, 'expected a string or array for $notContains', '$notContains'));
+    }
+    return;
+  }
+  if (isNonemptyStringMatcher(expected)) {
+    if (typeof rawActual !== 'string' || rawActual.trim().length === 0) {
+      diffs.push(mismatch(path, 'expected a non-empty string', '$nonemptyString'));
     }
     return;
   }
@@ -276,6 +283,19 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     }
     return;
   }
+  // Cross-capture strict string inequality. Reads both raw strings directly
+  // from the capture scope, bypassing assert-step JSON/number coercion.
+  if (isNotEqualCaptureMatcher(expected)) {
+    const refs = (expected as { $notEqualCapture: [string, string] }).$notEqualCapture;
+    const rawA = scope?.get(refs[0]);
+    const rawB = scope?.get(refs[1]);
+    if (rawA === undefined || rawB === undefined) {
+      diffs.push(mismatch(path, 'capture inequality requires two present captures', '$notEqualCapture'));
+    } else if (rawA === rawB) {
+      diffs.push(mismatch(path, 'captured values must differ', '$notEqualCapture'));
+    }
+    return;
+  }
   // Cross-capture numeric comparison. Reads both operands from the capture
   // scope, so it works for JWT NumericDate claims that normalizePayload hides.
   const captureCompareKey = isLtCaptureMatcher(expected) ? '$ltCapture' : isGtCaptureMatcher(expected) ? '$gtCapture' : undefined;
@@ -304,7 +324,8 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
     if (expected.length !== actual.length) {
       diffs.push({ path, expected: expected.length, actual: actual.length, reason: 'array length differs' });
     }
-    expected.forEach((entry, index) => deepDiff(entry, actual[index], `${path}[${index}]`, diffs, scope));
+    const rawItems = Array.isArray(rawActual) ? rawActual : undefined;
+    expected.forEach((entry, index) => deepDiff(entry, actual[index], `${path}[${index}]`, diffs, scope, rawItems?.[index]));
     return;
   }
   if (expected !== null && typeof expected === 'object') {
@@ -341,7 +362,13 @@ function deepDiff(expected: unknown, actual: unknown, path: string, diffs: Diff[
         diffs.push(mismatch(path === '' ? key : `${path}.${key}`, 'missing field'));
         continue;
       }
-      deepDiff(value, actualObj[key], path === '' ? key : `${path}.${key}`, diffs, scope);
+      const rawObj = rawActual !== null && typeof rawActual === 'object' && !Array.isArray(rawActual)
+        ? (rawActual as Record<string, unknown>)
+        : undefined;
+      const rawValue = rawObj !== undefined && Object.prototype.hasOwnProperty.call(rawObj, key)
+        ? rawObj[key]
+        : undefined;
+      deepDiff(value, actualObj[key], path === '' ? key : `${path}.${key}`, diffs, scope, rawValue);
     }
     return;
   }
@@ -521,7 +548,7 @@ export function compareResponse(expect: ScenarioExpectation, actual: ActualRespo
     if (actual.body === undefined) {
       diffs.push(mismatch('body', 'expected a JSON body'));
     } else {
-      deepDiff(normalizePayload(interpolateLeaves(expect.json, scope)), normalizePayload(actual.body), '', diffs, scope);
+      deepDiff(normalizePayload(interpolateLeaves(expect.json, scope)), normalizePayload(actual.body), '', diffs, scope, actual.body);
     }
   }
 

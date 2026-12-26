@@ -44,7 +44,7 @@ export function normalizePayload(value: unknown, depth = 0): unknown {
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       let normalized: unknown;
       if ((TOKEN_FIELDS as readonly string[]).includes(key)) {
-        normalized = typeof entry === 'string' && entry.length > 0 ? NORMALIZED : normalizePayload(entry, depth + 1);
+        normalized = typeof entry === 'string' && entry.trim().length > 0 ? NORMALIZED : normalizePayload(entry, depth + 1);
       } else if ((TIME_CLAIMS as readonly string[]).includes(key)) {
         normalized = typeof entry === 'number' && Number.isFinite(entry) ? NORMALIZED : normalizePayload(entry, depth + 1);
       } else {
