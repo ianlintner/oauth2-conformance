@@ -47,6 +47,17 @@
     "status": {
       "$ref": "#/$defs/status"
     },
+    "requiresConfig": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "publicRefreshRotation"
+        ]
+      },
+      "description": "Runner-only --sut-config keys required for this scenario to apply. When omitted from --sut-config, the runner records the scenario as deferred (not applicable) instead of failing a profile verdict; when configured, the scenario executes and gates normally."
+    },
     "note": {
       "type": "string",
       "minLength": 1

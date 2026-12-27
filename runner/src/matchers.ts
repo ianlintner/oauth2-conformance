@@ -6,7 +6,9 @@
  * matcher object nodes relax that where an RFC needs a non-exact assertion:
  *
  *   - `{ "$contains": value }`    the actual array must contain `value`;
- *   - `{ "$nonempty": true }`     the actual array must contain at least one entry;
+ *   - `{ "$nonempty": true }`     the actual array, string, or object must be non-empty;
+ *   - `{ "$nonemptyString": true }` the actual raw JSON value must be a non-empty,
+ *                                 non-whitespace string (bypasses normalization);
  *   - `{ "$absent": true }`       this member must NOT be present in the actual
  *                                 object (asserts absence, opposite of the default
  *                                 "must be present").
@@ -25,6 +27,8 @@
  *                                 than numeric capture `b` (cross-claim order).
  *   - `{ "$gtCapture": [a, b] }`  the numeric capture `a` must be strictly
  *                                 greater than numeric capture `b`.
+ *   - `{ "$notEqualCapture": [a, b] }` raw captured strings `a` and `b` must
+ *                                 both be present and strictly unequal (`!==`).
  *
  *   - `{ "$schemeOfCapture": name }` the actual string is an absolute URL whose
  *                                 scheme equals the scheme of the URL held in
@@ -98,6 +102,11 @@ export function isNonemptyMatcher(value: unknown): boolean {
   return matcherKey(value) === '$nonempty' && (value as Record<string, unknown>).$nonempty === true;
 }
 
+/** True when `value` is exactly `{ "$nonemptyString": true }`. */
+export function isNonemptyStringMatcher(value: unknown): boolean {
+  return matcherKey(value) === '$nonemptyString' && (value as Record<string, unknown>).$nonemptyString === true;
+}
+
 /** True when `value` is a `{ "$contains": X }` matcher, for any X. */
 export function isContainsMatcher(value: unknown): boolean {
   return matcherKey(value) === '$contains';
@@ -143,6 +152,14 @@ export function isGtCaptureMatcher(value: unknown): boolean {
   const key = matcherKey(value);
   if (key !== '$gtCapture') return false;
   const refs = (value as Record<string, unknown>).$gtCapture;
+  return Array.isArray(refs) && refs.length === 2 && refs.every((ref) => typeof ref === 'string' && ref.length > 0);
+}
+
+/** True when `value` is a `{ "$notEqualCapture": [a, b] }` matcher of two capture names. */
+export function isNotEqualCaptureMatcher(value: unknown): boolean {
+  const key = matcherKey(value);
+  if (key !== '$notEqualCapture') return false;
+  const refs = (value as Record<string, unknown>).$notEqualCapture;
   return Array.isArray(refs) && refs.length === 2 && refs.every((ref) => typeof ref === 'string' && ref.length > 0);
 }
 

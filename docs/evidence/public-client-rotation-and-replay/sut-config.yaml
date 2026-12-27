@@ -1,0 +1,3 @@
+# Runner-only opt-in enabling the unbound rotation branch of RFC 9700 §2.2.2
+# for token-lifecycle.refresh.public-client-rotation-and-replay.
+publicRefreshRotation: {}
