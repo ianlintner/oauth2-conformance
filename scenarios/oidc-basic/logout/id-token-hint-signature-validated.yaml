@@ -2,7 +2,7 @@ id: oidc-basic.logout.id-token-hint-signature-validated
 title: RP-initiated logout rejects an id_token_hint whose JWS signature does not validate
 requirements: [RPINIT-2-id-token-hint-signature-validated]
 profile: oidc-basic
-status: draft
+status: stable
 note: |
   Needs examples/seed-logout.yaml. Forges an id_token_hint whose JWS signature
   no longer validates against the OP's signing key: the payload gains an extra
@@ -11,9 +11,9 @@ note: |
   match the third segment. Only a SUT that validates the signature can reject
   it; a SUT that checks `sub` alone would accept it. The OP must not redirect
   to the post_logout_redirect_uri on such a hint (an error page or any other
-  non-redirect response is conformant). Draft until the Rust port validates the
-  id_token_hint signature before acting on request values (reference gap in
-  oidc_logout.rs).
+  non-redirect response is conformant). Promoted to stable after coordinator
+  pre-edit live dual-SUT verification (2026-12-30 UTC) on Rust 164aa5d865ca
+  and Python 6e671d3e0b80 (4/4 steps pass on both).
 steps:
   - id: auth
     use: login-and-authorize

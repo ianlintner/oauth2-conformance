@@ -2,7 +2,7 @@ id: oidc-basic.logout.frontchannel-logout-iframes
 title: The logout page renders iframes only for registered, logged-in RPs
 requirements: [FCL-2-iframe-with-iss-sid, FCL-2-registered-uri-only]
 profile: oidc-basic
-status: draft
+status: stable
 note: |
   Needs examples/seed-logout.yaml. Only client-logout has a session;
   client-logout-idle has a registered frontchannel_logout_uri but must not
@@ -11,6 +11,8 @@ note: |
   Security-review addition (escaping of a registered URI containing quotes
   or angle brackets) needs a registration-time fixture and is residual work.
   Logout is driven by `use: logout` with `session: reuse` (no raw GET).
+  Promoted to stable after coordinator pre-edit live dual-SUT verification
+  (2026-12-30 UTC) on Rust 164aa5d865ca and Python 6e671d3e0b80 (4/4 steps).
 steps:
   - id: auth
     use: login-and-authorize

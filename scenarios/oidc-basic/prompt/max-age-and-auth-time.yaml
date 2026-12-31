@@ -4,18 +4,14 @@ requirements:
   - OIDC-3.1.2.1-max-age-reauthenticates
   - OIDC-3.1.2.1-auth-time-claim
 profile: oidc-basic
-status: draft
+status: stable
 note: |
-  Invariants INV-OIDC-MAX-AGE-REAUTHENTICATES, INV-OIDC-AUTH-TIME-CLAIM.
-  max_age=0 requires treating any existing session without a fresh auth_time
-  as stale and forcing a new authentication, after which the id_token must
-  carry an auth_time claim. The token/assert steps exercise the claim ordering
-  with $ltCapture. Live Rust origin/main (a343197) and Python origin/main
-  (b3f95b4) both still omit auth_time when minting the id_token at code
-  redemption (IdTokenClaims::new defaults auth_time to None and the token
-  exchange never sets it), so the claim capture is unbound and the scenario
-  stays draft until the SUTs carry the session auth_time through redemption.
-  Deferred to Slice 5 for promotion.
+  INV-OIDC-MAX-AGE-REAUTHENTICATES and INV-OIDC-AUTH-TIME-CLAIM.
+  Check the ID token from a fresh max_age=0 login. Wait two seconds to
+  cross a whole-second clock boundary. The same login must still work at
+  max_age=3600, but max_age=0 must now lead back to the login endpoint.
+  Neither follow-up submits credentials; an unconditional challenge and
+  an unconditional authorization both fail the paired checks.
 steps:
   - id: auth
     use: login-and-authorize
@@ -25,23 +21,14 @@ steps:
       loginPath: /auth/login
       authorizePath: /oauth/authorize
       session: create
-      query:
-        response_type: code
-        client_id: client-a
-        redirect_uri: https://client.example/callback
-        scope: openid
-        state: s-max-age
-        max_age: "0"
-        code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
-        code_challenge_method: S256
+      query: { response_type: code, client_id: client-a, scope: openid,
+               redirect_uri: "https://client.example/callback", state: s-max-age,
+               max_age: "0", code_challenge_method: S256,
+               code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM }
     expect:
       status: 302
-      redirect:
-        locationPrefix: https://client.example/callback?
-        query:
-          state: s-max-age
-    capture:
-      code: redirect.query.code
+      redirect: { locationPrefix: "https://client.example/callback?", query: { state: s-max-age } }
+    capture: { code: redirect.query.code }
   - id: token
     request:
       method: POST
@@ -62,5 +49,39 @@ steps:
   - id: assert-auth-time
     source: jwt.idt.payload
     assert:
-      json:
-        auth_time: { "$ltCapture": [auth_time, exp] }
+      json: { auth_time: { "$ltCapture": [auth_time, exp] } }
+  - id: age-authentication
+    use: sleep
+    with: { seconds: 2 }
+    expect: { status: 200, json: { slept_seconds: 2 } }
+  - id: active-control
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: reuse
+      query: { response_type: code, client_id: client-a, scope: openid,
+               redirect_uri: "https://client.example/callback", state: s-active,
+               max_age: "3600", code_challenge_method: S256,
+               code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM }
+    expect:
+      status: 302
+      redirect: { locationPrefix: "https://client.example/callback?", query: { state: s-active } }
+    capture: { active_code: redirect.query.code }
+  - id: reauthenticate
+    use: login-and-authorize
+    with:
+      username: alice
+      password: test-only-password
+      loginPath: /auth/login
+      authorizePath: /oauth/authorize
+      session: reuse
+      query: { response_type: code, client_id: client-a, scope: openid,
+               redirect_uri: "https://client.example/callback", state: s-reauth,
+               max_age: "0", code_challenge_method: S256,
+               code_challenge: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM }
+    expect:
+      status: 302
+      redirect: { locationPrefix: /auth/login }

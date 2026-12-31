@@ -2,7 +2,7 @@ id: oidc-basic.logout.backchannel-logout-token-claims
 title: The back-channel logout token carries the required claims and no nonce
 requirements: [BCL-2.4-logout-token-claims, BCL-2.4-logout-token-no-nonce, BCL-2.5-post-form-logout-token, BCL-2.2-sid-when-session-required]
 profile: oidc-basic
-status: draft
+status: stable
 note: |
   Needs examples/seed-logout.yaml and --sut-config logoutReceiver
   (origin http://127.0.0.1:8099, path /backchannel-logout). The runner's
@@ -11,6 +11,8 @@ note: |
   not asserted here as MUST) are residual work: the runner does not yet
   verify JWS signatures against the SUT JWKS. Logout is driven by
   `use: logout` with `session: reuse` (cached OP session, no raw GET).
+  Promoted to stable after coordinator pre-edit live dual-SUT verification
+  (2026-12-30 UTC) on Rust 164aa5d865ca and Python 6e671d3e0b80 (5/5 steps).
 steps:
   - id: auth
     use: login-and-authorize
