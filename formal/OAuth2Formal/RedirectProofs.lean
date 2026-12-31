@@ -130,6 +130,52 @@ theorem inv_loopback_scheme_mismatch_false (reg : Uri)
       | privateUse n => simp [isLoopbackLiteral] at fl
     | some _ => simp [redirectMatches, isAllowedRedirectUri]
 
+/-- Changing the query of a registered loopback URI to a different query
+never matches (query is not wildcarded). -/
+theorem inv_loopback_query_mismatch (reg : Uri)
+    (fl : isLoopbackLiteral reg = true) (newQuery : Option String)
+    (h : reg.query ≠ newQuery) :
+    redirectMatches reg { reg with query := newQuery } = false := by
+  cases reg with
+  | mk scheme host port path query fragment raw =>
+    cases fragment with
+    | none =>
+      cases scheme with
+      | http =>
+        cases host with
+        | ipv4Loopback =>
+          have hdec : decide (query = newQuery) = false := by simp [h]
+          simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral, hdec]
+        | ipv6Loopback =>
+          have hdec : decide (query = newQuery) = false := by simp [h]
+          simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral, hdec]
+        | localhost => simp [isLoopbackLiteral] at fl
+        | domain n => simp [isLoopbackLiteral] at fl
+      | https => simp [isLoopbackLiteral] at fl
+      | privateUse n => simp [isLoopbackLiteral] at fl
+    | some _ => simp [redirectMatches, isAllowedRedirectUri]
+
+/-- Admissible non-loopback exact matches succeed: a URI matches itself. -/
+theorem inv_exact_match_self (u : Uri)
+    (hadm : isAllowedRedirectUri u = true) :
+    redirectMatches u u = true := by
+  cases u with
+  | mk scheme host port path query fragment raw =>
+    cases fragment with
+    | none =>
+      cases scheme with
+      | http =>
+        cases host with
+        | ipv4Loopback => simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral]
+        | ipv6Loopback => simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral]
+        | localhost => simp [isAllowedRedirectUri, isLoopbackLiteral] at hadm
+        | domain n => simp [isAllowedRedirectUri, isLoopbackLiteral] at hadm
+      | https => simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral]
+      | privateUse n =>
+        have hn : "" ≠ n := by simpa [isAllowedRedirectUri] using hadm
+        simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral, hn]
+    | some _ => simp [isAllowedRedirectUri] at hadm
+
 /-! ## INV-LOOPBACK-FAMILIES-DISTINCT -/
 
 /-- RFC 8252 section 7.3: IPv4 and IPv6 loopback registrations never

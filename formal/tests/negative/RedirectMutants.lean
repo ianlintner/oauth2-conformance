@@ -60,12 +60,12 @@ theorem mutant_plain_http_violates :
 -- Mutant C: ignores the port for `https` (and `localhost`) URIs.
 -- ---------------------------------------------------------------------------
 
-/-- A buggy matcher that wildcards the port for non-loopback URIs. -/
+/-- A buggy matcher that wildcards port and raw for non-loopback URIs. -/
 def wildcardHttpsMatcher (reg pres : Uri) : Bool :=
   if reg.scheme = Scheme.https ∨ reg.host = Host.localhost then
     decide (reg.scheme = pres.scheme ∧ reg.host = pres.host ∧
             reg.path = pres.path ∧ reg.query = pres.query ∧
-            reg.fragment = pres.fragment ∧ reg.raw = pres.raw)
+            reg.fragment = pres.fragment)
   else
     decide (reg = pres)
 
@@ -74,13 +74,64 @@ theorem mutant_wildcard_https_violates :
       wildcardHttpsMatcher reg pres = true ∧ ¬ (isLoopbackLiteral reg = true) ∧
       reg ≠ pres := by
   refine ⟨⟨Scheme.https, Host.domain "example.com", some 443, "/cb", none, none,
-            "same"⟩,
+            "https://example.com:443/cb"⟩,
           ⟨Scheme.https, Host.domain "example.com", some 8443, "/cb", none, none,
-            "same"⟩, ?_, ?_, ?_⟩
+            "https://example.com:8443/cb"⟩, ?_, ?_, ?_⟩
   · simp [wildcardHttpsMatcher]
   · simp [isLoopbackLiteral]
   · intro h
     have hp : (some 443 : Option Nat) = (some 8443 : Option Nat) := congrArg Uri.port h
     simp at hp
+
+/-- Mutant D: denies a valid loopback port change (requires port equality). -/
+def strictPortLoopbackMatcher (reg pres : Uri) : Bool :=
+  if isAllowedRedirectUri reg && isAllowedRedirectUri pres then
+    if isLoopbackLiteral reg && isLoopbackLiteral pres then
+      reg.host == pres.host && reg.path == pres.path &&
+        reg.query == pres.query && reg.port == pres.port
+    else
+      reg == pres
+  else
+    false
+
+theorem mutant_strict_port_violates :
+    ∃ reg pres : Uri,
+      isLoopbackLiteral reg = true ∧ redirectMatches reg pres = true ∧
+      strictPortLoopbackMatcher reg pres = false ∧ reg.port ≠ pres.port := by
+  refine ⟨⟨Scheme.http, Host.ipv4Loopback, some 8080, "/cb", none, none,
+            "http://127.0.0.1:8080/cb"⟩,
+          ⟨Scheme.http, Host.ipv4Loopback, some 9090, "/cb", none, none,
+            "http://127.0.0.1:9090/cb"⟩, rfl, ?_, ?_, ?_⟩
+  · simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral]
+  · simp [strictPortLoopbackMatcher, isAllowedRedirectUri, isLoopbackLiteral]
+  · simp
+
+/-- Mutant E: ignores the query for loopback literals. -/
+def queryBlindLoopbackMatcher (reg pres : Uri) : Bool :=
+  if isAllowedRedirectUri reg && isAllowedRedirectUri pres then
+    if isLoopbackLiteral reg && isLoopbackLiteral pres then
+      reg.host == pres.host && reg.path == pres.path
+    else
+      reg == pres
+  else
+    false
+
+theorem mutant_query_blind_violates :
+    ∃ reg pres : Uri,
+      isLoopbackLiteral reg = true ∧ redirectMatches reg pres = false ∧
+      queryBlindLoopbackMatcher reg pres = true ∧ reg.query ≠ pres.query := by
+  refine ⟨⟨Scheme.http, Host.ipv4Loopback, some 8080, "/cb", some "a", none,
+            "http://127.0.0.1:8080/cb?a"⟩,
+          ⟨Scheme.http, Host.ipv4Loopback, some 8080, "/cb", some "b", none,
+            "http://127.0.0.1:8080/cb?b"⟩, rfl, ?_, ?_, ?_⟩
+  · simp [redirectMatches, isAllowedRedirectUri, isLoopbackLiteral]
+  · simp [queryBlindLoopbackMatcher, isAllowedRedirectUri, isLoopbackLiteral]
+  · simp
+
+#print axioms mutant_cross_family_violates
+#print axioms mutant_plain_http_violates
+#print axioms mutant_wildcard_https_violates
+#print axioms mutant_strict_port_violates
+#print axioms mutant_query_blind_violates
 
 end OAuth2Formal.RedirectMutants
