@@ -45,11 +45,9 @@ audit_log="$(lake env lean tests/AxiomAudit.lean)"
 echo "$audit_log"
 report_count=$(printf '%s' "$audit_log" | grep -oE 'does not depend on any axioms|depends on axioms:' | wc -l)
 if [ "$report_count" -ne 16 ]; then echo "FAIL: expected 16 axiom reports, got $report_count"; exit 1; fi
-# Reject any axiom token outside the standard set (scan whole log).
-if printf '%s' "$audit_log" | grep -oE '\b(propext|Classical\.choice|Quot\.sound|sorryAx|[A-Za-z_][A-Za-z0-9_]*)\b' >/dev/null; then :; fi
 bad=0
 while IFS= read -r -d '' block; do
-  axys="$(echo "$block" | tr -d '\n' | sed -E 's/.*\[([^]]*)\].*/\1/' | tr ',' ' ')"
+  axys="$(printf '%s' "$block" | tr '\n,' '  ')"
   for a in $axys; do
     case "$a" in propext|Classical.choice|Quot.sound) ;; *) echo "FAIL: unexpected axiom '$a'"; bad=1;; esac
   done
