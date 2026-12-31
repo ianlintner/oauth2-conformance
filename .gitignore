@@ -8,3 +8,5 @@ coverage/
 .worktrees/
 /.mtls-fixtures/
 /.client-keys-fixtures/
+formal/.lake/
+formal/lake-manifest.json
